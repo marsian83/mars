@@ -25,6 +25,7 @@ step "settings index" python3 -I tools/settingsindex.py
 step "vpn helper" python3 -I tools/vpnhelpercheck.py
 step "dev only" python3 -I tools/devonlycheck.py
 step "extension ui" bash -c 'python3 -I -m unittest discover -q -s tools -p extensioncheck_test.py && python3 -I tools/extensioncheck.py'
+step "a rig can't write outside" python3 -I -m unittest discover -q -s tools -p rigbox_test.py
 core=everything ui=1 crates=() daemon_tests=() extensions=() other=()
 if [[ $scope == changed ]]; then
   core= ui=
@@ -62,6 +63,7 @@ elif [[ $core == some ]]; then
     step "daemon tests" in_core cargo test --locked --no-fail-fast -q -p mars-core --bins "${daemon_tests[@]/#/--test=}"
   fi
 fi
+step "a rig keeps its settings" python3 -I -m unittest discover -q -s tools -p rigsettings_test.py
 for program in "${extensions[@]}"; do
   [ -f "$program" ] || continue
   folder=${program%/Cargo.toml}

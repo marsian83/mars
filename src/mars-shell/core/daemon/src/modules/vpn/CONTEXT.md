@@ -230,7 +230,8 @@ configs", which the CLI prints as its error.
 The firewall and the VPN share one list, and root's is the source
 (`/var/lib/mars/firewall-choices.json`, through `/run/mars/firewall.sock`): the firewall acts on it
 before anyone signs in. `vpn.json`'s `trusted` is this person's copy, so the keeper never waits on
-root. It is read again when root's file changes.
+root. It is read again when root's file changes. A core in observe mode does neither: it sends no list
+and keeps its copy as it is.
 
 - `vpn.trust` and `vpn.untrust` ask root first and copy only what it took. Trusting opens apps, so
   it may bring an admin's password ask; that is why they wait for no `OneChange` turn meanwhile.

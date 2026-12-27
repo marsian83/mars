@@ -9,23 +9,31 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rigbox
+
 USAGE = """usage: tools/rig up [WIDTHxHEIGHT]            a dev core and an offscreen mars-ui for this slot
        tools/rig down                         stop them
        tools/rig app NAME                     a window of its own (settings) beside them, on the same bus;
                                               its front door is `send open apphands ...`
        tools/rig send WORD...                 words to the rig's front door (open hands click NAME)
-       tools/rig shot OBJ FILE.png            OBJ (an objectName, or @PANEL) drawn into a picture
-       tools/rig clip OBJ FILE.mp4 MS [WORD...]
+       tools/rig shot [--app NAME] OBJ FILE.png
+                                              OBJ (an objectName, or @PANEL) drawn into a picture
+       tools/rig clip [--app NAME] OBJ FILE.mp4 MS [WORD...]
                                               OBJ recorded for MS ms; WORDs are sent as it starts
        tools/rig log                          the ui's log so far
-run it in a slot: eval "$(tools/slot env N)" first"""
+run it in a slot: eval "$(tools/slot env N)" first
+what it starts can't write outside its own folder: settings changed in it are gone with it"""
 
 SCREEN = "1800x1125"
 PROBE = "rig-probe"
+UI_DISPLAY = "MARS_RIG_DISPLAY"
+PANEL_DOOR, APP_DOOR = DOORS = ("hands", "apphands")
+PNG_END = b"IEND\xaeB`\x82"
 START_SECONDS = 240
 STOP_SECONDS = 5
 SHOT_SECONDS = 30
-LEFT_OUT = ("WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "DBUS_SESSION_BUS_ADDRESS")
+LEFT_OUT = ("DISPLAY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "DBUS_SESSION_BUS_ADDRESS")
 OFFSCREEN = {"QSG_RENDER_LOOP": "basic", "QT_QUICK_BACKEND": "rhi", "QSG_RHI_BACKEND": "opengl"}
 
 
@@ -37,8 +45,7 @@ def slot_setting(name):
 
 
 def rig_dir():
-    runtime = os.environ.get("MARS_RIG_USER_RUNTIME_DIR") or os.environ["XDG_RUNTIME_DIR"]
-    return Path(runtime) / "mars-rig" / slot_setting("SLOT")
+    return Path(os.environ["XDG_RUNTIME_DIR"]) / "mars-rig" / slot_setting("SLOT")
 
 
 def ui_binary():
@@ -73,25 +80,25 @@ def session_pid(rig):
 def up(args):
     width, height = (int(n) for n in (args[0] if args else SCREEN).split("x"))
     rig = rig_dir()
+    env = {key: value for key, value in os.environ.items() if key not in LEFT_OUT}
+    env["MARS_RIG_UI"] = str(ui_binary())
+    env["MARS_RIG_CORE"] = core_binary()
+    env[UI_DISPLAY] = os.environ.get("DISPLAY", "")
     down()
     shutil.rmtree(rig, ignore_errors=True)
     (rig / "core").mkdir(parents=True, mode=0o700)
     rig.chmod(0o700)
+    (rig / "pictures").mkdir()
+    rigbox.copy_config(rig)
     screens = {"screens": [{"name": "RIG-1", "x": 0, "y": 0, "width": width, "height": height}]}
     (rig / "screens.json").write_text(json.dumps(screens))
-    env = {key: value for key, value in os.environ.items() if key not in LEFT_OUT}
-    env["MARS_RIG_USER_RUNTIME_DIR"] = os.environ["XDG_RUNTIME_DIR"]
-    env["MARS_RIG_UI"] = str(ui_binary())
-    env["MARS_RIG_CORE"] = core_binary()
-    session = subprocess.Popen(
+    session = rigbox.start(
         [
             "systemd-run", "--user", "--scope", "--collect", "--quiet", "--slice=background.slice", f"--unit={scope_name()}",
             f"--property=TimeoutStopSec={STOP_SECONDS}", "--",
-            "env", f"XDG_RUNTIME_DIR={rig}",
-            "dbus-run-session", "--", sys.executable, "-I", str(Path(__file__).resolve()), "session",
+            sys.executable, "-I", str(Path(__file__).resolve()), "session",
         ],
         env=env,
-        start_new_session=True,
         stdin=subprocess.DEVNULL,
         stdout=open(rig / "session.log", "w"),
         stderr=subprocess.STDOUT,
@@ -112,16 +119,17 @@ def up(args):
 def hands_answer(rig):
     if not (rig / "core" / "front.sock").exists() or not (rig / "ui.log").exists():
         return False
-    send(["open", "hands", "find", PROBE])
-    return f"hands: nothing called '{PROBE}'" in log_since(rig, 0)
+    send(["open", PANEL_DOOR, "find", PROBE])
+    return f"hands: nothing called '{PROBE}'" in log_since(rig / "ui.log", 0)
 
 
-def offscreen(rig):
+def offscreen(rig, display):
     qml = Path(os.environ["TREE"]) / "src" / "mars-shell" / "ui" / "qml"
     return {
         **OFFSCREEN,
         "QT_QPA_PLATFORM": f"offscreen:configfile={rig / 'screens.json'}",
         "MARS_UI_QML_DIR": str(qml),
+        "DISPLAY": display,
     }
 
 
@@ -134,16 +142,15 @@ def app(args):
     scope = f"mars-rig-{slot_setting('SLOT')}-app-{name}.scope"
     stop_scopes(scope)
     log = rig / f"app-{name}.log"
-    inside = {**offscreen(rig), "XDG_RUNTIME_DIR": str(rig), "DBUS_SESSION_BUS_ADDRESS": (rig / "bus").read_text()}
-    window = subprocess.Popen(
+    inside = {**offscreen(rig, os.environ.get("DISPLAY", "")), "DBUS_SESSION_BUS_ADDRESS": rigbox.bus_address(rig)}
+    program = [str(ui_binary()), "--app", name, "--profile", "dev", "--socket", str(rig / "core" / "core.sock")]
+    window = rigbox.start(
         [
             "systemd-run", "--user", "--scope", "--collect", "--quiet", "--slice=background.slice", f"--unit={scope}",
             f"--property=TimeoutStopSec={STOP_SECONDS}", "--",
-            "env", *(f"{key}={value}" for key, value in inside.items()),
-            str(ui_binary()), "--app", name, "--profile", "dev", "--socket", str(rig / "core" / "core.sock"),
+            *rigbox.boxed(rig, ["env", *(f"{key}={value}" for key, value in inside.items()), *program], outlives_its_starter=True),
         ],
         env={key: value for key, value in os.environ.items() if key not in LEFT_OUT},
-        start_new_session=True,
         stdin=subprocess.DEVNULL,
         stdout=open(log, "w"),
         stderr=subprocess.STDOUT,
@@ -152,7 +159,7 @@ def app(args):
     while time.monotonic() < deadline:
         if window.poll() is not None:
             sys.exit(f"{name} stopped while starting: see {log}")
-        send(["open", "apphands", "find", PROBE])
+        send(["open", APP_DOOR, "find", PROBE])
         if f"hands: nothing called '{PROBE}'" in log.read_text(errors="replace"):
             print(f"{name} up, its log is {log}")
             return
@@ -162,22 +169,19 @@ def app(args):
 
 
 def session():
+    rig = rig_dir()
+    inside = rigbox.on_its_own_bus(rig, [sys.executable, "-I", str(Path(__file__).resolve()), "inside"])
     try:
-        run_session()
+        subprocess.run(rigbox.boxed(rig, inside))
     finally:
-        user = {**os.environ, "XDG_RUNTIME_DIR": os.environ["MARS_RIG_USER_RUNTIME_DIR"]}
-        user.pop("DBUS_SESSION_BUS_ADDRESS", None)
-        subprocess.run(["systemctl", "--user", "stop", "--no-block", *scopes()], env=user, stderr=subprocess.DEVNULL)
+        subprocess.run(["systemctl", "--user", "stop", "--no-block", *scopes()], stderr=subprocess.DEVNULL)
 
 
-def run_session():
+def run_inside():
     launcher = os.getppid()
     rig = Path(os.environ["XDG_RUNTIME_DIR"])
-    env = {**os.environ, **offscreen(rig)}
-    (rig / "bus").write_text(os.environ["DBUS_SESSION_BUS_ADDRESS"])
     core = subprocess.Popen(
         [os.environ["MARS_RIG_CORE"], "--profile", "dev", "--dir", str(rig / "core")],
-        env=env,
         stdout=open(rig / "core.log", "w"),
         stderr=subprocess.STDOUT,
     )
@@ -188,7 +192,7 @@ def run_session():
         time.sleep(0.1)
     ui = subprocess.Popen(
         [os.environ["MARS_RIG_UI"], "--profile", "dev", "--socket", str(sock)],
-        env=env,
+        env={**os.environ, **offscreen(rig, os.environ[UI_DISPLAY])},
         stdout=open(rig / "ui.log", "w"),
         stderr=subprocess.STDOUT,
     )
@@ -230,6 +234,8 @@ def down():
             os.killpg(pid, signal.SIGKILL)
     stop_scopes(*scopes())
     (rig / "session.pid").unlink(missing_ok=True)
+    for used in ("config", "pictures"):
+        shutil.rmtree(rig / used, ignore_errors=True)
 
 
 def send(words):
@@ -240,50 +246,64 @@ def send(words):
     door.sendto("\0".join(words).encode(), str(rig / "core" / "front.sock"))
 
 
-def log_length(rig):
-    return (rig / "ui.log").stat().st_size
+def refuse_pictures_elsewhere(words):
+    saves = len(words) > 4 and words[0] == "open" and words[1] in DOORS and words[2] in ("shot", "clip")
+    if saves and not Path(words[4]).is_relative_to(rig_dir()):
+        sys.exit(f"the rig can only write in {rig_dir()}: use tools/rig {words[2]}, which brings the picture out")
 
 
-def log_since(rig, offset):
-    with open(rig / "ui.log", errors="replace") as log:
-        log.seek(offset)
-        return log.read()
+def door_and_log(app_name):
+    rig = rig_dir()
+    return (APP_DOOR, rig / f"app-{app_name}.log") if app_name else (PANEL_DOOR, rig / "ui.log")
 
 
-def shot(args):
+def log_since(log, offset):
+    with open(log, errors="replace") as lines:
+        lines.seek(offset)
+        return lines.read()
+
+
+def shot(args, app_name):
     if len(args) != 2:
         sys.exit(USAGE)
+    door, log = door_and_log(app_name)
     target = Path(args[1]).resolve()
-    target.unlink(missing_ok=True)
-    send(["open", "hands", "shot", args[0], str(target)])
+    if target.suffix != ".png":
+        sys.exit(f"a shot is a .png, not {target.name}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    drawn = rig_dir() / "pictures" / f"{os.getpid()}.png"
+    drawn.unlink(missing_ok=True)
+    send(["open", door, "shot", args[0], str(drawn)])
     deadline = time.monotonic() + SHOT_SECONDS
     while time.monotonic() < deadline:
-        if target.exists() and target.stat().st_size:
+        if drawn.exists() and drawn.read_bytes().endswith(PNG_END):
+            shutil.move(drawn, target)
             print(target)
             return
         time.sleep(0.05)
-    sys.exit(f"no picture of {args[0]} after {SHOT_SECONDS} s: tools/rig log")
+    sys.exit(f"no picture of {args[0]} after {SHOT_SECONDS} s: see {log}")
 
 
-def clip(args):
+def clip(args, app_name):
     if len(args) < 3 or not args[2].isdigit():
         sys.exit(USAGE)
+    door, log = door_and_log(app_name)
     name, target, ms, words = args[0], Path(args[1]).resolve(), int(args[2]), args[3:]
-    rig = rig_dir()
-    frames = target.with_suffix(".frames")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    frames = rig_dir() / "pictures" / str(os.getpid())
     shutil.rmtree(frames, ignore_errors=True)
-    frames.mkdir(parents=True)
-    offset = log_length(rig)
-    send(["open", "hands", "clip", name, str(frames), str(ms)])
+    frames.mkdir()
+    offset = log.stat().st_size
+    send(["open", door, "clip", name, str(frames), str(ms)])
     if words:
         send(words)
     deadline = time.monotonic() + ms / 1000 + SHOT_SECONDS
-    while "hands: clip done" not in log_since(rig, offset):
+    while "hands: clip done" not in log_since(log, offset):
         if time.monotonic() > deadline:
-            sys.exit(f"the clip of {name} never finished: tools/rig log")
+            sys.exit(f"the clip of {name} never finished: see {log}")
         time.sleep(0.05)
     times = {}
-    for line in log_since(rig, offset).splitlines():
+    for line in log_since(log, offset).splitlines():
         if "hands: clip frame " in line:
             frame, at = line.split("hands: clip frame ")[1].split()
             times[int(frame)] = float(at)
@@ -304,6 +324,12 @@ def clip(args):
     print(f"{target}: {len(order)} frames in {seconds:.2f} s ({len(order) / max(seconds, 0.001):.0f} a second)")
 
 
+def without_app_name(args):
+    if args[:1] == ["--app"] and len(args) > 1:
+        return args[2:], args[1]
+    return args, None
+
+
 def main():
     command, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
     if command == "up":
@@ -313,15 +339,18 @@ def main():
     elif command == "app":
         app(args)
     elif command == "send" and args:
+        refuse_pictures_elsewhere(args)
         send(args)
     elif command == "shot":
-        shot(args)
+        shot(*without_app_name(args))
     elif command == "clip":
-        clip(args)
+        clip(*without_app_name(args))
     elif command == "log":
         sys.stdout.write((rig_dir() / "ui.log").read_text(errors="replace"))
     elif command == "session":
         session()
+    elif command == "inside":
+        run_inside()
     else:
         sys.exit(USAGE)
 

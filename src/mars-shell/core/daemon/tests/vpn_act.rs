@@ -193,8 +193,12 @@ esac"#,
     }
 
     fn start_core(&self) -> Core {
+        self.start_core_with(&["--modules", "vpn"])
+    }
+
+    fn start_core_with(&self, args: &[&str]) -> Core {
         Core::start_with(
-            &["--modules", "vpn"],
+            args,
             &[
                 ("MARS_SYSROOT", self.root.to_str().unwrap()),
                 ("XDG_STATE_HOME", self.root.join("state").to_str().unwrap()),
@@ -786,6 +790,26 @@ fn the_firewall_takes_over_the_trusted_networks_once_and_is_followed_from_then_o
     helper.lock().unwrap().wifi = vec!["Office".into()];
     fs::write(world.root.join("var/lib/mars/firewall-choices.json"), "{}").unwrap();
     trusted_becomes(&json!(["Office"]));
+}
+
+#[test]
+fn an_observing_core_leaves_the_firewall_and_its_own_copy_alone() {
+    let world = World::made_up("firewall-observed");
+    let helper = firewall_of(&world, FirewallHelper::default());
+    let core = world.start_core_with(&["--modules", "vpn", "--observe"]);
+    let shown = || snap(&core.socket(), "vpn")["trusted"].clone();
+    eventually(Duration::from_secs(5), || shown() == json!([]));
+
+    fs::write(world.root.join("var/lib/mars/firewall-choices.json"), "{}").unwrap();
+    fs::write(
+        world.state("vpn.json"),
+        json!({"trusted": ["Attic"]}).to_string(),
+    )
+    .unwrap();
+    eventually(Duration::from_secs(5), || shown() == json!(["Attic"]));
+
+    assert_eq!(helper.lock().unwrap().heard, Vec::<String>::new());
+    assert_eq!(world.vpn_json(), json!({"trusted": ["Attic"]}));
 }
 
 #[test]

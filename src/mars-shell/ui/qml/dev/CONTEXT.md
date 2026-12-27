@@ -24,7 +24,8 @@ searching its own window, dialogs included; there `@app` is whatever has the key
 - `type OBJ TEXT`, `key OBJ KEY [MODS]`, `focus OBJ`: input into a field, one key, or taking the
   keyboard inside its window.
 - `shot OBJ PATH`: the item drawn into a PNG (grabToImage), also while the outputs are locked or
-  hidden.
+  hidden. A rig can write only in its own folder, so there it is `tools/rig shot [--app NAME] OBJ
+  FILE.png`, which brings the picture out.
 - `clip OBJ FOLDER [MS]`: for MS ms (2000), OBJ drawn into `FOLDER/00000.jpg`, `00001.jpg`...
   one after another as fast as grabs come back; each logs `hands: clip frame N T` (T when it
   was asked for) and the last `hands: clip done FOLDER`. `tools/rig clip` turns them into a

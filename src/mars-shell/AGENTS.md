@@ -111,11 +111,14 @@ ui/              Qt Quick UI process (rules: ui/UI-RULES.md, ui/DESIGN-RULES.md)
 - To see and drive the shell with nothing on anyone's screen, use the rig: in a slot,
   `tools/rig up` starts a dev core and the slot's `mars-ui` offscreen, reloading the slot's QML on
   every save (no build for a QML edit). `tools/rig send WORD...` is its front door
-  (`toggle calendar`, `open hands click NAME`: `ui/qml/dev/CONTEXT.md`), `tools/rig shot OBJ
-  FILE.png` a still, `tools/rig clip OBJ FILE.mp4 MS [WORD...]` the motion, `tools/rig down` ends
-  it. A window of its own is `tools/rig app settings`, driven with `send open apphands ...`; never
+  (`toggle calendar`, `open hands click NAME`: `ui/qml/dev/CONTEXT.md`), `tools/rig shot [--app
+  settings] OBJ FILE.png` a still, `tools/rig clip OBJ FILE.mp4 MS [WORD...]` the motion,
+  `tools/rig down` ends it. A window of its own is `tools/rig app settings`, driven with `send open apphands ...`; never
   start one by hand with `dbus-run-session`: what its bus starts outlives it, at a full core.
   There is no compositor behind the rig: no blur, no wallpaper, and frame pacing means nothing.
+  What runs in it can't change your files or your desktop session: it starts from a copy of your
+  settings, and a picture for you comes out only through `tools/rig shot` and `clip`
+  (`tools/CONTEXT.md`, with what it can still reach).
   It runs at the builds' priority, so it starts slowly while they run (it waits up to 4 minutes):
   start it in the background, and end it with `tools/rig down` as soon as you have what you need.
 - The rig and QML hot reload need a build made for them (`MARS_UI_RIG=on`, which

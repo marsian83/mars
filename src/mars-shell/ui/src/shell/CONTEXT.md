@@ -299,6 +299,8 @@ height (the screen's when it has none). The offscreen platform gets its OpenGL c
 X, so the rig keeps `DISPLAY`; it opens no window there. `QSG_RENDER_LOOP=basic`: the software
 threaded loop hangs in `~QQuickWindow` when a layer surface's window is destroyed.
 
+What it starts can write nothing outside its own folder: `tools/CONTEXT.md`.
+
 ## Our own lock (SessionLock, LockSurface)
 
 - ext-session-lock-v1 through QtWaylandClient's private shell-integration API: a

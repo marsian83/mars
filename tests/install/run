@@ -20,6 +20,29 @@ expect() { # NAME COMMAND...: ok when the command succeeds
 lines() { # NAME TEXT: ok when TEXT is empty, else FAIL with its lines
   if [ -z "$2" ]; then ok "$1"; else fail "$1" "$(printf '\n%s' "$2" | head -20 | sed 's/^/      /')"; fi
 }
+# The scripts it runs set GTK's fonts (gsettings) and start units (systemd-run): neither may reach
+# the session of whoever runs this. Its session is an empty folder with no bus, and a call that
+# would leave it is noted instead of made, which fails the last check.
+session=$tmp/session
+mkdir -m 700 "$session"
+export XDG_RUNTIME_DIR=$session DBUS_SESSION_BUS_ADDRESS=unix:path=$session/bus
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$session/system-bus GSETTINGS_BACKEND=memory
+unset HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY DISPLAY
+mkdir "$tmp/guarded"
+for program in busctl dbus-send dconf gdbus gsettings hyprctl loginctl notify-send pkill systemctl systemd-run; do
+  real=$(command -v "$program") || continue
+  cat >"$tmp/guarded/$program" <<EOF
+#!/bin/sh
+case $program:\$XDG_RUNTIME_DIR:\$DBUS_SESSION_BUS_ADDRESS:\$DBUS_SYSTEM_BUS_ADDRESS:\$GSETTINGS_BACKEND:\$HYPRLAND_INSTANCE_SIGNATURE in
+  pkill:*) echo "$program \$*" >>"$tmp/left-the-session"; exit 1 ;;
+  *:"$tmp"/*:"unix:path=$tmp"/*:"unix:path=$tmp"/*:memory:) echo "$program \$*" >>"$tmp/in-the-session" ;;
+  *) echo "$program \$*" >>"$tmp/left-the-session"; exit 1 ;;
+esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$tmp/guarded/$program"
+done
+PATH=$tmp/guarded:$PATH
 missing() { # ROOT PATH...: the PATHs not under ROOT
   local root=$1 f
   shift
@@ -457,5 +480,10 @@ printf '#!/bin/sh\necho "$@" >"%s"\n' "$refresh/ran" >"$refresh/checkout/setup.s
 chmod +x "$refresh/checkout/setup.sh"
 MARS_PREFIX=$refresh/prefix "$repo/mars/.local/share/mars/libexec/mars-refresh" given >/dev/null 2>&1
 expect "mars-refresh runs the dev checkout's setup.sh" test "$(cat "$refresh/ran" 2>/dev/null)" = given
+
+# ── the session of whoever runs this ──
+expect "first login's gsettings and systemd-run went to the made-up session" \
+  sh -c 'grep -q "^gsettings set " "$1" && grep -q "^systemd-run " "$1"' sh "$tmp/in-the-session"
+lines "nothing left it" "$(cat "$tmp/left-the-session" 2>/dev/null)"
 
 exit $failed

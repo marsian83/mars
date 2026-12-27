@@ -125,21 +125,26 @@ pub(super) struct Mirroring {
     due: Option<Instant>,
     running: Option<JoinHandle<Result<Mirrored, VpnError>>>,
     waits_for_a_network: bool,
+    acts: bool,
 }
 
 impl Mirroring {
     pub(super) fn new(ctx: &Ctx, paths: &Paths, one_change: OneChange) -> Mirroring {
+        let acts = ctx.acting().is_ok();
         Mirroring {
             paths: paths.clone(),
             one_change,
-            due: ctx.acting().is_ok().then(Instant::now),
+            due: acts.then(Instant::now),
             running: None,
             waits_for_a_network: false,
+            acts,
         }
     }
 
     pub(super) fn changed_at_the_root(&mut self) {
-        self.due.get_or_insert_with(Instant::now);
+        if self.acts {
+            self.due.get_or_insert_with(Instant::now);
+        }
     }
 
     pub(super) fn networks_changed(&mut self) {

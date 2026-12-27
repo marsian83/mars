@@ -134,7 +134,7 @@ impl Choices {
         let glass_before = self.plugins.is_some().then(|| self.bend_installed());
         self.plugins = Some(known);
         self.publish(ctx).await;
-        if glass_before != Some(self.bend_installed()) {
+        if ctx.acting().is_ok() && glass_before != Some(self.bend_installed()) {
             self.edge_caught_up().await;
         }
     }
