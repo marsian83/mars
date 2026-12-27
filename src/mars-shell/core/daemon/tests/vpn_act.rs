@@ -5,15 +5,17 @@
 
 pub mod common;
 
+use std::collections::VecDeque;
 use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{Core, calls, eventually, logging_script, snap};
 use mars_core_proto::Role;
@@ -639,6 +641,9 @@ fn signs_up_then_saves_through_the_helper(world: &World, seen: &[String]) {
 fn picking_warp_signs_up_once_then_connects() {
     let world = World::made_up("warp");
     let core = world.start_core();
+    eventually(Duration::from_secs(3), || {
+        calls(&world.bin()).contains(&lan("start"))
+    });
     let mut c = core.client(Role::Ctl);
     a_refused_sign_up_says_why_and_keeps_no_keys(&world, &mut c);
     the_helper_will_save_warp(&world);
@@ -717,9 +722,16 @@ struct FirewallHelper {
     wifi: Vec<String>,
     heard: Vec<String>,
     garbled: bool,
+    lists_held: VecDeque<Option<Receiver<()>>>,
 }
 
 impl FirewallHelper {
+    fn held(&mut self, request: &str) -> Option<Receiver<()>> {
+        request
+            .starts_with("trusted ")
+            .then(|| self.lists_held.pop_front())??
+    }
+
     fn answer(&mut self, request: &str) -> String {
         self.heard.push(request.to_string());
         if self.garbled {
@@ -758,8 +770,16 @@ fn firewall_of(world: &World, helper: FirewallHelper) -> Arc<Mutex<FirewallHelpe
             let mut caller = caller.unwrap();
             let mut request = String::new();
             BufReader::new(&caller).read_line(&mut request).unwrap();
-            let answer = answering.lock().unwrap().answer(request.trim_end());
-            writeln!(caller, "{answer}").unwrap();
+            let mut helper = answering.lock().unwrap();
+            let answer = helper.answer(request.trim_end());
+            let held = helper.held(&request);
+            drop(helper);
+            thread::spawn(move || {
+                if held.is_some_and(|held| held.recv().is_err()) {
+                    return;
+                }
+                writeln!(caller, "{answer}").ok();
+            });
         }
     });
     helper
@@ -856,6 +876,85 @@ fn trusting_goes_through_the_firewall_and_its_refusal_changes_nothing() {
     act(&mut c, "vpn.untrust", json!({"ssid": "Cafe"})).unwrap();
     assert!(helper.lock().unwrap().wifi.is_empty());
     assert!(world.vpn_json().get("trusted").is_none());
+}
+
+#[test]
+fn a_list_read_before_a_network_was_trusted_doesnt_take_it_away_again() {
+    let world = World::made_up("firewall-late-list");
+    let (let_go, held) = mpsc::channel();
+    let helper = firewall_of(
+        &world,
+        FirewallHelper {
+            decided: true,
+            lists_held: [Some(held)].into(),
+            ..FirewallHelper::default()
+        },
+    );
+    let core = world.start_core();
+    let mut c = core.client(Role::Ctl);
+    eventually(Duration::from_secs(5), || {
+        helper.lock().unwrap().heard.len() == 1
+    });
+
+    act(&mut c, "vpn.trust", json!({"ssid": "Cafe"})).unwrap();
+    assert_eq!(world.vpn_json()["trusted"], json!(["Cafe"]));
+    let_go.send(()).unwrap();
+
+    let watched_until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < watched_until {
+        assert_eq!(world.vpn_json()["trusted"], json!(["Cafe"]));
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_firewall_that_stops_answering_holds_up_no_other_change() {
+    let world = World::made_up("firewall-stuck");
+    let (_never_let_go, held) = mpsc::channel();
+    let helper = firewall_of(
+        &world,
+        FirewallHelper {
+            decided: true,
+            wifi: vec!["Office".into()],
+            lists_held: [None, Some(held)].into(),
+            ..FirewallHelper::default()
+        },
+    );
+    let core = world.start_core();
+    let mut c = core.client(Role::Ctl);
+    eventually(Duration::from_secs(5), || {
+        helper.lock().unwrap().heard.len() == 2
+    });
+
+    let asked = Instant::now();
+    act(&mut c, "vpn.auto", json!({"on": true})).unwrap();
+    assert!(asked.elapsed() < Duration::from_secs(10));
+    eventually(Duration::from_secs(20), || {
+        world.vpn_json()["trusted"] == json!(["Office"])
+    });
+}
+
+#[test]
+fn a_firewall_that_hangs_up_is_asked_again_and_a_change_there_waits_for_nothing() {
+    let world = World::made_up("firewall-hangs-up");
+    let hangs_up = || Some(mpsc::channel().1);
+    let helper = firewall_of(
+        &world,
+        FirewallHelper {
+            decided: true,
+            wifi: vec!["Office".into()],
+            lists_held: [hangs_up(), hangs_up()].into(),
+            ..FirewallHelper::default()
+        },
+    );
+    let _core = world.start_core();
+    eventually(Duration::from_secs(20), || {
+        helper.lock().unwrap().heard.len() == 2
+    });
+    fs::write(world.root.join("var/lib/mars/firewall-choices.json"), "{}").unwrap();
+    eventually(Duration::from_secs(5), || {
+        world.vpn_json()["trusted"] == json!(["Office"])
+    });
 }
 
 #[test]

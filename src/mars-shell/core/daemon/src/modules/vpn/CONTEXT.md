@@ -235,6 +235,10 @@ and keeps its copy as it is.
 
 - `vpn.trust` and `vpn.untrust` ask root first and copy only what it took. Trusting opens apps, so
   it may bring an admin's password ask; that is why they wait for no `OneChange` turn meanwhile.
+  So root may hold a network this copy doesn't have yet, and a list read before the turn may be
+  older than the copy: following root reads its list again inside the turn before it writes. That
+  read waits 2 s at most, since other VPN changes wait behind it. A firewall that didn't answer is
+  asked again after 5 s, then at growing gaps up to 5 minutes.
 - The first time, root has no choices: this module sends its list (`seed`), and the network joined
   now with it unless Auto-Connect is in use, since trusting it would turn the VPN off there. With no
   network joined yet, root waits for one, and so does this.
