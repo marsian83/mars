@@ -23,6 +23,7 @@ pub(super) struct Runner {
     ctx: Ctx,
     files: SettingsFiles,
     followed: watch::Receiver<bool>,
+    hotplug: Hotplug,
     attached: Option<Attached>,
     shared_layout: SharedLayout,
     watching_keys: bool,
@@ -37,6 +38,7 @@ impl Runner {
         let mut runner = Runner {
             files: SettingsFiles::of(&ctx.opts.dir),
             followed,
+            hotplug: Hotplug::watching(),
             attached: Attached::read().await,
             shared_layout: SharedLayout::default(),
             watching_keys: true,
@@ -48,14 +50,13 @@ impl Runner {
     }
 
     pub(super) async fn run(mut self) -> anyhow::Result<()> {
-        let mut hotplug = Hotplug::watching();
         loop {
             tokio::select! {
                 changed = self.followed.changed() => {
                     changed?;
                     self.catch_up().await;
                 }
-                () = hotplug.changed() => self.devices_changed().await,
+                () = self.hotplug.changed() => self.devices_changed().await,
                 cmd = self.ctx.cmd() => self.command(cmd).await,
             }
         }
