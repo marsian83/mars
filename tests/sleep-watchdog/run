@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# A sleep is no hang: mars-core is still the same process after it and the systemd manager that watches
+# it stood frozen past the watchdog's limit, as both do in a suspend; a hang still gets it restarted.
+#   tests/sleep-watchdog/run [MARS_CORE]   (default: the debug build in $CARGO_TARGET_DIR)
+# Runs the repo's real unit with a short limit and core's test profile, in a systemd user manager of
+# its own (see tests/session/run). What is frozen is one made-up unit around the two, never your
+# session. mars-core-ctl is taken from beside MARS_CORE. Takes about 40 seconds.
+# Prints "ok" and "FAIL" lines; exits 1 on any FAIL.
+set -uo pipefail
+self=$(readlink -f "$0")
+repo=$(cd "$(dirname "$self")/../.." && pwd -P)
+limit=3
+unit=mars-core.service
+
+if [ "${1:-}" = --inside ]; then
+  tmp=$2
+  exec env -i PATH=/usr/bin HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/runtime" SYSTEMD_UNIT_PATH="$tmp/units" \
+    /usr/lib/systemd/systemd --user --log-target=console >"$tmp/log" 2>&1
+fi
+
+core=$(readlink -f "${1:-${CARGO_TARGET_DIR:-$HOME/.cache/mars/core-target}/debug/mars-core}")
+[ -x "$core" ] && [ -x "${core%/*}/mars-core-ctl" ] || { echo "no mars-core with its mars-core-ctl at $core"; exit 2; }
+tmp=$(mktemp -d /tmp/mars-sleep-watchdog.XXXXXX)
+around=mars-test-sleep-watchdog-$$.service
+of_its_own=
+cleanup() {
+  [ -z "$of_its_own" ] || echo 0 2>/dev/null >"$of_its_own"
+  systemctl --user thaw "$around" 2>/dev/null
+  systemctl --user stop "$around" 2>/dev/null
+  chmod -R u+rwX "$tmp" # systemd keeps mode-000 files in its runtime folder
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+failed=0
+ok() { printf 'ok    %s\n' "$1"; }
+fail() { printf 'FAIL  %s%s\n' "$1" "${2:+: $2}"; failed=1; }
+is() { # NAME WANTED GOT
+  if [ "$2" = "$3" ]; then ok "$1"; else fail "$1" "expected '$2', got '$3'"; fi
+}
+
+mkdir -p "$tmp/units/$unit.d" "$tmp/home" "$tmp/prefix"
+mkdir -m 700 "$tmp/runtime"
+cp /usr/lib/systemd/user/{basic,default,shutdown,exit,sockets,timers,paths,graphical-session,graphical-session-pre}.target \
+  /usr/lib/systemd/user/systemd-exit.service "$tmp/units"
+sed "s|@MARS_PREFIX@|$tmp/prefix|g" "$repo/mars/.config/systemd/user/$unit.in" >"$tmp/units/$unit"
+cat >"$tmp/units/$unit.d/test.conf" <<UNIT
+[Unit]
+PartOf=
+StartLimitIntervalSec=0
+[Service]
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent WAYLAND_DISPLAY=none
+ExecCondition=
+ExecStart=
+ExecStart="$core" --profile test --dir "$tmp/core"
+WatchdogSec=$limit
+LimitCORE=0
+UNIT
+
+ctl() { env -i PATH=/usr/bin XDG_RUNTIME_DIR="$tmp/runtime" systemctl --user "$@"; }
+of_core() { ctl show "$unit" -p "$1" --value; }
+wait_for() { # SECONDS COMMAND...
+  local tries=$(($1 * 10))
+  shift
+  while ! "$@" 2>/dev/null; do
+    ((tries-- > 0)) || return 1
+    sleep 0.1
+  done
+}
+core_is_running() { [ "$(of_core SubState)" = running ] && "${core%/*}/mars-core-ctl" --dir "$tmp/core" snap core.info >/dev/null; }
+was_restarted() { [ "$(of_core NRestarts)" -gt "$restarts" ] && core_is_running; }
+
+systemd-run --user --quiet --collect --unit="$around" -p Delegate=yes -p RuntimeMaxSec=300 "$self" --inside "$tmp"
+if ! wait_for 10 ctl -q is-active default.target || ! ctl start "$unit" || ! wait_for 30 core_is_running; then
+  fail "core in a systemd user manager of its own" "$(tail -15 "$tmp/log")"
+  exit 1
+fi
+
+for asleep in $((limit * 2)) $((limit * 4)) $((limit * 2)); do
+  wait_for 10 core_is_running || fail "core runs before it is put to sleep" "$(of_core SubState)"
+  before=$(of_core MainPID)
+  # both wake at once, and either can be first: here it is the manager, the order that got core killed
+  of_its_own=/sys/fs/cgroup$(cut -d: -f3 "/proc/$before/cgroup")/cgroup.freeze
+  if ! echo 1 >"$of_its_own" || ! systemctl --user freeze "$around"; then
+    fail "core and its manager can be frozen"
+    break
+  fi
+  sleep "$asleep"
+  systemctl --user thaw "$around"
+  sleep 0.5
+  echo 0 >"$of_its_own" 2>/dev/null
+  sleep $((limit * 2))
+  is "$asleep s asleep, past the limit of $limit s: core is still the same process" "$before" "$(of_core MainPID)"
+done
+
+restarts=$(of_core NRestarts)
+killed() { grep -c "Failed with result 'watchdog'" "$tmp/log"; }
+killed_before=$(killed)
+timeout 60 "${core%/*}/mars-core-ctl" --dir "$tmp/core" call test.block ms=60000 >/dev/null 2>&1 &
+if wait_for $((limit * 3)) was_restarted; then ok "a loop that hangs gets core restarted"; else fail "a loop that hangs gets core restarted" "$(of_core SubState)"; fi
+is "the journal calls it the watchdog" $((killed_before + 1)) "$(killed)"
+
+[ "$failed" = 0 ] || { echo "── the manager's log"; tail -40 "$tmp/log"; }
+exit "$failed"

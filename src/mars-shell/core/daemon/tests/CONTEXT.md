@@ -87,6 +87,14 @@ every acting verb answers `denied`.
 `calls` in their folder, which is how the test tells a fresh read of the history from a
 thumbnail served from the cache (two list reads, one decode, one ffmpeg over two openings).
 
+## loop_watch.rs
+
+The test is systemd: it holds `NOTIFY_SOCKET` and reads what core sends. Freezing is `SIGSTOP`, which
+stops every thread of core as a sleep does. It says that a frozen core isn't reported, not
+that the watch leaves the loop time to answer afterwards: that is timing here, and proven without a
+clock in `src/loop_watch.rs`. That systemd acts on the messages, and that its own clock
+stays out of it, only `tests/sleep-watchdog/run` shows, with a real manager frozen together with core.
+
 ## conformance.rs
 
 Protocol conformance against a test-profile core and its `test` modules.

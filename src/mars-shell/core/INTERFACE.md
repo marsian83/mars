@@ -98,7 +98,8 @@ Details:
 - **M3 key to pop-up**: timestamp in `mars-shell-send`, at core receive, at `osd.show` send, at ui
   receive. Budget: under 2 ms added.
 - **M4 idle wake-ups**: core with ui connected, 10 min idle, `/proc/<pid>/task/*/sched` switches.
-  Budget: only module timers (power 30 s, VPN 10 s while connected, watchdog 7.5 s).
+  Budget: only module timers (power 30 s, VPN 10 s while connected, watchdog 5 s, stall
+  detector 7.5 s).
 - **M5 memory**: core PSS idle and with every topic subscribed.
 - **M6 connect burst**: hello to all bar snapshots received. Budget: under 10 ms.
 
@@ -424,8 +425,8 @@ Glyphs are sent as Nerd Font code points.
 
 ### 3.0 `core` (the host part)
 - Owns: `core.sock`, the front door, the hub (topics, diffs, fan-out), roles, `ui.shown`,
-  `ui.prefs`, prompts list, module supervisor, sd_notify (READY, WATCHDOG every 7.5 s from the
-  loop thread), the dev profile switch, `$XDG_RUNTIME_DIR/mars-core.pid`.
+  `ui.prefs`, prompts list, module supervisor, sd_notify (READY, and WATCHDOG=trigger when the
+  loop hangs), the dev profile switch, `$XDG_RUNTIME_DIR/mars-core.pid`.
 - Shared services used by modules (not topics): `apps` (desktop entries index, display names, icon
   candidates, `by_class`; inotify on the application dirs instead of `Gio.AppInfoMonitor`),
   `spawn` (launch in its own systemd scope with `LD_PRELOAD`/`PYTHONPATH` removed;
@@ -4995,7 +4996,7 @@ When unsure: core. Moving code from core to the ui later is cheaper than keeping
 ### 5.1 Runtime
 **tokio, `current_thread` runtime, plus tokio's blocking pool and a dedicated thread.**
 - Idle: tokio blocks in `epoll_wait` with no timer armed, so an idle core does not wake. The
-  blocking pool's threads exit after 10 s idle. Wake-ups: the watchdog (every 7.5 s) and the
+  blocking pool's threads exit after 10 s idle. Wake-ups: the watchdog (every 5 s), the stall detector (every 7.5 s) and the
   modules' own timers.
 - Memory: one runtime thread; no per-module threads.
 - Fits the needs: zbus 5 runs on tokio (feature `tokio`, as in mars-inbox), child processes
@@ -5023,8 +5024,9 @@ When unsure: core. Moving code from core to the ui later is cheaper than keeping
 - **No blocking calls on the loop thread.** Sysfs battery reads, file parsing over ~1 ms (iCal,
   the Kitchen list, lyric matching, image decode, thumbnails) go to the blocking pool.
 - Stall detector: every module poll is wrapped to store (module id, start time) in atomics; a small
-  thread that wakes with the watchdog cadence logs "module X has held the loop for N ms" when a poll
-  runs longer than 1 s. The systemd watchdog (15 s, ping from the loop) restarts core on a real hang.
+  thread that wakes every 7.5 s logs "module X has held the loop for N ms" when a poll
+  runs longer than 1 s. On a real hang (about 15 s without a sign of life from the loop) core has
+  systemd restart it.
 - Per-module D-Bus connections for modules that own names or export objects (`notify`, `polkit`,
   `wifi`, `bluetooth`), so a module restart cleanly drops its names and agents. Plain proxies share
   one connection per bus.
@@ -5051,8 +5053,8 @@ When unsure: core. Moving code from core to the ui later is cheaper than keeping
 - `core.modules` shows status and the last error to the ui and to `mars-core-ctl snap core.modules`.
 
 ### 5.5 Units and children
-- `mars-core.service`: `Type=notify`, `WatchdogSec=15`, `Restart=always`, `RestartSec=1`,
-  `KillMode=process` (so `wl-copy`, apps and `systemd-run` children are not killed; core's own
+- `mars-core.service`: `Type=notify`, `WatchdogSec=15` (core keeps it itself, so a sleep is no
+  hang), `Restart=always`, `RestartSec=1`, `KillMode=process` (so `wl-copy`, apps and `systemd-run` children are not killed; core's own
   long-lived children die with it through `PR_SET_PDEATHSIG`), `PartOf=graphical-session.target`.
   It needs the session environment (WAYLAND_DISPLAY, HYPRLAND_INSTANCE_SIGNATURE) for its children
   only; core itself never connects to Wayland.

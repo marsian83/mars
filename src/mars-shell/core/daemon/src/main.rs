@@ -1,6 +1,7 @@
 mod conn;
 mod front;
 mod listen;
+mod loop_watch;
 mod modules;
 mod role_check;
 mod supervisor;
@@ -131,7 +132,7 @@ async fn run(opts: Options, systemd: Systemd) -> anyhow::Result<()> {
     stall::spawn("front", front::serve(front, hub.clone()));
     let role_check = RoleCheck::for_profile(opts.profile);
     stall::spawn("listen", listen::serve(listener, hub.clone(), role_check));
-    systemd.ready_and_watchdog();
+    systemd.ready();
     log::info!(
         "{} profile, socket {}{}",
         opts.profile.name(),

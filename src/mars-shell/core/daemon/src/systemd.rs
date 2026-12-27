@@ -6,10 +6,17 @@ use std::os::unix::net::{SocketAddr, UnixDatagram};
 use std::process;
 use std::time::Duration;
 
+use crate::loop_watch;
+
 pub(super) struct Systemd {
-    notify: Option<String>,
+    notify: Option<NotifySocket>,
     watchdog: Option<Duration>,
     fds: Vec<PassedFd>,
+}
+
+#[derive(Clone)]
+struct NotifySocket {
+    path: String,
 }
 
 struct PassedFd {
@@ -23,7 +30,7 @@ impl Systemd {
     pub(super) fn take_from_env() -> Systemd {
         let get = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
         let me = process::id().to_string();
-        let notify = get("NOTIFY_SOCKET");
+        let notify = get("NOTIFY_SOCKET").map(|path| NotifySocket { path });
         let watchdog = get("WATCHDOG_USEC")
             .filter(|_| get("WATCHDOG_PID").is_none_or(|pid| pid == me))
             .and_then(|micros| micros.parse::<u64>().ok())
@@ -72,11 +79,22 @@ impl Systemd {
             .collect()
     }
 
+    pub(super) fn ready(&self) {
+        let Some(notify) = &self.notify else { return };
+        let Some(limit) = self.watchdog else {
+            return notify.send("READY=1");
+        };
+        let systemd = notify.clone();
+        loop_watch::start(limit, move || systemd.send("WATCHDOG=trigger"));
+        notify.send("READY=1\nWATCHDOG_USEC=0");
+    }
+}
+
+impl NotifySocket {
     fn send(&self, msg: &str) {
-        let Some(path) = &self.notify else { return };
-        let addr = match path.strip_prefix('@') {
+        let addr = match self.path.strip_prefix('@') {
             Some(abstract_name) => SocketAddr::from_abstract_name(abstract_name.as_bytes()),
-            None => SocketAddr::from_pathname(path),
+            None => SocketAddr::from_pathname(&self.path),
         };
         let sent = addr.and_then(|addr| {
             UnixDatagram::unbound().and_then(|socket| socket.send_to_addr(msg.as_bytes(), &addr))
@@ -84,25 +102,5 @@ impl Systemd {
         if let Err(error) = sent {
             log::warn!("sd_notify {msg}: {error}");
         }
-    }
-
-    pub(super) fn ready_and_watchdog(&self) {
-        self.send("READY=1");
-        let (Some(period), Some(path)) = (self.watchdog, self.notify.clone()) else {
-            return;
-        };
-        let me = Systemd {
-            notify: Some(path),
-            watchdog: None,
-            fds: vec![],
-        };
-        crate::stall::spawn("watchdog", async move {
-            let mut tick = tokio::time::interval(period / 2);
-            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                tick.tick().await;
-                me.send("WATCHDOG=1");
-            }
-        });
     }
 }

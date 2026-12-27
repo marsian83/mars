@@ -109,8 +109,8 @@ to clear its dismissed flag, then the ui opens it. Words for a module go as
 ## Stall detector (stall.rs, INTERFACE 5.2)
 
 Every task core runs is wrapped so each poll records which task holds the loop thread and since
-when; a small thread looks at the watchdog's cadence and logs a poll longer than a second, once
-per poll. The systemd watchdog restarts core on a real hang; this says which module it was. The
+when; a small thread looks every 7.5 s and logs a poll longer than a second, once per poll. The
+watchdog (below) gets core restarted on a real hang; this says which module it was. The
 record is restored on drop so a module's panic unwinding through a poll doesn't leave it
 looking stuck.
 
@@ -122,15 +122,37 @@ mailboxes, connections, modules), and it is read from a plain thread that has no
 
 Module tasks share the one loop thread. Reading or writing a file's contents per event or per
 command goes through `tokio::fs` or `spawn_blocking`; start-up before serving, a lone stat or
-mkdir, and files on the runtime tmpfs stay inline. The touchpad reader and the stall checker
-are plain threads of their own, so their sleeps block nothing.
+mkdir, and files on the runtime tmpfs stay inline. The touchpad reader, the stall checker
+and the loop's watch are plain threads of their own, so their sleeps block nothing.
 
 ## systemd (systemd.rs, INTERFACE 5.5)
 
-`Type=notify` without a crate: `READY=1` once serving, `WATCHDOG=1` from the loop thread at half
-the watchdog period, and socket activation (`LISTEN_FDS` from fd 3, named `core` and `front` by
-the socket unit). Passed fds come inheritable and are made close-on-exec. The variables are
-removed so programs core starts don't see them.
+`Type=notify` without a crate: `READY=1` once serving, and socket activation (`LISTEN_FDS`
+from fd 3, named `core` and `front` by the socket unit). Passed fds come inheritable and are made
+close-on-exec. The variables are removed so programs core starts don't see them.
+
+## Watchdog (loop_watch.rs, INTERFACE 5.5)
+
+core watches its own loop. The unit's `WatchdogSec=` is the limit, but with `READY=1` core tells
+systemd to stop its clock (`WATCHDOG_USEC=0`). A thread asks the loop for a sign of life, and when it
+stays out sends `WATCHDOG=trigger`, which systemd treats as its own timeout: abort, then kill.
+
+systemd's clock can't be used, because a sleep looks like a hang to it. For a sleep the whole user
+slice is frozen, the user's systemd with it, while the monotonic clock runs on until the machine is
+really suspended and again before the thaw: seconds on a slow disk, 100 s when a suspend is given up
+twice. systemd knows about units it froze itself, not about being frozen. Awake again, it could look
+at its clock before core had sent a sign of life, and killed it.
+
+The watching thread is frozen with core, so it counts its own waits and not the time: one freeze
+can only use up one of them, and the rest are time the loop had to answer. Don't replace them with
+one long wait or a comparison of `Instant`s. A wider limit from `PrepareForSleep` until the wake was
+the alternative: it needs a guess at how long a sleep may take, and a way back when no wake is told.
+
+What this gives up: a core whose every thread stands still (`SIGSTOP`, a debugger) stays so, as from
+inside that is a sleep. And systemd acts on a hang while core is stopping too, which its own clock
+didn't.
+
+A hang is reported after 5/6 to 7/6 of the limit. `tests/sleep-watchdog/run` freezes the real unit.
 
 ## Command log (cmdlog.rs, INTERFACE 5.3, 5.4)
 

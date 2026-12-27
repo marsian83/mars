@@ -641,31 +641,6 @@ fn the_catalog_lists_every_topic_with_its_kind() {
 }
 
 #[test]
-fn sd_notify_says_ready_then_pings_the_watchdog() {
-    let dir = std::env::temp_dir().join(format!("mars-core-notify-{}", std::process::id()));
-    common::remove_dir_if_present(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("notify.sock");
-    let sock = UnixDatagram::bind(&path).unwrap();
-    sock.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-    let _core = Core::start_with(
-        &[],
-        &[
-            ("NOTIFY_SOCKET", path.to_str().unwrap()),
-            ("WATCHDOG_USEC", "200000"),
-        ],
-    );
-    let mut buf = [0u8; 64];
-    let mut got = Vec::new();
-    for _ in 0..3 {
-        let n = sock.recv(&mut buf).expect("a notification");
-        got.push(String::from_utf8_lossy(&buf[..n]).to_string());
-    }
-    assert_eq!(got, ["READY=1", "WATCHDOG=1", "WATCHDOG=1"]);
-    common::remove_dir_if_present(&dir);
-}
-
-#[test]
 fn a_command_nobody_answers_times_out_once() {
     let core = Core::start(&[]);
     let mut c = core.client(Role::Ctl);

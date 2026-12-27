@@ -118,8 +118,8 @@ python3 -c 'import os, socket, sys; socket.socket(socket.AF_UNIX, socket.SOCK_DG
 | `test` | `--dir PATH` | `test,test2` (or `--modules`) | yes (`--observe` to try observe mode) |
 
 `MARS_CORE_PROFILE` sets the profile; `MARS_CORE_DIR` moves the live socket. Modules read
-`XDG_CONFIG_HOME` (theme), `HYPRLAND_INSTANCE_SIGNATURE` (hypr). Under systemd (`mars-core.service`): `Type=notify` (READY, WATCHDOG at half of
-`WatchdogSec`); sockets passed with fd names `core` and `front` also work (INTERFACE 2.1).
+`XDG_CONFIG_HOME` (theme), `HYPRLAND_INSTANCE_SIGNATURE` (hypr). Under systemd (`mars-core.service`): `Type=notify` (READY; core keeps
+`WatchdogSec` itself); sockets passed with fd names `core` and `front` also work (INTERFACE 2.1).
 
 Core keeps the environment it started with, and D-Bus can start it at any moment. So
 `mars-core.service` and `xdg-desktop-portal.service` (a drop-in) have an `ExecCondition` that
