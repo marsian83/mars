@@ -637,6 +637,22 @@ Glyphs are sent as Nerd Font code points.
   `not_found` and nothing is written. Acting. A theme apply (coalesced, theme/CONTEXT.md) runs
   behind it: a running Zen takes the colours and the sites' styles at once; its window turns
   see-through or solid only at its next start.
+- Topic `apps.installed` (list, Settings > Apps): every installed app by name, whatever installed
+  it; Steam's games are left out. `{id, name, icon: s?, came: "asked"|"with_others"|"hidden",
+  mars: b, package: s?, version: s?, bytes: n?, shares: [s], removable: b,
+  terminal: b, themed_browser: s?, from: "package"|"flatpak"|"hand"}`. Read only while someone follows it, and
+  again once an install, a removal or a launcher file has come or gone (not while pacman runs: only
+  the first answer after someone starts following doesn't wait for it).
+  - `came`: `hidden` is a launcher menus don't show (`NoDisplay`). `with_others` is an app nobody
+    asked for (apps/CONTEXT.md has the rule); everything else is `asked`.
+  - `mars`: part of Mars, so it has no Remove. `removable`: a package that isn't; something else can
+    still need it, which the Store's plan says.
+  - `package`, `version` (as people read it) and `bytes` (what pacman says the whole package
+    takes) are left out without a package, the last two also for Mars's own apps, which share theirs
+    with the rest of Mars. `shares`: names of the other apps in the same package, so `bytes`
+    counts for all of them.
+  - `themed_browser`: `apps.browser` changes this app; the program that says which browser it is
+    (`zen-browser`, `firefox`). `terminal`: it runs in the terminal, so its window is the terminal's.
 
 ### 3.1e `gamemode`
 - While a game Steam started is the focused window, the shell does a few things, each a switch

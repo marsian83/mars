@@ -5,9 +5,8 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
-use mars_pacman::OwnPackages;
+use mars_pacman::{LISTED_BY_A_CHECKOUT, OwnPackages};
 
-const LISTED_FILE: &str = "mars/store/part-of-mars";
 const REMOVED_FILE: &str = "/var/lib/mars-store/removed";
 const REMOVED_FILE_OVERRIDE: &str = "MARS_STORE_REMOVED";
 
@@ -27,7 +26,7 @@ impl PartOfMars {
                 PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".local/state")
             });
         PartOfMars::of(
-            OwnPackages::read(pacman_db, &state_home.join(LISTED_FILE)),
+            OwnPackages::read(pacman_db, &state_home.join(LISTED_BY_A_CHECKOUT)),
             &text_or_empty(&removed_file()),
         )
     }

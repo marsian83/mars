@@ -145,7 +145,7 @@ archives on Files. A default naming an app that isn't installed is skipped, so r
 micro in the Store needs no change. Lines setup.sh seeded into users' lists before stay (no
 migration).
 
-## Default apps (Settings > Apps)
+## Default apps (Settings > Apps > Default apps)
 
 `roles.rs` is the one table of roles: each has a main type (what the row shows and what
 `xdg-settings`, GNOME and `mars-app -m` read: `x-scheme-handler/http` for the browser), a scope

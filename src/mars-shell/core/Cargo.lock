@@ -1284,6 +1284,7 @@ dependencies = [
  "mars-core-proto",
  "mars-core-theme-settings",
  "mars-fetch",
+ "mars-pacman",
  "serde",
  "serde_json",
  "thiserror",

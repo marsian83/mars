@@ -16,8 +16,7 @@ use super::search_path::SearchPath;
 use super::terminals;
 use super::uri_opener::{AppOpening, Opened, Opening, default_opening};
 use crate::modules::files::mime::MimeDb;
-use crate::util::desktop;
-use crate::util::desktop::AppIndex;
+use crate::util::desktop::{self, AppIndex, LauncherFolders};
 use crate::util::inotify::{Event, Happened};
 
 struct World {
@@ -1154,7 +1153,7 @@ fn event(wd: i32, name: Option<&str>, flags: Happened) -> Event {
 #[test]
 fn an_overflowed_queue_counts_as_everything_changed() {
     let config = Some(1);
-    let apps = [2, 3];
+    let apps = LauncherFolders::of_watches(vec![2, 3]);
     let quiet = [event(2, Some("notes.txt"), Happened::CLOSE_WRITE)];
     assert_eq!(Changes::of(&quiet, config, &apps), Changes::default());
     let list = [event(1, Some("mimeapps.list"), Happened::MOVED_TO)];

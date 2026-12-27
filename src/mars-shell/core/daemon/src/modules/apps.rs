@@ -19,8 +19,10 @@ use crate::modules::theme::settings_file::{
 };
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util;
+use crate::util::desktop::INSTALLED_APPS_TOPIC;
 use crate::util::inotify::{Inotify, dir_changes};
 
+mod installed;
 mod tinted_icons;
 
 const TOPIC: &str = "apps";
@@ -46,7 +48,10 @@ impl Module for Apps {
     }
 
     fn topics(&self) -> Vec<(String, Kind)> {
-        vec![(TOPIC.into(), Kind::State)]
+        vec![
+            (TOPIC.into(), Kind::State),
+            (INSTALLED_APPS_TOPIC.into(), Kind::List),
+        ]
     }
 
     fn latest_key(&self, _verb: &str, _args: &Value) -> Option<String> {
@@ -72,9 +77,11 @@ impl Module for Apps {
             }
             look.publish(&ctx).await?;
             let mut icons = pin::pin!(tinted_icons::kept_fresh(icons_wanted, icons_shown));
+            let mut listing = pin::pin!(installed::kept_listed(&ctx));
             loop {
                 tokio::select! {
                     never = &mut icons => match never {},
+                    ended = &mut listing => match ended? {},
                     Ok(()) = icons_file.changed() => look.publish(&ctx).await?,
                     events = inotify.events() => {
                         events?;
@@ -249,6 +256,10 @@ fn site_name(file: &Path) -> Option<String> {
     let name = file.file_stem()?.to_str()?;
     let is_site = file.extension()? == SITE_EXTENSION && !name.starts_with('.');
     is_site.then(|| name.to_string())
+}
+
+fn themed_browser(program: &str) -> Option<&'static str> {
+    BROWSER_PROGRAMS.into_iter().find(|known| *known == program)
 }
 
 fn apps_state(settings: &Settings, site_names: &[String]) -> Value {

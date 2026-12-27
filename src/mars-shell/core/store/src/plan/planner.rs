@@ -8,6 +8,7 @@ use std::sync::mpsc::Sender;
 use std::thread;
 
 use mars_pacman::Relation;
+use mars_pacman::shown_version;
 use mars_store_catalog::Source;
 use serde_json::Value;
 use serde_json::json;
@@ -25,7 +26,6 @@ use crate::aur::AurPlanError;
 use crate::aur::AurRecord;
 use crate::pacman::PackageDbs;
 use crate::pacman::last_full_upgrade;
-use crate::pacman::shown_version;
 use crate::restart_rule::RestartRule;
 use blockers::Blockers;
 use errors::PlanError;

@@ -85,6 +85,7 @@ pub mod wire_name;
 pub mod wire_path;
 pub mod xdg;
 
+mod finished;
 mod first_this_login;
 mod held_or_restart;
 mod placed_in_background;
@@ -93,6 +94,7 @@ mod signal_each_named;
 pub mod system_root;
 mod which;
 
+pub use finished::finished;
 pub use first_this_login::first_this_login;
 pub use held_or_restart::held_or_restart;
 pub use mars_ext::util::{age, date_words, inotify, lines, py};

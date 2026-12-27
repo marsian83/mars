@@ -3,7 +3,6 @@ mod held;
 mod launchers;
 mod local_db;
 mod package_dbs;
-mod shown_version;
 mod sync_db;
 mod upgrade_log;
 
@@ -13,6 +12,5 @@ pub(crate) use local_db::{
 pub(crate) use package_dbs::{
     HeldPackage, PACMAN_DB_FOLDER, PackageDbs, PackageDbsError, PackageState, Update,
 };
-pub(crate) use shown_version::shown_version;
 pub(crate) use sync_db::{SyncDb, SyncDbError};
 pub(crate) use upgrade_log::last_full_upgrade;

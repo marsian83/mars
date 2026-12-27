@@ -2,45 +2,16 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use mars_pacman::desc::sections;
-use mars_pacman::{OwnPackages, Relation};
+use mars_pacman::{OwnPackages, Record};
 
 const KERNELS: &str = "usr/lib/modules";
 const KERNEL_NAME_FILE: &str = "pkgbase";
 const HEADERS: &str = "-headers";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Package {
-    name: String,
-    bytes: u64,
-    needs: Vec<String>,
-    provides: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Installed {
     pub(super) mars: u64,
     pub(super) apps: Vec<(String, u64)>,
-}
-
-fn names(list: &str) -> Vec<String> {
-    list.lines()
-        .map(|line| Relation::of(line).name.to_string())
-        .collect()
-}
-
-fn package(desc: &str) -> Package {
-    let mut package = Package::default();
-    for section in sections(desc) {
-        match section.key {
-            "NAME" => package.name = section.value.to_string(),
-            "SIZE" => package.bytes = section.value.trim().parse().unwrap_or_default(),
-            "DEPENDS" => package.needs = names(section.value),
-            "PROVIDES" => package.provides = names(section.value),
-            _ => {}
-        }
-    }
-    package
 }
 
 fn kernels(root: &Path) -> Vec<String> {
@@ -60,10 +31,10 @@ pub(super) fn installed(root: &Path, pacman_db: &Path, own: &OwnPackages) -> Ins
     let Ok(folders) = fs::read_dir(pacman_db.join("local")) else {
         return Installed::default();
     };
-    let packages: Vec<Package> = folders
+    let packages: Vec<Record> = folders
         .flatten()
         .filter_map(|folder| fs::read(folder.path().join("desc")).ok())
-        .map(|desc| package(&String::from_utf8_lossy(&desc)))
+        .map(|desc| Record::of(&String::from_utf8_lossy(&desc)))
         .collect();
     let kernels = kernels(root);
     split(&packages, |name| {
@@ -71,10 +42,10 @@ pub(super) fn installed(root: &Path, pacman_db: &Path, own: &OwnPackages) -> Ins
     })
 }
 
-fn split(packages: &[Package], is_needed: impl Fn(&str) -> bool) -> Installed {
+fn split(packages: &[Record], is_needed: impl Fn(&str) -> bool) -> Installed {
     let mut answers: HashMap<&str, Vec<usize>> = HashMap::new();
     for (at, package) in packages.iter().enumerate() {
-        for name in package.provides.iter().chain([&package.name]) {
+        for name in package.answers_to() {
             answers.entry(name).or_default().push(at);
         }
     }
@@ -116,7 +87,7 @@ mod tests {
             "%NAME%\nshell\n\n%SIZE%\n40\n\n",
             "%NAME%\neditor\n\n%SIZE%\n500\n\n%DEPENDS%\nbase-lib\n\n",
         ];
-        let found = split(&packages.map(package), |name| name == "mars-part");
+        let found = split(&packages.map(Record::of), |name| name == "mars-part");
         assert_eq!(found.mars, 100);
         assert_eq!(found.apps, [("editor".to_string(), 500)]);
     }

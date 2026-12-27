@@ -29,7 +29,7 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::modules::viewer;
 use crate::util::desktop;
-use crate::util::sleep_until;
+use crate::util::{finished, sleep_until};
 use commands::Read;
 use defaults_watch::{DefaultsWatch, Settling};
 pub use offer::{Fallback, Offer, raise as raise_install_offer};
@@ -120,13 +120,6 @@ fn start_watching() -> Option<DefaultsWatch> {
 async fn next_change(watch: Option<&mut DefaultsWatch>) -> io::Result<()> {
     match watch {
         Some(watch) => watch.changed().await,
-        None => future::pending().await,
-    }
-}
-
-async fn finished<T>(reading: Option<&mut JoinHandle<T>>) -> Result<T, JoinError> {
-    match reading {
-        Some(reading) => reading.await,
         None => future::pending().await,
     }
 }

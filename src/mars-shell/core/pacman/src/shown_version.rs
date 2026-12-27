@@ -2,7 +2,7 @@ const EPOCH_MARK: char = ':';
 const RELEASE_MARK: char = '-';
 
 #[must_use]
-pub(crate) fn shown_version(full: &str) -> &str {
+pub fn shown_version(full: &str) -> &str {
     let without_epoch = match full.split_once(EPOCH_MARK) {
         Some((epoch, rest))
             if !epoch.is_empty() && epoch.bytes().all(|byte| byte.is_ascii_digit()) =>

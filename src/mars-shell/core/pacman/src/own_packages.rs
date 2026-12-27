@@ -6,6 +6,7 @@ use std::path::Path;
 use crate::desc::sections;
 use crate::relation::Relation;
 
+pub const LISTED_BY_A_CHECKOUT: &str = "mars/store/part-of-mars";
 const LOCAL_FOLDER: &str = "local";
 const DESC_FILE: &str = "desc";
 const WHOLE_DESKTOP: &str = "mars";
@@ -31,6 +32,7 @@ const OPTIONAL_MARK: &str = "optional";
 pub struct OwnPackages {
     needed: HashSet<String>,
     optional: HashSet<String>,
+    listed_by_a_checkout: bool,
 }
 
 impl OwnPackages {
@@ -54,6 +56,11 @@ impl OwnPackages {
         self.optional.contains(package)
     }
 
+    #[must_use]
+    pub fn is_listed_by_a_checkout(&self) -> bool {
+        self.listed_by_a_checkout
+    }
+
     fn of_desktop(desc: &str) -> OwnPackages {
         let mut own = OwnPackages::default();
         for section in sections(desc) {
@@ -72,7 +79,10 @@ impl OwnPackages {
 
     #[must_use]
     pub fn listed(text: &str) -> OwnPackages {
-        let mut own = OwnPackages::default();
+        let mut own = OwnPackages {
+            listed_by_a_checkout: true,
+            ..OwnPackages::default()
+        };
         for line in text.lines() {
             let mut words = line.split_whitespace();
             let Some(name) = words.next() else { continue };
@@ -149,6 +159,7 @@ mod tests {
         OwnPackages {
             needed: owned(needed),
             optional: owned(optional),
+            listed_by_a_checkout: false,
         }
     }
 
@@ -188,6 +199,13 @@ mod tests {
         fs::write(&list, LIST).unwrap();
         let read = OwnPackages::read(&root, &list);
         fs::remove_dir_all(&root).unwrap();
-        assert_eq!(read, own(&["hyprland"], &["mpv"]));
+        assert!(read.is_listed_by_a_checkout());
+        assert_eq!(
+            read,
+            OwnPackages {
+                listed_by_a_checkout: true,
+                ..own(&["hyprland"], &["mpv"])
+            }
+        );
     }
 }

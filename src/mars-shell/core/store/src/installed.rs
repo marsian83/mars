@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use mars_ext::util::is_extension_package;
+use mars_pacman::shown_version;
 use mars_store_catalog::AppIndex;
 use mars_store_catalog::CatalogError;
 use serde_json::Value;
@@ -11,7 +12,6 @@ use crate::pacman::HeldPackage;
 use crate::pacman::InstallReason;
 use crate::pacman::LocalPackage;
 use crate::pacman::Update;
-use crate::pacman::shown_version;
 use crate::pages::Pages;
 
 mod aur_waiting;

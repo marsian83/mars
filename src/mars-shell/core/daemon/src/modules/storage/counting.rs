@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mars_pacman::OwnPackages;
+use mars_pacman::{LISTED_BY_A_CHECKOUT, OwnPackages};
 use rustix::fs::{StatVfs, StatVfsMountFlags};
 
 use super::telling::seconds_now;
@@ -63,7 +63,6 @@ const BUSY_PERCENT: f64 = 20.0;
 const PRESSURE: &str = "proc/pressure/cpu";
 const PACMAN_DB: &str = "var/lib/pacman";
 const LOCKED: [(&str, &str); 2] = [("var/lib/docker", "Docker"), (".snapshots", "undo points")];
-const LISTED_BY_A_CHECKOUT: &str = "mars/store/part-of-mars";
 const ONLY_KNOWN_AT_THE_END: [Row; 5] = [
     Row::OldBuilds,
     Row::Projects,

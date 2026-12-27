@@ -126,7 +126,7 @@ Folder listings, places, recents and search for the file picker, its commands (r
 pin) and the pick sessions the portal's FileChooser starts. Nothing runs while no picker is
 open; the portal module translates FileChooser calls into `files.pick`.
 
-## apps (apps.rs, INTERFACE 3.1d)
+## apps (apps.rs, apps/, its own CONTEXT.md, INTERFACE 3.1d)
 
 Options for other programs' look that mars-theme renders (`[apps]`, whether apps take the
 theme's colours at all, and the browser's `[browser]` and `[browser.site]` tables). The sites are the repo's `theme/browser-sites` files, the same folder

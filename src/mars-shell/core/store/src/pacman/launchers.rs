@@ -1,23 +1,18 @@
-use super::desc;
+use mars_pacman::launchers_in;
 
 const APPLICATIONS_FOLDER: &str = "usr/share/applications/";
-const DESKTOP_SUFFIX: &str = ".desktop";
-const FILES_SECTION: &str = "FILES";
 const ENTRY_GROUP: &str = "[Desktop Entry]";
 
 pub(super) fn shown_launchers(
     files_list: &str,
     entry_text: impl Fn(&str) -> Option<String>,
 ) -> Vec<String> {
-    desc::sections(files_list)
-        .filter(|section| section.key == FILES_SECTION)
-        .flat_map(|section| section.value.lines())
-        .filter(|path| {
-            path.strip_prefix(APPLICATIONS_FOLDER)
-                .is_some_and(|name| !name.contains('/') && name.ends_with(DESKTOP_SUFFIX))
+    launchers_in(files_list)
+        .filter(|name| !name.contains('/'))
+        .filter(|name| {
+            entry_text(&format!("{APPLICATIONS_FOLDER}{name}"))
+                .is_some_and(|text| is_shown_application(&text))
         })
-        .filter(|path| entry_text(path).is_some_and(|text| is_shown_application(&text)))
-        .filter_map(|path| path.strip_prefix(APPLICATIONS_FOLDER))
         .map(str::to_owned)
         .collect()
 }

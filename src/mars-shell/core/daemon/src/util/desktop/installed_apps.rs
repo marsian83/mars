@@ -6,6 +6,8 @@ use std::time::SystemTime;
 use super::AppIndex;
 use super::{data_dirs, languages, path_dirs};
 
+pub const INSTALLED_APPS_TOPIC: &str = "apps.installed";
+
 struct IndexRead {
     folders_changed_at: Vec<Option<SystemTime>>,
     index: Arc<AppIndex>,

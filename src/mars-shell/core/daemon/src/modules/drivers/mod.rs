@@ -46,6 +46,7 @@ use tokio::task::{JoinError, JoinHandle};
 use crate::args;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
+use crate::util::finished;
 use crate::util::online::OnlineWatch;
 use back_notice::{BackChange, BackNotice};
 use facts::{Facts, Kept};
@@ -378,13 +379,6 @@ fn note_answered(ctx: &Ctx, places: &Places, cmd: Cmd) {
         _ => cmd.reply.err(CmdError::bad_request(
             "key: keep, back, default or open".to_string(),
         )),
-    }
-}
-
-async fn finished<T>(task: Option<&mut JoinHandle<T>>) -> Result<T, JoinError> {
-    match task {
-        Some(task) => task.await,
-        None => future::pending().await,
     }
 }
 

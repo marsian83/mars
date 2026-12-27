@@ -1,24 +1,21 @@
-use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use tokio::time::Instant;
 
 use super::search_path::SearchPath;
-use crate::util::desktop;
+use crate::util::desktop::{self, LauncherFolders, LauncherNews};
 use crate::util::inotify::{self, Event, Happened, Inotify};
 
 const LIST_ENDINGS: [&str; 2] = ["mimeapps.list", "xdg-terminals.list"];
-const ENTRY_ENDING: &str = ".desktop";
-const APPLICATIONS: &str = "applications";
 pub(super) const QUIET: Duration = Duration::from_millis(150);
 pub(super) const LONGEST_WAIT: Duration = Duration::from_secs(1);
 
 pub(super) struct DefaultsWatch {
     inotify: Inotify,
     config_watch: Option<i32>,
-    app_watches: Vec<i32>,
+    app_watches: LauncherFolders,
 }
 
 impl DefaultsWatch {
@@ -26,7 +23,7 @@ impl DefaultsWatch {
         let mut watch = DefaultsWatch {
             inotify: Inotify::new()?,
             config_watch: None,
-            app_watches: Vec::new(),
+            app_watches: LauncherFolders::default(),
         };
         watch.rewatch();
         Ok(watch)
@@ -37,20 +34,13 @@ impl DefaultsWatch {
             .config_watch
             .take()
             .into_iter()
-            .chain(self.app_watches.drain(..))
+            .chain(self.app_watches.take_watches())
         {
             self.inotify.remove(stale);
         }
         let search = SearchPath::from_env();
         self.config_watch = self.watched(&search.config_home);
-        let mut folders = Vec::new();
-        for dir in &search.data_dirs {
-            folders_under(&dir.join(APPLICATIONS), &mut folders);
-        }
-        self.app_watches = folders
-            .iter()
-            .filter_map(|folder| self.watched(folder))
-            .collect();
+        self.app_watches = LauncherFolders::watch(&self.inotify, &search.data_dirs);
     }
 
     fn watched(&self, folder: &Path) -> Option<i32> {
@@ -89,7 +79,11 @@ pub(super) struct Changes {
 
 impl Changes {
     #[must_use]
-    pub(super) fn of(events: &[Event], config_watch: Option<i32>, app_watches: &[i32]) -> Changes {
+    pub(super) fn of(
+        events: &[Event],
+        config_watch: Option<i32>,
+        app_watches: &LauncherFolders,
+    ) -> Changes {
         if events
             .iter()
             .any(|event| event.flags.contains(Happened::QUEUE_OVERFLOW))
@@ -100,24 +94,14 @@ impl Changes {
                 lists: true,
             };
         }
-        let in_apps: Vec<&Event> = events
-            .iter()
-            .filter(|event| app_watches.contains(&event.wd))
-            .collect();
-        let folders = in_apps
-            .iter()
-            .any(|event| event.flags.contains(Happened::ISDIR));
-        let apps = folders
-            || in_apps
-                .iter()
-                .any(|event| ends_with_any(event, &[ENTRY_ENDING]));
+        let LauncherNews { launchers, folders } = app_watches.news(events);
         let lists = events.iter().any(|event| {
-            (Some(event.wd) == config_watch || app_watches.contains(&event.wd))
+            (Some(event.wd) == config_watch || app_watches.contains(event.wd))
                 && !event.flags.contains(Happened::ISDIR)
-                && ends_with_any(event, &LIST_ENDINGS)
+                && is_a_list(event)
         });
         Changes {
-            apps,
+            apps: launchers,
             folders,
             lists,
         }
@@ -153,20 +137,8 @@ impl Settling {
     }
 }
 
-fn ends_with_any(event: &Event, endings: &[&str]) -> bool {
+fn is_a_list(event: &Event) -> bool {
     event.name_text().is_some_and(|name| {
-        !name.starts_with('.') && endings.iter().any(|ending| name.ends_with(ending))
+        !name.starts_with('.') && LIST_ENDINGS.iter().any(|ending| name.ends_with(ending))
     })
-}
-
-fn folders_under(folder: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(children) = fs::read_dir(folder) else {
-        return;
-    };
-    out.push(folder.to_path_buf());
-    for child in children.flatten() {
-        if child.file_type().is_ok_and(|kind| kind.is_dir()) {
-            folders_under(&child.path(), out);
-        }
-    }
 }
