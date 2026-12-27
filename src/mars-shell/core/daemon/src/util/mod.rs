@@ -63,6 +63,7 @@ pub mod recently_used;
 pub mod requester;
 pub mod root_socket;
 pub mod saved_prefs;
+pub mod shared_walk;
 pub mod shell_words;
 pub mod shown_text;
 pub mod state_file_watch;

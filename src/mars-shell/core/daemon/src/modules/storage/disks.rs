@@ -10,7 +10,7 @@ use crate::util::sysfs;
 
 const SPACE_FILE_VAR: &str = "MARS_STORAGE_SPACE";
 const MOUNT_TABLE: &str = "proc/self/mountinfo";
-const BLOCK_DEVICES: &str = "sys/class/block";
+pub(super) const BLOCK_DEVICES: &str = "sys/class/block";
 const FILE_SYSTEM_IDS: &str = "dev/disk/by-uuid";
 const DEVICE_FOLDER: &str = "/dev/";
 const START_UP_FOLDERS: [&str; 2] = ["/boot", "/efi"];
@@ -99,7 +99,8 @@ fn is_numbered(name: &str, kind: &str) -> bool {
     })
 }
 
-fn device_name(source: &str) -> String {
+#[must_use]
+pub(super) fn device_name(source: &str) -> String {
     let device = fs::canonicalize(source).unwrap_or_else(|_| PathBuf::from(source));
     device
         .file_name()
@@ -203,7 +204,8 @@ fn is_local(mount: &Mount) -> bool {
         || (mount.source.starts_with(DEVICE_FOLDER) && !file_system.starts_with("fuse"))
 }
 
-fn is_reached_locally(table: &[Mount], top: &Path, may_be_automounted: bool) -> bool {
+#[must_use]
+pub(super) fn is_reached_locally(table: &[Mount], top: &Path, may_be_automounted: bool) -> bool {
     table
         .iter()
         .filter(|mount| top.starts_with(&mount.top))

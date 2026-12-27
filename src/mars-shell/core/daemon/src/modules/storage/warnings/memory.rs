@@ -1,17 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::io::{self, ErrorKind};
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::util::atomic_file::{Link, write_atomically};
 use crate::util::xdg;
 
-const ONLY_THE_USERS: u32 = 0o600;
 const A_HEALTHY_DRIVE_IS_KEPT_FOR: Duration = Duration::from_hours(30 * 24);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -83,36 +77,6 @@ impl Memory {
             !drive.told.is_empty() || !drive.seen_at.is_away_from(now, A_HEALTHY_DRIVE_IS_KEPT_FOR)
         });
     }
-}
-
-#[must_use]
-pub(super) fn load<T: Default + DeserializeOwned>(path: &Path) -> T {
-    let text = match fs::read(path) {
-        Ok(text) => text,
-        Err(error) => {
-            if error.kind() != ErrorKind::NotFound {
-                log::warn!("storage: {}: {error}", path.display());
-            }
-            return T::default();
-        }
-    };
-    serde_json::from_slice(&text).unwrap_or_else(|error| {
-        log::warn!("storage: {}: {error}", path.display());
-        T::default()
-    })
-}
-
-pub(super) fn save(path: &Path, what: &impl Serialize) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .mode(ONLY_THE_USERS)
-        .open(path)?;
-    let text = serde_json::to_vec(what).map_err(io::Error::other)?;
-    write_atomically(path, &text, Link::Replace)
 }
 
 #[cfg(test)]

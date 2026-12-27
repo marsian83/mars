@@ -1,0 +1,220 @@
+use std::collections::BTreeSet;
+use std::fs;
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+const REMOVED: &str = " (deleted)";
+const LONGEST_NAME: usize = 15;
+const GAME_KEEPER: &str = "reaper";
+const GAME_LAUNCH_WORD: &[u8] = b"SteamLaunch";
+const CONTAINERS: [&str; 4] = ["containerd-shim", "conmon", "crun", "runc"];
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in super::super) struct Running {
+    own_programs: BTreeSet<String>,
+    held: BTreeSet<PathBuf>,
+    has_containers: bool,
+    has_a_game: bool,
+}
+
+fn cut(name: &str) -> &str {
+    name.get(..LONGEST_NAME).unwrap_or(name)
+}
+
+fn launched_a_game(process: &Path) -> bool {
+    fs::read(process.join("cmdline")).is_ok_and(|line| {
+        line.split(|&byte| byte == 0)
+            .any(|word| word == GAME_LAUNCH_WORD)
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Depth {
+    Names,
+    NamesAndFiles,
+}
+
+fn files_of_a_map(map: &str) -> impl Iterator<Item = PathBuf> + '_ {
+    map.lines()
+        .filter_map(|line| Some(&line[line.find('/')?..]))
+        .map(without_the_mark)
+}
+
+fn without_the_mark(path: &str) -> PathBuf {
+    PathBuf::from(path.strip_suffix(REMOVED).unwrap_or(path))
+}
+
+impl Running {
+    pub(in super::super) fn now(root: &Path) -> io::Result<Running> {
+        Running::looked_at(root, Depth::Names)
+    }
+
+    pub(in super::super) fn with_their_files(root: &Path) -> io::Result<Running> {
+        Running::looked_at(root, Depth::NamesAndFiles)
+    }
+
+    fn looked_at(root: &Path, depth: Depth) -> io::Result<Running> {
+        let user = rustix::process::getuid().as_raw();
+        let mut running = Running::default();
+        for process in fs::read_dir(root.join("proc"))? {
+            let process = process?;
+            let is_a_process = process
+                .file_name()
+                .to_string_lossy()
+                .bytes()
+                .all(|byte| byte.is_ascii_digit());
+            if is_a_process {
+                running.look_at(&process.path(), user, depth);
+            }
+        }
+        Ok(running)
+    }
+
+    fn look_at(&mut self, process: &Path, user: u32, depth: Depth) {
+        let Ok(name) = fs::read(process.join("comm")) else {
+            return;
+        };
+        let name = String::from_utf8_lossy(&name).trim_end().to_string();
+        self.has_containers |= CONTAINERS.iter().any(|program| cut(program) == name);
+        if !fs::metadata(process).is_ok_and(|entry| entry.uid() == user) {
+            return;
+        }
+        self.has_a_game |= name == GAME_KEEPER && launched_a_game(process);
+        let program = fs::read_link(process.join("exe"))
+            .ok()
+            .map(|exe| without_the_mark(&exe.to_string_lossy()));
+        let file_name = program.as_deref().and_then(Path::file_name);
+        self.own_programs
+            .extend(file_name.map(|name| cut(&name.to_string_lossy()).to_string()));
+        self.own_programs
+            .extend(name.split_whitespace().next().map(str::to_string));
+        self.own_programs.insert(name);
+        if depth == Depth::NamesAndFiles {
+            self.held.extend(program);
+            self.look_at_files(process);
+        }
+    }
+
+    fn look_at_files(&mut self, process: &Path) {
+        self.held.extend(fs::read_link(process.join("cwd")));
+        let map = fs::read(process.join("maps")).unwrap_or_default();
+        self.held
+            .extend(files_of_a_map(&String::from_utf8_lossy(&map)));
+        for file in fs::read_dir(process.join("fd"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let target = fs::read_link(file.path());
+            self.held
+                .extend(target.ok().filter(|path| path.is_absolute()));
+        }
+    }
+
+    #[must_use]
+    pub(in super::super) fn one_of(&self, programs: &[&str]) -> bool {
+        programs
+            .iter()
+            .any(|program| self.own_programs.contains(cut(program)))
+    }
+
+    #[must_use]
+    pub(in super::super) fn holds(&self, folder: &Path) -> bool {
+        self.held
+            .range(folder.to_path_buf()..)
+            .next()
+            .is_some_and(|path| path.starts_with(folder))
+    }
+
+    #[must_use]
+    pub(in super::super) fn has_containers(&self) -> bool {
+        self.has_containers
+    }
+
+    #[must_use]
+    pub(in super::super) fn has_a_game(&self) -> bool {
+        self.has_a_game
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_is_held_by_what_lies_in_it_and_not_by_its_neighbours() {
+        let running = Running {
+            held: ["/p/a-b/x", "/p/a/target/debug/app", "/p/b"]
+                .map(PathBuf::from)
+                .into(),
+            ..Running::default()
+        };
+        assert!(running.holds(Path::new("/p/a/target")));
+        assert!(running.holds(Path::new("/p/a")));
+        assert!(running.holds(Path::new("/p/b")));
+        assert!(!running.holds(Path::new("/p/a/targ")));
+        assert!(!running.holds(Path::new("/p/c")));
+    }
+
+    #[test]
+    fn a_long_program_name_is_known_as_the_kernel_cuts_it() {
+        let running = Running {
+            own_programs: BTreeSet::from(["containerd-shim".to_string()]),
+            ..Running::default()
+        };
+        assert!(running.one_of(&["containerd-shim-runc-v2"]));
+        assert!(!running.one_of(&["containerd"]));
+    }
+
+    #[test]
+    fn a_program_with_another_title_is_known_by_its_file_and_its_first_word() {
+        let root = std::env::temp_dir().join(format!("mars-titles-{}", std::process::id()));
+        for (process, title, program) in [
+            ("12", "MainThread", "/usr/bin/node"),
+            ("13", "npm exec @tool", "/opt/tools/runner (deleted)"),
+        ] {
+            let process = root.join("proc").join(process);
+            fs::create_dir_all(&process).unwrap();
+            fs::write(process.join("comm"), format!("{title}\n")).unwrap();
+            std::os::unix::fs::symlink(program, process.join("exe")).unwrap();
+        }
+        let running = Running::now(&root).unwrap();
+        for program in ["node", "npm", "runner"] {
+            assert!(running.one_of(&[program]), "{program}");
+        }
+        assert!(!running.one_of(&["tool"]));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn what_a_program_has_mapped_is_held() {
+        let map = "7f00-7f01 r-xp 00000000 fe:01 123    /p/a dir/lib.so\n7f02-7f03 rw-p 00000000 00:00 0\n7f04-7f05 r--p 0 fe:01 9 /p/old.so (deleted)\n";
+        let files: Vec<_> = files_of_a_map(map).collect();
+        assert_eq!(files, ["/p/a dir/lib.so", "/p/old.so"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn a_game_is_known_by_what_steam_keeps_beside_it() {
+        let root = std::env::temp_dir().join(format!("mars-game-{}", std::process::id()));
+        let process = root.join("proc/12");
+        fs::create_dir_all(&process).unwrap();
+        fs::write(process.join("comm"), "reaper\n").unwrap();
+        fs::write(
+            process.join("cmdline"),
+            "reaper\0SteamLaunch\0AppId=1\0--\0game",
+        )
+        .unwrap();
+        assert!(Running::now(&root).unwrap().has_a_game());
+        fs::write(process.join("cmdline"), "reaper\0--old").unwrap();
+        assert!(!Running::now(&root).unwrap().has_a_game());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn this_very_process_is_running_and_holds_the_folder_it_works_in() {
+        let running = Running::with_their_files(Path::new("/")).unwrap();
+        assert!(running.holds(&std::env::current_dir().unwrap()));
+        assert!(running.holds(&std::env::current_exe().unwrap()));
+    }
+}

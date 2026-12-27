@@ -6,6 +6,8 @@ mod smart;
 mod space;
 mod starting;
 
+pub(super) use nearly_full::is_low;
+
 use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime};
 
@@ -14,6 +16,7 @@ use tokio::task;
 use tokio::time::Instant;
 
 use super::disks::Disk;
+use super::private_file;
 use crate::module::Ctx;
 use crate::modules::idle;
 use crate::util::bus_call::CallError;
@@ -57,7 +60,7 @@ fn only_in_the_panel(mut note: Value) -> Value {
 
 impl Warnings {
     pub(super) async fn remembered(ctx: Ctx) -> anyhow::Result<Warnings> {
-        let memory = task::spawn_blocking(|| memory::load(&memory::file())).await?;
+        let memory = task::spawn_blocking(|| private_file::load(&memory::file())).await?;
         Ok(Warnings {
             ctx,
             memory,
@@ -266,7 +269,7 @@ impl Warnings {
             return Ok(());
         }
         let file = memory::file();
-        let saved = task::spawn_blocking(move || memory::save(&file, &memory)).await?;
+        let saved = task::spawn_blocking(move || private_file::save(&file, &memory)).await?;
         if let Err(error) = &saved
             && !self.is_unsaved
         {

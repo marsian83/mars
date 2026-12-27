@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fs;
+use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -23,6 +24,8 @@ pub struct Manifest {
     pub app_id: String,
     pub name: String,
     pub last_played: Option<f64>,
+    pub bytes: u64,
+    pub folder: Option<PathBuf>,
 }
 
 fn manifest(file: &Path) -> Option<Manifest> {
@@ -30,7 +33,16 @@ fn manifest(file: &Path) -> Option<Manifest> {
     let values: HashMap<String, String> = key_values::pairs_at(&text, MANIFEST_DEPTH)
         .into_iter()
         .collect();
+    let folder = values
+        .get("installdir")
+        .filter(|name| is_one_plain_name(name))
+        .and_then(|name| Some(file.parent()?.join("common").join(name)));
     Some(Manifest {
+        bytes: values
+            .get("SizeOnDisk")
+            .and_then(|bytes| bytes.parse().ok())
+            .unwrap_or_default(),
+        folder,
         app_id: values.get("appid")?.clone(),
         name: values.get("name")?.clone(),
         last_played: values
@@ -40,7 +52,13 @@ fn manifest(file: &Path) -> Option<Manifest> {
     })
 }
 
-fn library_folders(root: &Path) -> Vec<PathBuf> {
+fn is_one_plain_name(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none()
+}
+
+#[must_use]
+pub fn library_folders(root: &Path) -> Vec<PathBuf> {
     let Ok(text) = fs::read_to_string(root.join("steamapps/libraryfolders.vdf")) else {
         return vec![];
     };
@@ -60,9 +78,14 @@ pub fn manifest_of(root: &Path, app_id: &str) -> Option<Manifest> {
 
 #[must_use]
 pub fn manifests(root: &Path) -> Vec<Manifest> {
+    manifests_in(&library_folders(root))
+}
+
+#[must_use]
+pub fn manifests_in(libraries: &[PathBuf]) -> Vec<Manifest> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
-    for folder in library_folders(root) {
+    for folder in libraries {
         let mut files: Vec<PathBuf> = fs::read_dir(folder.join("steamapps"))
             .map(|listing| listing.flatten().map(|file| file.path()).collect())
             .unwrap_or_default();
@@ -123,6 +146,14 @@ mod tests {
             ),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_game_folder_is_one_name_and_never_a_way_out_of_its_library() {
+        assert!(is_one_plain_name("Dust Runner"));
+        for way_out in ["..", "../..", "/etc", "a/b", "", "."] {
+            assert!(!is_one_plain_name(way_out), "{way_out}");
+        }
     }
 
     #[test]

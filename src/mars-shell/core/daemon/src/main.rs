@@ -35,7 +35,7 @@ fn main() {
         .nth(1)
         .is_some_and(|arg| arg == util::helper::SUBCOMMAND)
     {
-        util::helper_child::serve(mars_core_files::modules::helper_ops::run);
+        util::helper_child::serve(help);
     }
     if std::env::args_os()
         .nth(1)
@@ -154,6 +154,14 @@ async fn wait_for_signal() {
     tokio::select! {
         _ = terminate.recv() => {}
         _ = interrupt.recv() => {}
+    }
+}
+
+fn help(request: util::helper_child::Request) {
+    if mars_core_storage::modules::storage::helps_with(&request.op) {
+        mars_core_storage::modules::storage::count_for_core(request);
+    } else {
+        mars_core_files::modules::helper_ops::run(request);
     }
 }
 

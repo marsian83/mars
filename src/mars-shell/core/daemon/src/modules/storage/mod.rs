@@ -1,14 +1,24 @@
+mod counting;
 mod disks;
+mod last_counts;
+mod page;
+mod private_file;
+mod telling;
 mod warnings;
 
-use serde_json::json;
+use mars_core_proto::Kind;
+use serde_json::{Value, json};
 
 use crate::args;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::beat::Beat;
+use crate::util::helper_child::Request;
+use page::Page;
 use warnings::Warnings;
 
+const TOPIC_OPEN: &str = "topic.open";
+const TOPIC_CLOSE: &str = "topic.close";
 const LOOK: &str = "storage.look";
 const NOTE_CLOSED: &str = "storage.note_closed";
 
@@ -28,18 +38,58 @@ impl Module for Storage {
         "storage"
     }
 
+    fn topics(&self) -> Vec<(String, Kind)> {
+        vec![
+            (page::DISK.to_string(), Kind::State),
+            (page::ROW_LIST.to_string(), Kind::List),
+            (format!("{}/*", page::INSIDE), Kind::List),
+        ]
+    }
+
+    fn latest_key(&self, _verb: &str, _args: &Value) -> Option<String> {
+        None
+    }
+
     fn run(&self, ctx: Ctx) -> BoxFuture {
         let mut beats = self.beat.follow();
         Box::pin(async move {
             let mut warnings = Warnings::remembered(ctx.clone()).await?;
+            let mut page = Page::new(ctx.clone());
+            let mut followed = ctx
+                .hub
+                .subscribed(page::DISK)
+                .expect("the module declares its topic before it runs");
             loop {
+                page.is_followed(*followed.borrow_and_update());
                 tokio::select! {
-                    () = beats.next() => warnings.look_if_due().await?,
-                    cmd = ctx.cmd() => answer(&ctx, &mut warnings, cmd).await?,
+                    changed = followed.changed() => changed?,
+                    () = page.next() => {}
+                    () = beats.next() => {
+                        page.keeps_up_during(&mut followed, warnings.look_if_due()).await?;
+                    }
+                    cmd = ctx.cmd() => match cmd.verb.as_str() {
+                        TOPIC_OPEN | TOPIC_CLOSE => {
+                            let topic = args::lenient_text(&cmd.args, "topic").unwrap_or_default();
+                            page.row_is_open(topic, cmd.verb == TOPIC_OPEN);
+                        }
+                        _ => {
+                            let answered = answer(&ctx, &mut warnings, cmd);
+                            page.keeps_up_during(&mut followed, answered).await?;
+                        }
+                    },
                 }
             }
         })
     }
+}
+
+#[must_use]
+pub fn helps_with(op: &str) -> bool {
+    op == page::COUNT_OP
+}
+
+pub fn count_for_core(request: Request) {
+    telling::count(request);
 }
 
 async fn answer(ctx: &Ctx, warnings: &mut Warnings, cmd: Cmd) -> anyhow::Result<()> {

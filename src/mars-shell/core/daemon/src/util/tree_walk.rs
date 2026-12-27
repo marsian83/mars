@@ -83,7 +83,11 @@ pub fn same_entry(fd: impl AsFd, stat: &Stat) -> bool {
         .is_ok_and(|opened| (opened.st_dev, opened.st_ino) == (stat.st_dev, stat.st_ino))
 }
 
-fn open_folder(parent: BorrowedFd<'_>, name: &CStr, stat: &Stat) -> Result<OwnedFd, Errno> {
+pub(super) fn open_folder(
+    parent: BorrowedFd<'_>,
+    name: &CStr,
+    stat: &Stat,
+) -> Result<OwnedFd, Errno> {
     let fd = rustix::fs::openat(parent, name, FOLDER_FLAGS, Mode::empty())?;
     if same_entry(&fd, stat) {
         Ok(fd)
@@ -92,7 +96,7 @@ fn open_folder(parent: BorrowedFd<'_>, name: &CStr, stat: &Stat) -> Result<Owned
     }
 }
 
-fn names_in(folder: BorrowedFd<'_>) -> Option<Vec<CString>> {
+pub(super) fn names_in(folder: BorrowedFd<'_>) -> Option<Vec<CString>> {
     let mut names = Vec::new();
     for entry in Dir::read_from(folder).ok()? {
         let name = entry.ok()?.file_name().to_owned();

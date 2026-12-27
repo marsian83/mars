@@ -1,0 +1,195 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::fitted::Fit;
+use super::rows::Row;
+
+const MOST_ITEMS: usize = 8;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(in super::super) struct Space {
+    pub(in super::super) total: u64,
+    pub(in super::super) used: u64,
+    pub(in super::super) free: u64,
+    pub(in super::super) kept_back: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(in super::super) struct RowCount {
+    pub(in super::super) id: String,
+    pub(in super::super) bytes: u64,
+    pub(in super::super) safe_bytes: u64,
+    pub(in super::super) used_by: Vec<String>,
+    pub(in super::super) items: usize,
+    pub(in super::super) is_counted: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(in super::super) struct Item {
+    pub(in super::super) id: String,
+    pub(in super::super) name: String,
+    pub(in super::super) bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in super::super) at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in super::super) path: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(in super::super) on_another_drive: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(in super::super) struct Count {
+    pub(in super::super) space: Space,
+    pub(in super::super) rows: Vec<RowCount>,
+    pub(in super::super) inside: BTreeMap<String, Vec<Item>>,
+    pub(in super::super) is_done: bool,
+    pub(in super::super) may_free_less: bool,
+}
+
+#[derive(Default)]
+struct Sums {
+    bytes: u64,
+    safe: u64,
+    used_by: Vec<String>,
+    is_counted: bool,
+    items: BTreeMap<String, Item>,
+}
+
+#[derive(Default)]
+pub(super) struct Report {
+    rows: BTreeMap<Row, Sums>,
+}
+
+impl Report {
+    fn row(&mut self, row: Row) -> &mut Sums {
+        self.rows.entry(row).or_default()
+    }
+
+    pub(super) fn add(&mut self, row: Row, bytes: u64, safe: u64) {
+        let sums = self.row(row);
+        sums.bytes += bytes;
+        sums.safe += safe;
+    }
+
+    pub(super) fn moves(&mut self, row: Row, item: Option<&str>, bytes: u64) {
+        let sums = self.row(row);
+        sums.bytes = sums.bytes.saturating_sub(bytes);
+        if let Some(item) = item.and_then(|item| sums.items.get_mut(&item_id(row, item))) {
+            item.bytes = item.bytes.saturating_sub(bytes);
+        }
+    }
+
+    pub(super) fn is_used_by(&mut self, row: Row, name: &str) {
+        let sums = self.row(row);
+        if !sums.used_by.iter().any(|known| known == name) {
+            sums.used_by.push(name.to_string());
+        }
+    }
+
+    pub(super) fn is_counted(&mut self, row: Row) {
+        self.row(row).is_counted = true;
+    }
+
+    pub(super) fn item(&mut self, row: Row, item: Item) {
+        let items = &mut self.row(row).items;
+        items
+            .entry(item.id.clone())
+            .and_modify(|known| known.bytes += item.bytes)
+            .or_insert(item);
+    }
+
+    #[must_use]
+    pub(super) fn finished(mut self, space: Space, is_done: bool) -> Count {
+        self.add(Row::KeptBack, space.kept_back, 0);
+        self.is_counted(Row::KeptBack);
+        let sizes: Vec<(Row, u64)> = self
+            .rows
+            .iter()
+            .map(|(row, sums)| (*row, sums.bytes))
+            .collect();
+        let fit = Fit::of(&sizes, space.used);
+        let known: u64 = sizes
+            .iter()
+            .map(|(row, bytes)| fit.fitted(*row, *bytes))
+            .sum();
+        let rest = space.used.saturating_sub(known);
+        let mut rows = Vec::new();
+        let mut inside = BTreeMap::new();
+        for (row, sums) in self.rows {
+            let fitted = |bytes| fit.fitted(row, bytes);
+            rows.push(RowCount {
+                id: row.id().to_string(),
+                bytes: fitted(sums.bytes),
+                safe_bytes: fitted(sums.safe),
+                used_by: sums.used_by,
+                items: sums.items.len(),
+                is_counted: sums.is_counted || is_done,
+            });
+            let biggest = biggest(sums.items.into_values().map(|item| Item {
+                bytes: if item.on_another_drive {
+                    item.bytes
+                } else {
+                    fitted(item.bytes)
+                },
+                ..item
+            }));
+            if !biggest.is_empty() {
+                inside.insert(row.id().to_string(), biggest);
+            }
+        }
+        rows.push(RowCount {
+            id: Row::Rest.id().to_string(),
+            bytes: if is_done { rest } else { 0 },
+            is_counted: is_done,
+            ..RowCount::default()
+        });
+        Count {
+            space,
+            rows,
+            inside,
+            is_done,
+            may_free_less: false,
+        }
+    }
+}
+
+#[must_use]
+pub(super) fn item_id(row: Row, item: &str) -> String {
+    match row {
+        Row::Projects => item.to_string(),
+        _ => item.to_lowercase(),
+    }
+}
+
+fn biggest(items: impl Iterator<Item = Item>) -> Vec<Item> {
+    let mut items: Vec<Item> = items.filter(|item| item.bytes > 0).collect();
+    items.sort_by(|one, other| other.bytes.cmp(&one.bytes).then(one.id.cmp(&other.id)));
+    items.truncate(MOST_ITEMS);
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GB: u64 = 1_000_000_000;
+
+    #[test]
+    fn the_rows_always_add_up_to_what_is_used() {
+        for videos in [10, 95, 400] {
+            let mut report = Report::default();
+            report.add(Row::Videos, videos * GB, 0);
+            report.add(Row::Apps, 20 * GB, 0);
+            let space = Space {
+                total: 200 * GB,
+                used: 100 * GB,
+                free: 100 * GB,
+                kept_back: 5 * GB,
+            };
+            let count = report.finished(space, true);
+            let sum: u64 = count.rows.iter().map(|row| row.bytes).sum();
+            assert_eq!(sum, 100 * GB, "{videos}");
+        }
+    }
+}

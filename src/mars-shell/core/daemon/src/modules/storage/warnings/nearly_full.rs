@@ -23,10 +23,15 @@ fn limit(total: u64) -> u64 {
 }
 
 #[must_use]
+pub(in super::super) fn is_low(space: DiskSpace) -> bool {
+    space.free < limit(space.total)
+}
+
+#[must_use]
 pub(super) fn judge(space: DiskSpace, warned_at: Option<u64>) -> Verdict {
     let limit = limit(space.total);
     match warned_at {
-        None if space.free < limit => Verdict::Warn,
+        None if is_low(space) => Verdict::Warn,
         None => Verdict::Nothing,
         Some(_) if space.free >= limit + limit / 2 => Verdict::Eased,
         Some(at) if at >= LAST_WARNING_FROM && space.free <= at / 2 => Verdict::Warn,

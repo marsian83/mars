@@ -22,9 +22,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{Bus, BusKind, Core, eventually, logging_script, snap, until};
+use mars_core_proto::mirror::Mirror;
 use mars_core_proto::{FromCore, Role};
 use rustix::process::{Pid, Signal, kill_process};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 use zbus::Connection;
 use zbus::zvariant::OwnedValue;
@@ -35,6 +36,7 @@ const FILMS_DISK: &str = "/dev/mars-test-films";
 const DRIVE_ID: &str = "Maker-Disk-1";
 const SHOWN_WITHIN: Duration = Duration::from_secs(10);
 const A_LOOK_ENDS_WITHIN: Duration = Duration::from_secs(40);
+const A_COUNT_ENDS_WITHIN: Duration = Duration::from_secs(30);
 const TWO_BEATS: Duration = Duration::from_secs(65);
 
 struct About;
@@ -229,6 +231,76 @@ fn dismiss_the_only_note(core: &Core) {
     let mut client = core.client(Role::Ctl);
     let after_it_was_heard = client.call("storage.nothing_by_this_name", json!({}));
     assert!(after_it_was_heard.unwrap().is_err());
+}
+
+fn counted(core: &Core) -> Vec<Value> {
+    let mut client = core.client(Role::Ui);
+    let topics = ["storage.disk", "storage.rows"];
+    client.sub(&topics).unwrap().unwrap();
+    let mut mirror = Mirror::new();
+    let _done = until(&mut client, A_COUNT_ENDS_WITHIN, |message| {
+        mirror.apply(message).unwrap();
+        mirror
+            .get("storage.disk")
+            .is_some_and(|disk| disk["counting"] == false)
+            && mirror.get("storage.rows").is_some()
+    });
+    topics
+        .iter()
+        .map(|topic| mirror.get(topic).cloned().unwrap_or_default())
+        .collect()
+}
+
+#[test]
+fn the_page_gets_rows_that_add_up_and_the_count_is_kept_for_the_user_only() {
+    let world = World::new("page");
+    let core = world.core();
+    let cache = core.dir.join("cache/zen");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("page"), vec![b'x'; 5_000_000]).unwrap();
+    let seen = counted(&core);
+    let (disk, rows) = (&seen[0], seen[1].as_array().unwrap());
+    let sum: u64 = rows.iter().filter_map(|row| row["bytes"].as_u64()).sum();
+    assert_eq!(Some(sum), disk["used"].as_u64(), "{rows:?}");
+    let caches = rows.iter().find(|row| row["id"] == "browser_caches");
+    let caches = caches.unwrap_or_else(|| panic!("no browser caches in {rows:?}"));
+    assert_eq!(
+        (&caches["kind"], &caches["known"]),
+        (&json!("safe"), &json!("now"))
+    );
+    assert!(caches["bytes"].as_u64().unwrap() >= 5_000_000);
+    let kept = core.dir.join("state/mars/storage-count.json");
+    let mode = fs::metadata(&kept).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(!fs::read_to_string(&kept).unwrap().contains("zen"));
+}
+
+#[test]
+fn a_page_that_closes_ends_its_count() {
+    let world = World::new("page-closed");
+    let never_answers = world.root.join("proc/swaps");
+    let only_mine = rustix::fs::Mode::from_raw_mode(0o600);
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        &never_answers,
+        rustix::fs::FileType::Fifo,
+        only_mine,
+        0,
+    )
+    .unwrap();
+    let core = world.core();
+    let helpers = || {
+        let children = format!("/proc/{0}/task/{0}/children", core.pid());
+        fs::read_to_string(children)
+            .unwrap()
+            .split_whitespace()
+            .count()
+    };
+    let mut client = core.client(Role::Ui);
+    client.sub(&["storage.disk"]).unwrap().unwrap();
+    eventually(SHOWN_WITHIN, || helpers() == 1);
+    drop(client);
+    eventually(SHOWN_WITHIN, || helpers() == 0);
 }
 
 const NOTHING: [&str; 0] = [];

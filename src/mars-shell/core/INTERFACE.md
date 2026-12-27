@@ -1876,9 +1876,23 @@ each pacman transaction and after device changes settle; ids of posts notify ans
 `session_failed`), core says so once per `off` (critical, key `mars-drivers-back`, a click opens
 Settings > Drivers; the `at`s said are kept in `$XDG_STATE_HOME/mars/drivers-went-back`).
 
-### 3.1o4a `storage` (the two warnings about disks)
+### 3.1o4a `storage` (Settings > Storage, and the two warnings about disks)
 
-No topic yet. The rules are in modules/storage/CONTEXT.md. In short: a disk nearly full (`notify.post`, key
+The page is about the disk home is on. A helper process counts while `storage.disk` is followed and is stopped when nobody does; a
+page opened again within 2 minutes of a full count shows that one. What belongs to which row, and what makes it
+safe: modules/storage/CONTEXT.md.
+
+- State `storage.disk {total, used, free, low: b, counting: b, counted_at: s|null, safe_bytes, may_free_less: b, grew: {bytes, since: s, rows:
+  [[ID, bytes]]}|null}`, bytes and seconds. `used` is total - free. `safe_bytes` is what removing all safe rows would free now, or less when `may_free_less` (btrfs).
+  `{counting: true}` alone before the first numbers, `{failed: true}` when the count couldn't be made. `grew` only after a count, when the disk filled by a lot since an earlier one.
+- List `storage.rows [{id, kind: "safe"|"look"|"big"|"rest", bytes, safe_bytes, known: "now"|"before"|"not_yet", used_by: [s],
+  items: n}]`, only rows with something in them. They come before the `storage.disk` they belong to. When all are `now` their `bytes` add up to `used`. `before`: the last count's
+  number, until this count has its own. While `counting`, `safe_bytes` doesn't know yet which files programs have open: act on it only after. `safe_bytes` is less than `bytes` where a program uses a part (`used_by`), or
+  files are shared with something that stays.
+- List `storage.inside/ID [{id, name, bytes, at?: s, path?, on_another_drive?: b}]`: the 8 biggest things of a row, by size. `at` is when a
+  game was last played or a file last changed. `on_another_drive`: a game that isn't in the row's sum.
+
+The warnings. The rules are in modules/storage/CONTEXT.md. In short: a disk nearly full (`notify.post`, key
 `storage-full:ID`; withdrawn once there is clear room again or the disk is gone) and
 a drive that is failing, or may be (critical, key `storage-failing:ID`). `storage.note_closed {key, answer?}` (`closed_to`) is
 notify's alone; with an `answer` it opens where that disk gets room, or the files of a failing drive. It has no timer: it looks when `power` says core is awake anyway (`util/beat.rs`), at most once a

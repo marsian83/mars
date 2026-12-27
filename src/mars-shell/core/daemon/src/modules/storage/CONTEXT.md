@@ -1,6 +1,71 @@
 # storage
 
-What is on the disk, and the two warnings about it. So far only the warnings.
+What fills the disk (Settings > Storage), and the two warnings about it. Nothing here removes anything yet.
+
+## The count
+
+**Who counts.** A helper process of core (`counting.rs`, `telling.rs`), started when the page opens and killed when it closes. It runs in the
+background slice, so apps and games come first, it can't hold core's loop up, and its memory is gone with it. Core (`page.rs`) only
+passes on what it says, four times a second.
+
+**One walk, one owner.** `places.rs` is a table: a folder, the row it belongs to, the programs that use it. `owners.rs` makes a tree of
+it, and each file belongs to the nearest folder of the table above it. A folder named twice belongs to the line that comes first. So no
+two rows count the same file, and a folder is read once. `util/shared_walk.rs` is the walk: several threads, one shared list of
+folders, the newest first, so that the list stays short.
+
+**Not felt.** Four threads, but one on a disk that turns (`queue/rotational`), while a Steam game runs, or while programs wait for the
+processor (`/proc/pressure/cpu` over 20 % in the last 10 seconds). The helper is last in line for the processor (nice 19), which the disk's queue follows. It looks again four times a second, for a game every 5 seconds.
+
+**What is read.** Home, the system's logs, crash reports and temporary folders, pacman's downloads, Steam's libraries: what is on
+home's disk only. `/usr` isn't read; packages say their size themselves. Other btrfs subvolumes of the same disk are, `.snapshots` never.
+
+**Files with several names** (`slots.rs`) count once, for the first row in the table's order that stays when things are removed. A
+safe row counts such a file as safe only when all its names are inside it: Bun and pnpm link their downloads into projects, and removing the
+downloads then frees nothing.
+
+**The rows always add up** (`fitted.rs`). What nobody could read is the rest (`rest`): undo points, Docker, locked folders. On btrfs the sum can be
+too big, as files say their size before compression and copies share data. Then the rows that compress shrink by one factor. If that
+needs less than a third, all rows shrink. When the sum isn't too big nothing shows how much was compressed, so on btrfs removing something can free
+less than its size (`may_free_less`). The Explorer shows the size before that. What ext4 keeps back is a row of its own.
+
+**Mars or Apps** (`packages.rs`). Mars is its own packages (`mars_pacman::OwnPackages`), the kernels, and all they need. The rest are apps.
+
+## What is safe
+
+Three things, all needed: the table names the folder, what is in it can be made or fetched again, and nothing that uses it runs. A place that
+is a link is left out, so what it points to stays where it really is. A test holds the table against browser profiles, Proton's folders and
+`~/.cache` itself.
+
+**An old build** (`projects.rs`, `finding.rs`) needs all of these:
+- what stands beside it says how to make it again: `target` with Cargo.toml and a tagged CACHEDIR.TAG inside, `node_modules` with package.json and a
+  lock file, `.venv` with a list of what it holds. Any other tagged folder in a git project only with what Cargo or Meson leave in it, or
+  under the name of a known tool's cache: people tag folders by hand too, to keep them out of backups
+- no repository inside it: people edit in those
+- no repository above it, the nearest or any other, tracks something in it
+- nothing in the project or in the build changed for 30 days, nor the list, HEAD or log of the project's repositories. A repository inside
+  another is part of the outer project. One above the project (a home kept in git) is only asked what it tracks
+- nothing starts a program from the project (`relied_on.rs`). A program you built and use every day changes no file, so its age says
+  nothing. Commands, services, app entries, shell settings and linked node packages are searched for the project's path. A user's
+  crontab can't be read and isn't
+- everything in the project and the build could be read
+- no program of the user works in the project, has a file of it open or runs from it, and no container runs if the project has files for one
+
+**No git is started** (`repository.rs`). The settings of a repository can name commands, and a project somebody unpacked is a stranger's. Git's list
+of files is read here instead, versions 2 to 4, with every length checked. A split or sparse list, SHA-256, settings that may move the
+files elsewhere, or anything that isn't a plain file: can't say, so kept. Each list is read once for all builds below it.
+
+**Nothing far away is touched** (`SameDisk::real_path`). Links are followed one step at a time and each step is looked up in the mount table first, so a
+link to a network drive that is gone can't hold the count up.
+
+**In use** (`in_use.rs`). A program goes by its name in `/proc`, the first word of it (npm puts its arguments there) and its file (node calls itself
+MainThread). At the end of a count also by what it has open, mapped or works in. Only this user's programs count, as the
+folders of others can't be seen. If `/proc` can't be read, everything is in use.
+
+## What grew
+
+`last_counts.rs` keeps the newest count and one for each age (an hour, a day, a week, a month, three months) in
+`$XDG_STATE_HOME/mars/storage-count.json`: ids of rows and sizes, no name of a folder or a game. Growth is told from 2 % of the disk or 5 GB,
+whichever is less, but never under 1 GB, for the shortest time that explains it.
 
 ## Warnings
 
