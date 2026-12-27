@@ -10,6 +10,8 @@
 #include <QSGTextNode>
 #include <QTextLayout>
 #include <algorithm>
+#include <iterator>
+#include <string>
 
 using namespace Qt::StringLiterals;
 
@@ -252,14 +254,15 @@ TerminalPicture::Row TerminalPicture::rowFrom(const QVariantList &line, const QR
     }
     int column = 0;
     for (QVariantList &run : recorded) {
-        const auto codePoints = run.value(kText).toString().toUcs4();
+        const std::u32string codePoints = run.value(kText).toString().toStdU32String();
         const int cut = row.rightFrom - column;
-        if (cut > 0 && cut < codePoints.size() && !run.value(kStyle).toString().contains(u'e')) {
+        if (cut > 0 && cut < std::ssize(codePoints) &&
+            !run.value(kStyle).toString().contains(u'e')) {
             QVariantList left = run;
-            left[kText] = QString::fromUcs4(codePoints.constData(), cut);
+            left[kText] = QString::fromStdU32String(codePoints.substr(0, cut));
             row.runs.push_back(runFrom(left, column, code));
             column += row.runs.back().cells;
-            run[kText] = QString::fromUcs4(codePoints.constData() + cut, codePoints.size() - cut);
+            run[kText] = QString::fromStdU32String(codePoints.substr(cut));
         }
         row.runs.push_back(runFrom(run, column, code));
         column += row.runs.back().cells;
