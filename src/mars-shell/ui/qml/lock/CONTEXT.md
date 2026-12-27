@@ -28,7 +28,11 @@ music shows, and gone while its card is open. With one, nothing of this is made.
 `users.show`: that person's own desktop comes to the front with its own lock screen, and this one
 goes `behind` (the core's session module). From the pick on the typed password is cleared, the
 field takes nothing while the answer is awaited, and the fingerprint reader is let go, since the
-reader is the front person's. Typing here again, or 30 s with this desktop still in front (the
+reader is the front person's. Everything but the wallpaper and the camera and microphone line gives
+way to the picked person's face (`LockOpening`): when their desktop has to start, the screen is
+handed over before it draws, and the last picture stands still for up to 2 s. So nothing on it
+turns, and "Opening desktop…" comes `lockOpeningNoteMs` after the pick, which a switch to a desktop
+that already runs (about 0.16 s) is over before. Typing here again, or 30 s with this desktop still in front (the
 other's never came), takes the reader back. Tab reaches them from the field, Escape goes back to it.
 
 ## Fingerprint

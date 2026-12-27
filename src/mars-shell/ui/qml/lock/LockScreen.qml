@@ -20,9 +20,11 @@ QtObject {
     property bool checking: false
     property bool fingerMatched: false
     property int pendingPerson: -1
+    property int pickedPerson: -1
     property int visit: 0
     property bool handedOver: false
     readonly property bool fingerUnlocks: held && !behind && !handedOver
+    readonly property bool opening: pendingPerson >= 0 || handedOver
     readonly property bool leavable: !behind && pendingPerson < 0
     readonly property bool behind: sessionTopic.data.behind === true
     readonly property list<var> others: (usersTopic.data.others ?? []).filter(person => person.signs_in)
@@ -280,14 +282,15 @@ QtObject {
     function showPerson(uid: int): void {
         if (pendingPerson >= 0 || checking || leaving)
             return
+        pickedPerson = uid
         pendingPerson = uid
         failure = ""
         secret = ""
         const asked = visit
         Core.call("users.show", { uid: uid }, (ok, reply) => {
             Core.logged("lock: show another person's desktop")(ok, reply)
-            pendingPerson = -1
             handedOver = ok && asked === visit && held
+            pendingPerson = -1
             if (!ok)
                 failure = qsTr("That desktop couldn’t be shown")
         })
@@ -412,6 +415,8 @@ QtObject {
                 others: lock.others
                 who: lock.who
                 pendingPerson: lock.pendingPerson
+                pickedPerson: lock.pickedPerson
+                opening: lock.opening
                 onPersonPicked: uid => lock.showPerson(uid)
                 cameraInUse: lock.cameraInUse
                 microphoneInUse: lock.microphoneInUse

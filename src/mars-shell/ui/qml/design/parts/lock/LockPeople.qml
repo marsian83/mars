@@ -7,7 +7,6 @@ Item {
     required property list<var> others
     required property real unit
     required property real widest
-    property int pending: -1
     readonly property real faceShare: 1.95
     readonly property real gapShare: 0.6
     readonly property real padShare: 0.45
@@ -137,13 +136,6 @@ Item {
                     ink: "white"
                     name: Format.personName(chip.person)
                     picture: chip.person.picture ?? ""
-                    opacity: people.pending === chip.person.uid ? 0 : 1
-                    Behavior on opacity { NumberAnimation { duration: Tokens.stateMs } }
-                }
-                Spinner {
-                    anchors.centerIn: face
-                    visible: people.pending === chip.person.uid
-                    spinning: visible
                 }
                 Txt {
                     id: name

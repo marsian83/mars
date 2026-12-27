@@ -827,6 +827,13 @@ QtObject {
     readonly property real lockPeopleBottom: 0.04
     readonly property real lockPeopleWidest: 0.8
     readonly property real lockPeopleAboveMusic: 0.02
+    readonly property real lockOpeningTop: 0.34
+    readonly property real lockOpeningFace: 0.17
+    readonly property real lockOpeningGap: 0.022
+    readonly property real lockOpeningName: 0.034
+    readonly property real lockOpeningNoteGap: 0.008
+    readonly property real lockOpeningNote: 0.0196
+    readonly property int lockOpeningNoteMs: 150
     readonly property int lockCornerInset: 24
     readonly property int lockPreviewHeight: textSized(236)
     readonly property int lockPreviewClock: textSized(72)

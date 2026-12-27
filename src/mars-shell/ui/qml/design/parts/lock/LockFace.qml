@@ -17,6 +17,9 @@ Item {
     property list<var> others: []
     property string who: ""
     property int pendingPerson: -1
+    property int pickedPerson: -1
+    property bool opening: false
+    readonly property var picked: others.find(person => person.uid === pickedPerson) ?? ({})
     property real musicTop: 0
     property real musicOpened: 0
     readonly property bool hasCompany: others.length > 0 && who !== ""
@@ -103,6 +106,12 @@ Item {
         onSettled: face.arrived()
     }
     Shake { id: wobble }
+    Spring {
+        id: clear
+        feel: Feels.fade
+        value: 1
+        target: face.opening ? 0 : 1
+    }
 
     FontMetrics { id: barMetrics; font: barCopy.font }
     TextMetrics { id: barZero; font: barCopy.font; text: "0" }
@@ -133,7 +142,8 @@ Item {
 
         required property real from
         property bool wanted: true
-        readonly property bool present: wanted && face.coverTarget >= from && face.coverValue >= from
+        property bool staysWhileOpening: false
+        readonly property bool present: wanted && (staysWhileOpening || !face.opening) && face.coverTarget >= from && face.coverValue >= from
 
         opacity: fade.value
         transform: Translate { y: (1 - rise.value) * face.riseFrom }
@@ -191,7 +201,7 @@ Item {
         y: face.clockAt.y
         transformOrigin: Item.TopLeft
         scale: face.clockScale
-        opacity: face.fromBar ? Math.min(1, Math.max(0, face.amount - face.clockFadeFrom) / face.clockFade) : face.shown
+        opacity: clear.value * (face.fromBar ? Math.min(1, Math.max(0, face.amount - face.clockFadeFrom) / face.clockFade) : face.shown)
         size: face.height * Tokens.lockClockShare
         wall: backdrop.texture
         morphs: face.coverValue > face.settledAt && face.coverTarget >= 1
@@ -305,7 +315,7 @@ Item {
         FingerprintMark {
             id: mark
             size: Math.round(face.height * Tokens.lockMark)
-            shown: face.fingerMatched || (face.fingerWaiting && !face.leaving && field.text === "" && !face.checking)
+            shown: face.fingerMatched || (face.fingerWaiting && !face.leaving && !face.opening && field.text === "" && !face.checking)
             reading: face.fingerReading
             matched: face.fingerMatched
         }
@@ -334,6 +344,7 @@ Item {
     Extra {
         from: Tokens.lockLineFrom
         wanted: face.cameraInUse || face.microphoneInUse || face.screenInUse
+        staysWhileOpening: true
         x: face.width - width - Tokens.lockCornerInset
         y: Tokens.lockCornerInset
         width: privacy.width
@@ -377,14 +388,33 @@ Item {
             anchors.fill: parent
             opacity: 1 - face.musicOpened
             visible: opacity > 0
-            enabled: face.takesTyping && face.musicOpened === 0 && face.pendingPerson < 0
+            enabled: face.takesTyping && face.musicOpened === 0 && !face.opening
             others: face.others
             unit: face.height * Tokens.lockPeopleShare
             widest: face.width * Tokens.lockPeopleWidest
-            pending: face.pendingPerson
             onPicked: uid => face.personPicked(uid)
             onDismissed: field.take()
             onTyped: text => field.takeTyped(text)
+        }
+    }
+
+    Extra {
+        from: Tokens.lockLineFrom
+        wanted: face.opening
+        staysWhileOpening: true
+        x: (face.width - width) / 2
+        y: face.height * Tokens.lockOpeningTop
+        width: opened.implicitWidth
+        height: opened.implicitHeight
+
+        LockOpening {
+            id: opened
+            anchors.fill: parent
+            who: Format.personName(face.picked)
+            picture: face.picked.picture ?? ""
+            unit: face.height
+            widest: face.width * Tokens.lockNameWidest
+            shown: face.opening
         }
     }
 }
