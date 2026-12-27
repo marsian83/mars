@@ -18,7 +18,7 @@ use std::process;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use common::{Bus, BusKind, Core, calls, eventually, logging_script, snap};
+use common::{Bus, BusKind, Core, GIVES_UP_AFTER, calls, eventually, logging_script, snap};
 use mars_core_proto::Role;
 use mars_core_proto::client::{CallError, Client};
 use regex::Regex;
@@ -191,6 +191,9 @@ fn turns_on_with_first_settings(world: &World, core: &Core, c: &mut Client) {
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o600);
+    eventually(GIVES_UP_AFTER, || {
+        hotspot(core)["summary"] == "On · 1 waiting"
+    });
     let h = hotspot(core);
     assert_eq!(
         (&h["state"], &h["subtitle"], &h["summary"]),
@@ -243,12 +246,9 @@ fn lets_in_and_hands_out_passes(world: &World, core: &Core, c: &mut Client) {
     let passes = world.settings()["passes"].clone();
     assert_eq!(passes[0]["id"], id);
     assert!(is_password(passes[0]["password"].as_str().unwrap()));
-    assert_eq!(
-        hotspot(core)["passes"][0]["sub"],
-        "Expires in 24 h",
-        "{}",
-        hotspot(core)
-    );
+    eventually(GIVES_UP_AFTER, || {
+        hotspot(core)["passes"][0]["sub"] == "Expires in 24 h"
+    });
     fs::write(
         world.root.join(format!("var/lib/mars-hotspot/{USER}.json")),
         json!({&id: {"mac": PHONE, "at": now() - 120.0, "name": "Pixel"}}).to_string(),
