@@ -14,6 +14,7 @@ Item {
 
     readonly property int pxPerSecond: 28
     readonly property int pauseMs: 2600
+    readonly property int hoverMs: 300
     readonly property int passesPerText: 2
     readonly property int loopGap: 24
     readonly property int fadePx: 14
@@ -38,7 +39,6 @@ Item {
 
     onTextChanged: startOver()
     onMappedChanged: startOver()
-    onHoveredChanged: if (hovered && canPass) beginPass()
     onDueChanged: due ? pauseBeforePass() : pause.stop()
 
     function startOver(): void {
@@ -72,6 +72,12 @@ Item {
     Timer {
         id: pause
         interval: marquee.pauseMs
+        onTriggered: marquee.beginPass()
+    }
+
+    Timer {
+        interval: marquee.hoverMs
+        running: marquee.hovered && marquee.canPass
         onTriggered: marquee.beginPass()
     }
 
