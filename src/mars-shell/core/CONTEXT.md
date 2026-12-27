@@ -39,6 +39,10 @@ How they fit together:
 - A crate sees `cfg(test)` only in its own tests. What another crate's tests need from the kit
   is plain `pub` (`Helper::pid`, `process_stat::lineage`) or lives in the testkit (a dead
   mount, the Steam app list's encoder).
+- A test that needs a git repository makes it with the testkit's `git`, and one that starts a
+  program of ours which runs git wraps it in `without_git_variables`. In a hook git sets `GIT_DIR`,
+  which git follows instead of the folder it was started in: a test's `git init` and `git commit`
+  would go into the repository being committed to.
 - A test that runs its own binary as a child needs the child's test in every test binary that
   uses it: `helper_child_test!` (kit) and `dead_mount_holder_test!` (testkit) define it at a
   crate's root, under one name everywhere.

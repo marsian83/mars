@@ -37,6 +37,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
+sys.path.insert(0, str(REPO / "src/mars-shell/tools"))
+import repogit
+
 OUT = HERE / "prompts.json"
 DEFAULT = "robbyrussell"
 PICKS = [
@@ -72,10 +75,10 @@ def demo_home(root: Path) -> Path:
     (repo / "Cargo.toml").write_text('[package]\nname = "please-work"\nversion = "0.1.0"\n')
     (repo / "README.md").write_text("# please work\n")
     (repo / "src" / "main.rs").write_text('fn main() {\n    println!("it works");\n}\n')
-    git = ["git", "-C", str(repo), "-c", "user.name=Alice", "-c", "user.email=alice@example.com"]
-    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
-    subprocess.run([*git, "add", "."], check=True)
-    subprocess.run([*git, "commit", "-q", "-m", "first"], check=True)
+    repogit.git(repo, "init", "-q", "-b", "main")
+    repogit.git(repo, "add", ".")
+    alice = ["-c", "user.name=Alice", "-c", "user.email=alice@example.com", "-c", "commit.gpgsign=false"]
+    repogit.git(repo, *alice, "commit", "-q", "-m", "first")
     (repo / "notes.txt").write_text("try again tomorrow\n")
     (home / ".zsh_history").write_text("".join(f": 1700000000:0;{line}\n" for line in HISTORY))
     (home / ".zshrc").write_text((REPO / "zsh" / ".zshrc").read_text())

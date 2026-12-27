@@ -1,6 +1,8 @@
-import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import repogit
 
 SHELL = Path(__file__).resolve().parent.parent
 REPO = SHELL.parent.parent
@@ -18,7 +20,7 @@ def main():
     found = []
     if INSTALLED_BUILD not in (SHELL / "Makefile").read_text():
         found.append(f"src/mars-shell/Makefile: the installed mars-ui must be configured with {INSTALLED_BUILD}")
-    listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z"], check=True, capture_output=True).stdout
+    listed = repogit.git(REPO, "ls-files", "-z")
     for name in filter(reaches_a_machine, listed.decode().split("\0")):
         path = REPO / name
         if not path.is_file() or path.is_symlink():

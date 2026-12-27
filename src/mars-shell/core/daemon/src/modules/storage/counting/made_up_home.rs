@@ -1,7 +1,6 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use super::*;
@@ -63,14 +62,7 @@ impl World {
     }
 
     pub(in super::super) fn git(&self, folder: &str, args: &[&str]) {
-        let done = Command::new("git")
-            .arg("-C")
-            .arg(self.home.join(folder))
-            .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .output()
-            .unwrap();
-        assert!(done.status.success(), "{args:?} {done:?}");
+        mars_core_testkit::git(&self.home.join(folder), args);
     }
 
     pub(in super::super) fn project(&self, folder: &str, days_untouched: u32) {

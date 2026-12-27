@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -u
 cd "$(dirname "$0")/.."
+unset $(git rev-parse --local-env-vars)
 usage="usage: tools/check                every check on everything: before a push
        tools/check changed [REV]  only what the change since REV (HEAD unless given) reaches"
 scope=everything
@@ -24,6 +25,7 @@ step "no comments" python3 -I tools/nocomments.py
 step "settings index" python3 -I tools/settingsindex.py
 step "motion rules" python3 -I tools/motionrules.py
 step "vpn helper" python3 -I tools/vpnhelpercheck.py
+step "git keeps to its folder" python3 -I -m unittest discover -q -s tools -p repogit_test.py
 step "dev only" python3 -I tools/devonlycheck.py
 step "extension ui" bash -c 'python3 -I -m unittest discover -q -s tools -p extensioncheck_test.py && python3 -I tools/extensioncheck.py'
 step "a rig can't write outside" python3 -I -m unittest discover -q -s tools -p rigbox_test.py

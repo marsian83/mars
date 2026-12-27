@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::process::Stdio;
 
+use mars_core_testkit::git;
+use mars_core_testkit::without_git_variables;
 use serde_json::Value;
 use serde_json::json;
 
@@ -112,7 +114,7 @@ impl Machine {
             self.folder.join("bin").display(),
             env::var("PATH").unwrap()
         );
-        let output = Command::new(env!("CARGO_BIN_EXE_mars-store"))
+        let output = without_git_variables(&mut Command::new(env!("CARGO_BIN_EXE_mars-store")))
             .arg("update-aur")
             .env("PATH", path)
             .env("XDG_CACHE_HOME", self.folder.join("cache"))
@@ -171,24 +173,6 @@ impl AurCommit<'_> {
         );
         git(repository, &["rev-parse", "HEAD"])
     }
-}
-
-fn git(folder: &Path, args: &[&str]) -> String {
-    let done = Command::new("git")
-        .current_dir(folder)
-        .args([
-            "-c",
-            "user.name=Alice",
-            "-c",
-            "user.email=alice@example.org",
-        ])
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .output()
-        .unwrap();
-    assert!(done.status.success());
-    String::from_utf8(done.stdout).unwrap().trim().to_string()
 }
 
 fn line_of<'listed>(listed: &'listed str, name: &str) -> &'listed str {

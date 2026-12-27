@@ -28,3 +28,10 @@ setting changed in it, whatever the page or program, is gone with it:
 
 `tools/rigbox_test.py` tries each way out, and `tools/rigsettings_test.py` changes settings through
 a core that acts, both on a made-up home.
+
+## git
+
+In a hook git sets `GIT_DIR`, and every git started from there works on that repository, whatever
+`-C` says. `tools/slot` would then reset and commit in it. So a Python tool starts git through
+`repogit.git`, which leaves git's variables out, and a script unsets them first
+(`git rev-parse --local-env-vars` lists them), as `tools/check` does.

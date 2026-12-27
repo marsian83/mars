@@ -5,6 +5,9 @@
 # the prefix, ~/.zshrc's loading, and tools/move-defaults on a home of stow's links. Builds nothing, needs no root, touches nothing outside the scratch folder.
 # Prints "ok" and "FAIL" lines; exits 1 on any FAIL.
 set -uo pipefail
+# In a hook git names the repository being committed to (GIT_DIR), and git here would follow it
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 repo=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd -P)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/mars-install-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT

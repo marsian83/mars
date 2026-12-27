@@ -11,6 +11,9 @@ from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import repogit
+
 IDLE_SECONDS = 3 * 3600
 COUNT = int(os.environ.get("MARS_SLOTS", "6"))
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -37,16 +40,11 @@ def repo():
 
 
 def git(cwd, *args, extra=None):
-    result = subprocess.run(["git", *(extra or []), "-C", str(cwd), *args], check=True, capture_output=True, text=True)
-    return result.stdout.strip()
+    return repogit.git(cwd, *(extra or []), *args).decode().strip()
 
 
 def git_files(cwd):
-    out = subprocess.run(
-        ["git", "-C", str(cwd), "ls-files", "-co", "--exclude-standard", "-z"],
-        check=True,
-        capture_output=True,
-    ).stdout
+    out = repogit.git(cwd, "ls-files", "-co", "--exclude-standard", "-z")
     names = [name.decode() for name in out.split(b"\0") if name]
     return [name for name in names if os.path.islink(cwd / name) or not os.path.isdir(cwd / name)]
 
@@ -164,7 +162,7 @@ def claim(args):
             sync_working_tree(source, tree, label)
     except subprocess.CalledProcessError as error:
         (slot_dir(number) / "owner").unlink(missing_ok=True)
-        sys.exit(f"slot {number}: {' '.join(error.cmd)} failed\n{error.stderr or ''}")
+        sys.exit(f"slot {number}: {' '.join(error.cmd)} failed\n{(error.stderr or b'').decode()}")
     print(exports(number))
     tidy_later()
 

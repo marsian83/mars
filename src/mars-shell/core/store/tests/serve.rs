@@ -20,6 +20,7 @@ use std::thread;
 use std::time::Duration;
 use std::time::SystemTime;
 
+use mars_core_testkit::without_git_variables;
 use mars_store_catalog::App;
 use mars_store_catalog::AppEntry;
 use mars_store_catalog::AppIndex;
@@ -270,7 +271,7 @@ impl Store {
         let pacman = cache.join("pacman");
         fs::create_dir_all(pacman.join("local")).unwrap();
         packages(&pacman);
-        let mut child = Command::new(env!("CARGO_BIN_EXE_mars-store"))
+        let mut child = without_git_variables(&mut Command::new(env!("CARGO_BIN_EXE_mars-store")))
             .arg("serve")
             .env("PATH", path)
             .env("XDG_CACHE_HOME", &cache)

@@ -10,6 +10,9 @@ import tomllib
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import repogit
+
 ROOT = Path(__file__).resolve().parents[3]
 CORE = ROOT / "src/mars-shell/core"
 UI = ROOT / "src/mars-shell/ui"
@@ -23,7 +26,7 @@ MODULE = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?mod (\w+);", re.M)
 
 
 def git(*args):
-    out = subprocess.run(["git", "-C", str(ROOT), *args], check=True, capture_output=True).stdout
+    out = repogit.git(ROOT, *args)
     return [ROOT / name.decode() for name in out.split(b"\0") if name]
 
 

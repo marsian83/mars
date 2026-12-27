@@ -30,6 +30,7 @@ toml_edit.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+mars-core-testkit.workspace = true
 mars-pacman = { workspace = true, features = ["test-fixtures"] }
 ruzstd.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

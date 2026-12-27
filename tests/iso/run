@@ -2,6 +2,9 @@
 # The checks that tie an ISO to one release (src/mars-iso/lib.sh), on a throwaway git repository
 # and a made-up package list. No root, no build.
 set -euo pipefail
+# In a hook git names the repository being committed to (GIT_DIR), and git here would follow it
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 repo=$(dirname "$(dirname "$(dirname "$(realpath "$0")")")")
 tmp=$(mktemp -d)
 export MARS_ISO_WORK=$tmp/work GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null

@@ -19,6 +19,8 @@ use std::thread;
 use std::time::Duration;
 use std::time::SystemTime;
 
+use mars_core_testkit::git;
+use mars_core_testkit::without_git_variables;
 use mars_store_catalog::App;
 use mars_store_catalog::AppEntry;
 use mars_store_catalog::Categories;
@@ -128,24 +130,6 @@ fn catalog_bytes() -> Vec<u8> {
         popularity: Vec::new(),
     };
     mars_store_catalog::write(&contents).unwrap()
-}
-
-fn git(folder: &Path, args: &[&str]) {
-    let done = Command::new("git")
-        .current_dir(folder)
-        .args([
-            "-c",
-            "user.name=Alice",
-            "-c",
-            "user.email=alice@example.org",
-        ])
-        .args(["-c", "commit.gpgSign=false"])
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .status()
-        .unwrap();
-    assert!(done.success());
 }
 
 fn committed(repository: &Path, name: &str, version: &str, extra: &str) {
@@ -258,7 +242,7 @@ impl Store {
         .unwrap();
         written_programs(&bin, &fixtures);
         prepared(&fixtures, &pacman);
-        let mut child = Command::new(env!("CARGO_BIN_EXE_mars-store"))
+        let mut child = without_git_variables(&mut Command::new(env!("CARGO_BIN_EXE_mars-store")))
             .arg("serve")
             .env(
                 "PATH",

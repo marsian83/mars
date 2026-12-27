@@ -1,6 +1,6 @@
 [package]
 name = "mars-core-testkit"
-description = "What the tests of several crates share: a mount that never answers, one test of this binary run as a child"
+description = "What the tests of several crates share: a mount that never answers, one test of this binary run as a child, a git repository of the test's own"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

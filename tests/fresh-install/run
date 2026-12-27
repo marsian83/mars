@@ -17,6 +17,9 @@
 # fixed check can run against an older commit.
 # Everything the run produced lands in ~/.cache/mars/fresh-install/<time>-<commit>/.
 set -euo pipefail
+# In a hook git names the repository being committed to (GIT_DIR), and git here would follow it
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 ref=${1:-HEAD}
 repo=$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel)
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/mars/fresh-install.conf

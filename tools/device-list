@@ -2,6 +2,9 @@
 # device-list          is Mars's copy of the mars-devices list the newest one? exits 1 when it isn't
 # device-list update   take the newest list and pin its commit
 set -euo pipefail
+# In a hook git names the repository being committed to (GIT_DIR), and git here would follow it
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 cd "$(dirname "$0")/../mars/.local/share/mars/data/devices"
 repo=$(jq -r .repo source.json) pinned=$(jq -r .commit source.json)
 clone=$(mktemp -d); trap 'rm -rf "${clone:?}"' EXIT

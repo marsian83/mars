@@ -6,7 +6,6 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process;
-use std::process::Command;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
@@ -36,23 +35,7 @@ impl TestRepository {
     }
 
     fn git(&self, arguments: &[&str]) -> String {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(&self.folder)
-            .args(arguments)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .envs([
-                ("GIT_AUTHOR_NAME", "Alice"),
-                ("GIT_AUTHOR_EMAIL", "alice@example.org"),
-                ("GIT_COMMITTER_NAME", "Alice"),
-                ("GIT_COMMITTER_EMAIL", "alice@example.org"),
-            ])
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "git {arguments:?}: {said}");
-        String::from_utf8_lossy(&output.stdout).trim().to_string()
+        mars_core_testkit::git(&self.folder, arguments)
     }
 
     fn write(&self, name: &str, text: impl AsRef<[u8]>) {

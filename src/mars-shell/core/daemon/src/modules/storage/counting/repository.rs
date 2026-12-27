@@ -289,7 +289,8 @@ fn tracked_among(index: &[u8], folders: &HashSet<Vec<u8>>) -> Option<HashSet<Vec
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::process::Command;
+
+    use mars_core_testkit::git;
 
     use super::*;
 
@@ -298,17 +299,6 @@ mod tests {
         fs::remove_dir_all(&folder).ok();
         fs::create_dir_all(&folder).unwrap();
         folder
-    }
-
-    fn git(folder: &Path, args: &[&str]) {
-        let done = Command::new("git")
-            .arg("-C")
-            .arg(folder)
-            .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .output()
-            .unwrap();
-        assert!(done.status.success(), "{args:?} {done:?}");
     }
 
     fn file(folder: &Path, name: &str) {

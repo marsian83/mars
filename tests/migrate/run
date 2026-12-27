@@ -24,6 +24,9 @@
 # second run any prompt is a FAIL.
 # Prints PASS/FAIL lines; everything lands in ~/.cache/mars/migrate/<time>/. Exit 1 on any FAIL.
 set -uo pipefail
+# In a hook git names the repository being committed to (GIT_DIR), and git here would follow it
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 target=${1:?usage: run PVE_HOST:VMID [OLD_REF] [NEW_REF]}
 host=${target%:*} vmid=${target##*:}
 [ "$host" != "$target" ] || { echo "run: give PVE_HOST:VMID" >&2; exit 2; }
