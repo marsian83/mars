@@ -13,6 +13,7 @@
 // good as off), and exports choose(choice) for a change while it runs.
 
 const FILES = {
+  finished_downloads: "finished-downloads.sys.mjs",
   picture_in_picture: "picture-in-picture.sys.mjs",
   automatic_picture_in_picture: "automatic-picture-in-picture.sys.mjs",
   pull_to_reload: "pull-to-reload.sys.mjs",

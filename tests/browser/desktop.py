@@ -34,11 +34,19 @@ PREFS = {
     "mars.mods.seeded": "a6335949-4465-4b71-926c-4a52d34bc9c0",
     "media.autoplay.default": 0,
     "zen.welcome-screen.seen": True,
+    # the video sites are played by our own server, which has no https
+    "network.dns.localDomains": "www.youtube.com,vimeo.com,www.twitch.tv",
+    "network.stricttransportsecurity.preloadlist": False,
+    "dom.security.https_first": False,
+    "dom.security.https_first_schemeless": False,
 }
 
 
 class Pages(SimpleHTTPRequestHandler):
     """The files of a folder. stalled.webm starts and never goes on, as a video that buffers."""
+
+    # a page of a video site has no ending
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, "": "text/html"}
 
     def log_message(self, *_):
         pass
@@ -167,7 +175,8 @@ class Desktop:
         subprocess.run(["make", "-s", "-C", REPO / "src/hypr/plugins/mars-swipe"], check=True, capture_output=True)
         self.rig("start", "mars-swipe")
         rules = self.folder / "player.lua"
-        rules.write_text(f"local os = {{ getenv = function() return nil end }}\n{PLAYER_LUA.read_text()}"
+        rules.write_text(f"local os = {{ getenv = function() return nil end }}\n{PLAYER_LUA.read_text()}\n"
+                         "function mars_test_quiet() return without_keyboard:is_enabled() end"
                          .replace('os.getenv("HOME")', json.dumps(str(self.home))))
         answer = self.rig("h", "eval", f"dofile({json.dumps(str(rules))})")
         if answer != "ok":
@@ -180,6 +189,13 @@ class Desktop:
                  "-c:v", "libvpx", "-b:v", "500k", str(self.pages / f"{name}.webm")],
                 check=True,
             )  # fmt: skip
+        # with sound and long enough for the browser to open a player for it by itself
+        subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=5:d=90", "-f", "lavfi",
+             "-i", "sine=d=90", "-c:v", "libvpx", "-b:v", "200k", "-deadline", "realtime", "-cpu-used", "8",
+             "-c:a", "libopus", "-b:a", "24k", str(self.pages / "film.webm")],
+            check=True,
+        )  # fmt: skip
         subprocess.run(
             ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=0x008000:s=640x360", "-frames:v", "1",
              "-pix_fmt", "rgb24", str(self.pages / "green.png")],
@@ -245,9 +261,10 @@ class Desktop:
         subprocess.run([sys.executable, REPO / "mars/.local/share/mars/bin/mars-theme"], env=env, check=True,
                        capture_output=True, timeout=120)  # fmt: skip
 
-    def page(self, name: str, body: str) -> str:
+    def page(self, name: str, body: str, host: str = "127.0.0.1") -> str:
+        (self.pages / name).parent.mkdir(parents=True, exist_ok=True)
         (self.pages / name).write_text(f"<!doctype html><meta charset=utf-8><title>{name}</title>{body}")
-        return f"http://127.0.0.1:{self.server.server_port}/{name}"
+        return f"http://{host}:{self.server.server_port}/{name}"
 
     @staticmethod
     def _script(lines: tuple[str, ...], at: tuple[int, int]) -> str:
@@ -275,6 +292,10 @@ class Desktop:
 
     def players(self) -> list[dict]:
         return [window for window in self.windows() if window["initialTitle"] == "Picture-in-Picture"]
+
+    def active(self) -> str | None:
+        """The address of the window that has the keyboard."""
+        return json.loads(self.rig("h", "-j", "activewindow") or "{}").get("address")
 
     def shot(self, name: str) -> None:
         if SHOTS:

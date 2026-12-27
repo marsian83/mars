@@ -64,6 +64,36 @@ def open_player(desktop, source):
     return player
 
 
+CATCH_NOTICES = """
+    globalThis.marsNotices = [];
+    const factory = { createInstance: () => ({
+        QueryInterface: ChromeUtils.generateQI(["nsIAlertsService"]),
+        showAlert: (notice, heard) => marsNotices.push({ notice, heard }),
+    }) };
+    Components.manager.QueryInterface(Ci.nsIComponentRegistrar).registerFactory(
+        Services.uuid.generateUUID(), "", "@mozilla.org/alerts-service;1", factory);
+"""
+
+
+def notices():
+    """What the notifications said since CATCH_NOTICES: title, words and buttons."""
+    return browser.browser("""
+        return marsNotices.map(({ notice }) => [notice.title, notice.text, notice.actions.map(({ title }) => title)]);
+    """)
+
+
+def click_notice(button=None):
+    """The newest one's button of that title, or its words."""
+    browser.browser(
+        """
+        const { notice, heard } = marsNotices.at(-1);
+        const button = notice.actions.find(({ title }) => title === arguments[0]) ?? null;
+        (heard.observe ?? heard).call(heard, button, "alertclickcallback", "");
+        """,
+        button,
+    )
+
+
 def over_page(selector):
     return browser.browser(
         "return Boolean(gBrowser.selectedBrowser.closest('.browserStack').querySelector(arguments[0]));", selector
@@ -372,19 +402,9 @@ class SendToDevice(unittest.TestCase):
     def test_a_refusal_is_said_in_a_notification(self):
         self.link("Pixel")
         desktop.core.refusal = "Pixel isn't connected"
-        browser.browser("""
-            globalThis.marsAlerts = [];
-            const id = Services.uuid.generateUUID();
-            const factory = { createInstance: () => ({
-                QueryInterface: ChromeUtils.generateQI(["nsIAlertsService"]),
-                showAlert: alert => marsAlerts.push([alert.title, alert.text]),
-            }) };
-            Components.manager.QueryInterface(Ci.nsIComponentRegistrar)
-                .registerFactory(id, "", "@mozilla.org/alerts-service;1", factory);
-        """)
+        browser.browser(CATCH_NOTICES)
         self.items("p", "Send Page to Pixel")
-        said = browser.until("return globalThis.marsAlerts?.length ? marsAlerts : null;", what="it said so")
-        self.assertEqual(said, [["Couldn't send to Pixel", "Pixel isn't connected"]])
+        self.assertEqual(eventually(notices, "it said so"), [["Couldn't send to Pixel", "Pixel isn't connected", []]])
 
     def test_devices_are_back_after_mars_core_restarts(self):
         self.link("Pixel")
@@ -400,6 +420,213 @@ class SendToDevice(unittest.TestCase):
         self.link("Pixel", "Tab")
         self.assertEqual(self.items("p", "Tab"), ["Send Page to Device", "Pixel", "Tab"])
         self.assertEqual(self.sent()["key"], "key-Tab")
+
+
+    def film(self, host, path, around="{}"):
+        """A page of a video site, its film playing from the 65th second."""
+        self.link("Pixel")
+        video = "<video muted width=640 height=360 src=/film.webm></video><p>About it</p>"
+        browser.open(desktop.page(path, around.format(video), host))
+        browser.page("""
+            const video = document.querySelector("video");
+            await video.play();
+            video.currentTime = 65.4;
+            await new Promise(there => video.addEventListener("seeked", there, { once: true }));
+        """)
+
+    def test_a_video_continues_where_it_is_and_stops_here(self):
+        for host, path, starts in (
+            ("www.youtube.com", "watch", r"/watch\?t=6[5-9]s$"),
+            ("vimeo.com", "76979871", r"/76979871#t=6[5-9]s$"),
+            ("www.twitch.tv", "videos/123", r"/videos/123\?t=0h1m[5-9]s$"),
+        ):
+            with self.subTest(host):
+                desktop.core.sent.clear()
+                self.film(host, path)
+                self.items("p", "Continue Video on Pixel")
+                self.assertRegex(self.sent()["urls"][0], starts)
+                eventually(lambda: browser.page("return document.querySelector('video').paused;"), "it stopped here")
+
+    def test_a_video_page_can_go_without_stopping_it(self):
+        self.film("www.youtube.com", "watch")
+        self.assertEqual(self.items("p", "Send Page to Pixel"), ["Continue Video on Pixel", "Send Page to Pixel"])
+        self.assertRegex(self.sent()["urls"][0], "/watch$")
+        self.assertFalse(browser.page("return document.querySelector('video').paused;"))
+
+    def test_a_page_that_hangs_still_goes(self):
+        self.film("www.youtube.com", "watch")
+        busy = "const until = Date.now() + 6000; setTimeout(() => { while (Date.now() < until); }, 1500);"
+        browser.page(f"Cu.waiveXrays(window).eval({json.dumps(busy)});")
+        self.items("p")
+        time.sleep(2)
+        started = time.monotonic()
+        browser.browser("""
+            const popup = document.getElementById("contentAreaContextMenu");
+            [...popup.querySelectorAll("menuitem.mars-send-to-device")][0].doCommand();
+        """)
+        self.assertRegex(self.sent()["urls"][0], "/watch$")
+        self.assertLess(time.monotonic() - started, 3)
+
+    def test_the_second_of_an_ad_isnt_the_videos(self):
+        self.film("www.youtube.com", "watch", "<div class=ad-showing>{}</div>")
+        self.items("p", "Continue Video on Pixel")
+        self.assertRegex(self.sent()["urls"][0], "/watch$")
+
+    def test_a_video_that_couldnt_be_sent_plays_on(self):
+        self.film("www.youtube.com", "watch")
+        desktop.core.refusal = "Pixel isn't connected"
+        browser.browser(CATCH_NOTICES)
+        self.items("p", "Continue Video on Pixel")
+        eventually(notices, "it said so")
+        self.assertFalse(browser.page("return document.querySelector('video').paused;"))
+
+
+class AutomaticPictureInPicture(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(close_players, desktop)
+
+    def play(self, muted=False):
+        browser.open(desktop.page("film.html", "<video width=640 height=360 src=film.webm></video>"))
+        browser.page("const v = document.querySelector('video'); v.muted = arguments[0]; await v.play();", muted)
+        browser.browser("globalThis.marsFilm = gBrowser.selectedTab;")
+
+    def leave(self):
+        """To another tab, with the keyboard in its text field."""
+        browser.browser("""
+            const triggeringPrincipal = Services.scriptSecurityManager.getSystemPrincipal();
+            gBrowser.selectedTab = gBrowser.addTab(arguments[0], { triggeringPrincipal });
+        """, desktop.page("other.html", "<input id=field autofocus>"))
+
+    def test_it_follows_to_another_tab_and_goes_back(self):
+        self.play()
+        browser.call("Marionette:SetContext", {"value": "content"})
+        film = browser.call("WebDriver:GetWindowHandle")["value"]
+        self.leave()
+        (player,) = eventually(desktop.players, "a player opened")
+        time.sleep(0.5)
+        others = [window["address"] for window in desktop.windows() if window["address"] != player["address"]]
+        self.assertIn(desktop.active(), others, "the player took the keyboard")
+        browser.browser("gBrowser.selectedTab = marsFilm;")
+        eventually(lambda: not desktop.players(), "the video is back in its page")
+        browser.call("WebDriver:SwitchToWindow", {"handle": film})
+        at = "const v = document.querySelector('video'); return v.paused ? null : v.currentTime;"
+        before = browser.page(at)
+        self.assertIsNotNone(before, "it plays on there")
+        eventually(lambda: browser.page(at) > before, "it goes on")
+
+    def test_one_opened_by_hand_after_it_has_the_keyboard(self):
+        self.play()
+        self.leave()
+        eventually(desktop.players, "a player opened")
+        close_players(desktop)
+        player = open_player(desktop, "wide")
+        eventually(lambda: desktop.active() == player["address"], "the player has the keyboard")
+
+    def test_the_next_player_of_any_program_has_the_keyboard(self):
+        self.play()
+        self.leave()
+        eventually(desktop.players, "a player opened")
+        self.assertEqual(desktop.rig("h", "eval", "assert(not mars_test_quiet())"), "ok")
+
+    def test_a_silent_or_paused_video_stays(self):
+        self.play(muted=True)
+        self.leave()
+        time.sleep(1)
+        self.assertEqual(desktop.players(), [])
+
+    def test_it_is_off_with_the_players_it_needs(self):
+        choices = desktop.home / "choices.json"
+        self.addCleanup(lambda: (choices.write_text("{}"), browser.browser(APPLY_CHOICES, str(choices))))
+        choices.write_text(json.dumps({"picture_in_picture": False}))
+        browser.browser(APPLY_CHOICES, str(choices))
+        self.play()
+        self.leave()
+        time.sleep(1)
+        self.assertEqual(desktop.players(), [])
+
+
+class FinishedDownloads(unittest.TestCase):
+    def setUp(self):
+        desktop.core.sent.clear()
+        desktop.core.refusal = None
+        desktop.core.link("Pixel", "Tab", "Third")
+        time.sleep(0.2)
+        browser.browser(CATCH_NOTICES)
+        self.file = desktop.home / "Downloads/tall film.webm"
+        self.file.parent.mkdir(exist_ok=True)
+        self.file.unlink(missing_ok=True)
+
+    def download(self, **options):
+        browser.browser(
+            """
+            const { Downloads } = ChromeUtils.importESModule("resource://gre/modules/Downloads.sys.mjs");
+            const [url, path, { isPrivate = false, ...options }] = arguments;
+            const download = await Downloads.createDownload({
+                source: { url, isPrivate }, target: path, ...options });
+            globalThis.marsDid = [];
+            download.launch = async () => marsDid.push("open");
+            download.showContainingDirectory = async () => marsDid.push("show");
+            await (await Downloads.getList(isPrivate ? Downloads.PRIVATE : Downloads.PUBLIC)).add(download);
+            await download.start();
+            """,
+            f"http://127.0.0.1:{desktop.server.server_port}/tall.webm",
+            str(self.file),
+            options,
+        )
+
+    def test_it_can_be_opened_shown_and_sent(self):
+        self.download()
+        said = eventually(notices, "it said so")
+        self.assertEqual(
+            said, [["Download finished", "tall film.webm", ["Show in Files", "Send to Pixel", "Send to Tab"]]]
+        )
+        click_notice()
+        browser.until("return marsDid.join() === 'open';", what="it opened")
+        click_notice("Show in Files")
+        browser.until("return marsDid.join() === 'open,show';", what="its folder opened")
+        click_notice("Send to Tab")
+        (args,) = eventually(lambda: desktop.core.sent, "it was sent")
+        self.assertEqual(args, {"key": "key-Tab", "urls": [self.file.as_uri()]})
+
+    def test_a_file_gone_since_is_said(self):
+        self.download()
+        eventually(notices, "it said so")
+        self.file.unlink()
+        click_notice()
+        eventually(lambda: len(notices()) == 2, "it said that the file is gone")
+        self.assertEqual(notices()[1][:2], ["Couldn't find the file", "tall film.webm was moved or deleted"])
+
+    def test_private_ones_and_those_the_browser_opens_are_not_told_of(self):
+        self.download(isPrivate=True)
+        self.download(launchWhenSucceeded=True)
+        time.sleep(0.5)
+        self.assertEqual(notices(), [])
+
+    def test_its_switch_works_and_quick_changes_leave_the_devices_right(self):
+        choices = [desktop.home / name for name in ("off.json", "on.json")]
+        choices[0].write_text(json.dumps({"finished_downloads": False, "send_to_device": False}))
+        choices[1].write_text("{}")
+        off, on = map(str, choices)
+        self.addCleanup(lambda: browser.browser(APPLY_CHOICES, on))
+        browser.browser(APPLY_CHOICES, off)
+        self.download()
+        time.sleep(0.5)
+        self.assertEqual(notices(), [], "it is off")
+        for file in (on, off, on):
+            browser.browser(APPLY_CHOICES, file)
+        time.sleep(0.5)
+        desktop.core.link("Fold")
+        time.sleep(0.2)
+        self.download()
+        self.assertEqual(eventually(notices, "it said so")[0][2], ["Show in Files", "Send to Fold"])
+
+    def test_devices_stay_for_one_feature_when_the_other_is_off(self):
+        choices = desktop.home / "choices.json"
+        self.addCleanup(lambda: (choices.write_text("{}"), browser.browser(APPLY_CHOICES, str(choices))))
+        choices.write_text(json.dumps({"send_to_device": False}))
+        browser.browser(APPLY_CHOICES, str(choices))
+        self.download()
+        self.assertIn("Send to Pixel", eventually(notices, "it said so")[0][2])
 
 
 class ScrollToTop(unittest.TestCase):

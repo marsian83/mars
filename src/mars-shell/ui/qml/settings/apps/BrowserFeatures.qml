@@ -14,7 +14,8 @@ Column {
         picture_in_picture: { title: "Picture-in-picture", sub: "Players take the video's shape and stay out of its way" },
         automatic_picture_in_picture: { title: "Automatic picture-in-picture", sub: "A playing video follows you to other tabs" },
         send_to_device: { title: "Send to device", sub: "Right-click to send links, images and text to your phone" },
-        pull_to_reload: { title: "Pull to reload", sub: "Pull down at the top of a page" }
+        pull_to_reload: { title: "Pull to reload", sub: "Pull down at the top of a page" },
+        finished_downloads: { title: "Download notifications", sub: "Open, show or send a file once it's downloaded" }
     })
 
     readonly property bool hasPlayers: features.find(feature => feature.id === "picture_in_picture")?.on ?? true
