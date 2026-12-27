@@ -93,6 +93,25 @@ QtObject {
             return `${Format.names(users, users.length)} may be in use`
         return users.length === 0 ? "" : `${Format.names(users, users.length)} ${users.length === 1 ? "is" : "are"} using it right now`
     }
+    function askHeading(row: var): string {
+        return `Remove the builds of ${Format.count(row.items - row.used_by.length, "project", "projects")}?`
+    }
+    function askWhy(row: var): string {
+        const users = Array.from(row.used_by)
+        const names = Array.from(row.names).filter(name => !users.includes(name))
+        const others = row.items - users.length - names.length
+        const named = names.length === 0 ? "" : `${names.join(", ")}${others > 0 ? ` and ${Format.count(others, "other", "others")}` : ""}. `
+        return `${named}Mars can’t tell here whether you still run a program from them. They can be built again.`
+    }
+    function whatStayed(job: var): string {
+        if (job?.state === "failed")
+            return "Couldn’t remove it. Try again."
+        if (job?.state !== "stayed")
+            return ""
+        const others = job.of_others > 0 ? `${Format.count(job.of_others, "file belongs", "files belong")} to someone else and ${job.of_others === 1 ? "is" : "are"} still there` : ""
+        const failed = job.failed > 0 ? `${Format.count(job.failed, "file", "files")} couldn’t be removed` : ""
+        return [others, failed].filter(part => part !== "").join(", ")
+    }
     function month(seconds: real): string {
         const when = new Date(seconds * 1000)
         return Qt.formatDate(when, when.getFullYear() === new Date().getFullYear() ? "MMMM" : "MMMM yyyy")

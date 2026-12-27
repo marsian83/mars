@@ -4,18 +4,24 @@ use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
+
 use super::places::Layout;
 use super::plan::SameDisk;
 
 const LARGEST_TEXT: u64 = 1_000_000;
 const MOST_FILES: usize = 20_000;
-const IN_HOME: [&str; 15] = [
+const IN_HOME: [&str; 19] = [
     ".local/bin",
     "bin",
     ".cargo/bin",
     ".config/systemd/user",
     ".config/autostart",
     ".config/hypr",
+    ".config/environment.d",
+    ".config/tmux",
+    ".config/zsh",
+    ".oh-my-zsh/custom",
     ".config/fish/functions",
     ".config/fish/conf.d",
     ".local/share/applications",
@@ -32,12 +38,32 @@ const OF_THE_SYSTEM: [&str; 4] = [
     "usr/local/lib/node_modules",
     "usr/lib/node_modules",
 ];
-const IN_EACH_VERSION: [(&str, &str); 3] = [
+const IN_EACH_OF_THESE: [(&str, &str); 6] = [
+    (".config/hypr", ""),
+    (".oh-my-zsh/custom", ""),
+    (".local/share/jupyter/kernels", ""),
     (".nvm/versions/node", "lib/node_modules"),
     (".config/nvm/versions/node", "lib/node_modules"),
     (".local/share/pnpm/global", "node_modules"),
 ];
-const READ_BY_SHELLS: [&str; 9] = [
+const ASSISTANT: &str = ".claude.json";
+const ITS_SERVERS: &str = "mcpServers";
+const LARGEST_OF_THE_ASSISTANT: u64 = 50_000_000;
+const SETTINGS_OF_APPS: [&str; 12] = [
+    ".tmux.conf",
+    ".gitconfig",
+    ".config/git/config",
+    ".ssh/config",
+    ".pm2/dump.pm2",
+    ".codex/config.toml",
+    ".gemini/settings.json",
+    ".config/Claude/claude_desktop_config.json",
+    ".cursor/mcp.json",
+    ".config/Code/User/mcp.json",
+    ".config/Code/User/settings.json",
+    ".config/zed/settings.json",
+];
+pub(super) const READ_BY_SHELLS: [&str; 9] = [
     ".profile",
     ".bashrc",
     ".bash_profile",
@@ -69,21 +95,20 @@ impl ReliedOn {
             disk,
             texts: Vec::new(),
         };
-        for file in READ_BY_SHELLS {
+        for file in READ_BY_SHELLS.iter().chain(&SETTINGS_OF_APPS) {
             search.look_at(&layout.home.join(file));
         }
-        let of_each_version = IN_EACH_VERSION.iter().flat_map(|(versions, modules)| {
-            let versions = search.entries(&layout.home.join(versions));
-            versions
-                .into_iter()
-                .map(move |version| version.join(modules))
+        search.look_at_servers(&layout.home.join(ASSISTANT));
+        let one_deeper = IN_EACH_OF_THESE.iter().flat_map(|(folders, inside)| {
+            let folders = search.entries(&layout.home.join(folders));
+            folders.into_iter().map(move |folder| folder.join(inside))
         });
-        let of_each_version: Vec<PathBuf> = of_each_version.collect();
+        let one_deeper: Vec<PathBuf> = one_deeper.collect();
         let folders = IN_HOME
             .iter()
             .map(|folder| layout.home.join(folder))
             .chain(OF_THE_SYSTEM.iter().map(|folder| layout.root.join(folder)))
-            .chain(of_each_version);
+            .chain(one_deeper);
         for folder in folders {
             search.look_through(&folder);
         }
@@ -128,9 +153,20 @@ impl Search<'_> {
         let Some(real) = self.disk.real_path(path) else {
             return;
         };
-        self.texts.extend(text_of(&real));
+        self.texts.extend(text_of(&real, LARGEST_TEXT));
         if real != path {
             self.texts.push(real.as_os_str().as_bytes().to_vec());
+        }
+    }
+
+    fn look_at_servers(&mut self, settings: &Path) {
+        let text = self
+            .disk
+            .real_path(settings)
+            .and_then(|real| text_of(&real, LARGEST_OF_THE_ASSISTANT));
+        let settings = text.and_then(|text| serde_json::from_slice::<Value>(&text).ok());
+        if let Some(settings) = settings {
+            servers_in(&settings, &mut self.texts);
         }
     }
 
@@ -150,14 +186,27 @@ fn holds_more_of_the_same(name: &OsStr) -> bool {
             .any(|end| name.ends_with(end.as_bytes()))
 }
 
-fn text_of(path: &Path) -> Option<Vec<u8>> {
+fn servers_in(settings: &Value, texts: &mut Vec<Vec<u8>>) {
+    let Value::Object(settings) = settings else {
+        return;
+    };
+    for (name, inside) in settings {
+        if name == ITS_SERVERS {
+            texts.push(inside.to_string().into_bytes());
+        } else {
+            servers_in(inside, texts);
+        }
+    }
+}
+
+fn text_of(path: &Path, largest: u64) -> Option<Vec<u8>> {
     let known = fs::symlink_metadata(path).ok()?;
-    if !known.is_file() || known.len() > LARGEST_TEXT {
+    if !known.is_file() || known.len() > largest {
         return None;
     }
     let mut text = Vec::new();
     let file = File::open(path).ok()?;
-    file.take(LARGEST_TEXT).read_to_end(&mut text).ok()?;
+    file.take(largest).read_to_end(&mut text).ok()?;
     (!text.contains(&0)).then(|| with_plain_spaces(text))
 }
 
@@ -221,6 +270,25 @@ mod tests {
         ] {
             assert!(!relied_on(&[text]).some_program_is_in(project), "{text}");
         }
+    }
+
+    #[test]
+    fn an_assistants_servers_count_and_the_projects_it_was_opened_in_do_not() {
+        let settings = serde_json::json!({
+            "projects": {
+                "/home/alice/dev/opened": {
+                    "mcpServers": {"notes": {"args": ["/home/alice/dev/served/build/index.js"]}},
+                },
+            },
+        });
+        let mut texts = Vec::new();
+        servers_in(&settings, &mut texts);
+        let relied_on = ReliedOn {
+            home: PathBuf::from("/home/alice"),
+            texts,
+        };
+        assert!(relied_on.some_program_is_in(Path::new("/home/alice/dev/served")));
+        assert!(!relied_on.some_program_is_in(Path::new("/home/alice/dev/opened")));
     }
 
     #[test]

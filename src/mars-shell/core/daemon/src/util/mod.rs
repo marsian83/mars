@@ -49,6 +49,7 @@ pub mod named_presets;
 pub mod objmgr;
 pub mod offered_record;
 pub mod online;
+pub mod own_folders;
 pub mod package_energy;
 pub mod pci;
 pub mod peer_pidfd;

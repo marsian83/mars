@@ -67,6 +67,7 @@ pub(super) struct Counter<'run> {
     owners: &'run Owners,
     enters_subvolumes: bool,
     now: i64,
+    user: u32,
     folders_left: [AtomicUsize; ROWS.len()],
     linked: LinkedFiles,
     builds: Mutex<Vec<Build>>,
@@ -94,6 +95,7 @@ impl<'run> Counter<'run> {
             owners,
             enters_subvolumes,
             now,
+            user: rustix::process::getuid().as_raw(),
             folders_left: array::from_fn(|_| AtomicUsize::new(0)),
             linked: LinkedFiles::new(),
             builds: Mutex::default(),
@@ -279,6 +281,11 @@ impl FolderCounter for Counter<'_> {
     }
 
     fn found(&self, mark: &mut Mark, name: &CStr, stat: &Stat) -> Option<Mark> {
+        if let Inside::Build(contents) = &mark.inside
+            && stat.st_uid != self.user
+        {
+            contents.may_hold_work();
+        }
         if is_folder(stat) {
             let is_elsewhere = stat.st_dev != mark.itself.device && !self.enters_subvolumes;
             let spot = mark.spot.and_then(|spot| self.owners.inside(spot, name));
@@ -293,6 +300,8 @@ impl FolderCounter for Counter<'_> {
         }
         if stat.st_nlink > 1 {
             self.linked.seen(stat, &mark.slot);
+        } else if stat.st_uid != self.user && mark.slot.row.is_removed_by_storage() {
+            mark.slot.add_tied(bytes_on_disk(stat));
         } else if !self.is_put_with_loose_files(mark, name, stat) {
             mark.gathered += bytes_on_disk(stat);
         }

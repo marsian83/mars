@@ -153,20 +153,26 @@ fn every_module(hooks: &Hooks) -> Vec<Arc<dyn Module>> {
         Arc::new(accessibility::Accessibility),
         Arc::new(input::Input),
     ];
-    modules.extend(modules_that_share_a_beat());
     modules.extend(session_modules());
     modules.extend(prompt_modules());
     modules.extend(surface_modules(hooks));
     modules.extend(machine_modules());
-    modules.extend(file_modules());
+    modules.extend(modules_that_hear_of_the_trash());
     modules
 }
 
-fn modules_that_share_a_beat() -> Vec<Arc<dyn Module>> {
+fn modules_that_hear_of_the_trash() -> Vec<Arc<dyn Module>> {
+    let trash_news = TrashNews::default();
+    let mut modules = modules_that_share_a_beat(trash_news.clone());
+    modules.extend(file_modules(trash_news));
+    modules
+}
+
+fn modules_that_share_a_beat(trash_news: TrashNews) -> Vec<Arc<dyn Module>> {
     let beat = Beat::default();
     vec![
         Arc::new(power::Power::new(beat.clone())),
-        Arc::new(storage::Storage::new(beat)),
+        Arc::new(storage::Storage::new(beat, trash_news)),
     ]
 }
 
@@ -215,10 +221,9 @@ fn machine_modules() -> Vec<Arc<dyn Module>> {
     ]
 }
 
-fn file_modules() -> Vec<Arc<dyn Module>> {
+fn file_modules(trash_news: TrashNews) -> Vec<Arc<dyn Module>> {
     let arrivals = ArrivalBoard::default();
     let unlocked = Unlocked::default();
-    let trash_news = TrashNews::default();
     let shown_plans = ShownPlans::default();
     vec![
         Arc::new(files::Files {

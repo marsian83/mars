@@ -1,12 +1,12 @@
 # storage
 
-What fills the disk (Settings > Storage), and the two warnings about it. Nothing here removes anything yet.
+What fills the disk (Settings > Storage), removing what is safe to remove, and the two warnings about it.
 
 ## The count
 
 **Who counts.** A helper process of core (`counting.rs`, `telling.rs`), started when the page opens and killed when it closes. It runs in the
 background slice, so apps and games come first, it can't hold core's loop up, and its memory is gone with it. Core (`page.rs`) only
-passes on what it says, four times a second.
+passes on what it says, four times a second. A report asks which rows are finished before it reads their sizes, never after.
 
 **Kept true while it is open.** The helper stays until the page closes. It looks at the free space every 5 s and counts again once 200 MB
 moved, after a rest of ten times what the last count took (2 minutes at most). Core shows such a count only when it is whole, so the numbers never step back.
@@ -21,6 +21,9 @@ processor (`/proc/pressure/cpu` over 20 % in the last 10 seconds). The helper is
 
 **What is read.** Home, the system's logs, crash reports and temporary folders, pacman's downloads, Steam's libraries: what is on
 home's disk only. `/usr` isn't read; packages say their size themselves. Other btrfs subvolumes of the same disk are, `.snapshots` never.
+
+**Somebody else's files** (root's, after a `sudo npm`) count in a row but are never called safe there. The remover may still take them, as the folder is the
+user's, so the page says less than what goes, never more.
 
 **Files with several names** (`slots.rs`) count once, for the first row in the table's order that stays when things are removed. A
 safe row counts such a file as safe only when all its names are inside it: Bun and pnpm link their downloads into projects, and removing the
@@ -41,8 +44,10 @@ is a link is left out, so what it points to stays where it really is. A test hol
 
 **An old build** (`projects.rs`, `finding.rs`) needs all of these:
 - what stands beside it says how to make it again: `target` with Cargo.toml and a tagged CACHEDIR.TAG inside, `node_modules` with package.json and a
-  lock file, `.venv` with a list of what it holds. Any other tagged folder in a git project only with what Cargo or Meson leave in it, or
-  under the name of a known tool's cache: people tag folders by hand too, to keep them out of backups
+  lock file, `.venv` with a lock file and no `var` folder in it, where Flask apps keep their data. A requirements.txt or pyproject.toml isn't enough: people add
+  packages by hand, and versions left open come back as others. Any other tagged folder in a
+  git project only with what Cargo leaves in it, or under the name of a known tool's cache: people tag folders by hand too, to keep them out of
+  backups. A Meson folder isn't one, as it alone knows the options it was set up with, nor a `target` with Criterion's saved measurements
 - no repository inside it: people edit in those
 - no repository above it, the nearest or any other, tracks something in it
 - nothing in the project or in the build changed for 30 days, nor the list, HEAD or log of the project's repositories. A repository inside
@@ -50,14 +55,16 @@ is a link is left out, so what it points to stays where it really is. A test hol
 - none of its programs was read for 30 days, so nobody ran one, however it is started. The disk notes that itself (`atime`). A search
   through the whole folder reads everything, also what no program needs to run (`.md`, `.o` and the like): reads up to such a search say
   nothing. A search also hides an earlier run, so the build is kept for eight days after one: a program run every week has shown itself
-  again by then. On a disk mounted with `noatime` nothing is noted, and the next rule is all there is. The count itself reads only the tag
+  again by then. A disk mounted with `noatime`, as Mars's own installer does it, notes nothing. The next rule is then all there is, so Remove asks
+  first and names every project (`asks_first`), and core refuses without that yes. It goes by the disk each build is on. The count itself reads only the tag
   file, which is left out
 - nothing starts a program from the project (`relied_on.rs`). A program you built and use every day changes no file, so its age says
-  nothing. Commands, services, app entries, shell settings and linked node packages are searched for the project's path; a link counts
+  nothing. Commands, services, app entries, shell settings, Jupyter kernels, the settings of a few editors and assistants, git, ssh and linked node packages are searched for the project's path; a link counts
   with where it leads and with the text it leads to, as settings are often links into a folder of dotfiles. A user's
   crontab can't be read and isn't
-- everything in the project and the build could be read
-- no program of the user works in the project, has a file of it open or runs from it, and no container runs if the project has files for one
+- everything in the project and the build could be read, and nothing in the build belongs to somebody else: what is left after root's files
+  stayed would look like a whole build to its tool
+- no program of the user works in the project, has a file of it open, runs from it or has its `.venv` switched on (`VIRTUAL_ENV`), and no container runs if the project has files for one
 
 **No git is started** (`repository.rs`). The settings of a repository can name commands, and a project somebody unpacked is a stranger's. Git's list
 of files is read here instead, versions 2 to 4, with every length checked. A split or sparse list, SHA-256, settings that may move the
@@ -67,8 +74,11 @@ files elsewhere, or anything that isn't a plain file: can't say, so kept. Each l
 link to a network drive that is gone can't hold the count up.
 
 **Downloads that projects link into** (`projects_link_into`) are no downloads but the packages themselves: pnpm's `store/VERSION/links` (every global
-tool since pnpm 11, projects when asked), Bun's `install/cache/links`, uv with `link-mode = "symlink"` in its settings. The whole folder is then
-a coding tool and never safe. A setting made in one project's own file isn't seen for uv.
+tool since pnpm 11, projects when asked), Bun's `install/cache/links`, uv with `link-mode = "symlink"` in its settings or with `UV_LINK_MODE` in the environment or a shell's settings. The whole folder is then
+a coding tool and never safe. Not seen: a setting in one project's own file (uv), and `bun install --backend symlink`.
+
+**More than a cache.** `ccache` with its settings in it (`ccache.conf`) and `go-build` with inputs that fuzzing found (`fuzz`) are never safe. The folders of
+yay and paru aren't in the table: they hold changes people made to build files, and yay's list of what to look at for updates.
 
 **In use** (`in_use.rs`). A program goes by its name in `/proc`, the first word of it (npm puts its arguments there) and its file (node calls itself
 MainThread); for node and Python the script they run counts as well, as pnpm shows only as node. At the end of a count also by what it
@@ -146,6 +156,34 @@ once each time core starts, if it is still true at that look: no pop-up and no s
 go in no log line either. For each disk the free space when told and whether it was dismissed; for each drive its error count,
 the reasons told, when, and when it was last seen. A healthy drive is forgotten after 30 days. On a full disk the save can fail: it is
 tried again at each look.
+
+## Removing (`removing.rs` in core, `taking.rs` in a helper process)
+
+The count tells core which folders it saw (`counting/removable.rs`: path, device, inode, birth time). `storage.remove` gives a helper the row and that
+list, and the helper believes neither:
+
+1. It works the rule out again (`Candidate::worked_out_again`): the table for fixed folders, a walk of just those projects for old builds. A folder
+   must be in both, still be the same one, and hold no folder that belongs to another row, such as a Videos folder somebody put in there.
+2. It looks for programs that use it, by name, open files, mapped files and full paths they were started with. If `/proc` can't be read within 10 s (a program stuck on a dead
+   network drive can hold that up), everything is in use. The helper leaves itself out, as it has the folders open.
+3. Then one folder at a time, so an interruption leaves at most one out of its place. It writes down what it is about to rename
+   (`$XDG_STATE_HOME/mars/storage/set-aside.json`, 0600), then renames it to `.mars-removing-INODE` beside itself. A program that starts now makes a
+   fresh folder and never sees half of one.
+4. It looks for programs again. If one started, the folder gets its name back. If that program already made a fresh one, the old one
+   goes: only a program that had it open could still reach it.
+5. It deletes through the open folder (`deleting.rs`), one name at a time, with `openat2`: no link, no mount (a bind mount has the same
+   device number) and no other device is entered. The user's own locked folders are unlocked first, as Go's downloads are. The file that says what the
+   folder is (`CACHEDIR.TAG`, `pyvenv.cfg`) goes last, so half of one is still known for what it is.
+6. What stayed gets its old name back, so it is counted where it belongs. The record keeps only what is still set aside.
+
+A record that can't be written (a full disk), or a folder that can't be renamed (a mount of its own), means it is emptied in place, after the same
+checks. What a power cut left is known by the record, never by its name, and goes at the next Remove unless a program has it open. It is compared by
+inode and birth time: btrfs can give the disk another device number after a restart. A core that only observes (the
+rig, a dev core) refuses to remove anything, as it reads the real home.
+
+The page takes the row away at once only when everything went (`took_everything`), else it waits for the new count.
+
+Counting stops while something is removed, and starts again after. The Trash is emptied by `fileops`; `TrashNews` then asks for new numbers.
 
 ## Tests
 

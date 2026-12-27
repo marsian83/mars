@@ -98,6 +98,17 @@ impl Row {
     }
 
     #[must_use]
+    pub(in super::super) fn is_removed_by_storage(self) -> bool {
+        self.is_safe() && !matches!(self, Row::Trash | Row::AppDownloads)
+    }
+
+    #[must_use]
+    pub(in super::super) fn named(id: &str) -> Option<Row> {
+        let row = ROWS.iter().find(|(_, known, _)| *known == id);
+        row.map(|(row, _, _)| *row)
+    }
+
+    #[must_use]
     pub(super) fn compresses(self) -> bool {
         matches!(
             self,

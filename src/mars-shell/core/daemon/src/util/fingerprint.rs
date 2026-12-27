@@ -16,6 +16,14 @@ pub struct ItemId {
     pub born: Option<(i64, u32)>,
 }
 
+impl ItemId {
+    #[must_use]
+    pub fn is_still(self, later: ItemId) -> bool {
+        self == later
+            || (self.inode == later.inode && self.born.is_some() && self.born == later.born)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Fingerprint {
     device: u64,

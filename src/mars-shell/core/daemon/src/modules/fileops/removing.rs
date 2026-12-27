@@ -2,9 +2,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use std::os::fd::{AsFd, AsRawFd};
-
-use rustix::fs::{AtFlags, Mode, OFlags, Stat};
+use rustix::fs::AtFlags;
 use rustix::io::Errno;
 
 use super::super::files::trash::{self, Untrashable};
@@ -13,9 +11,7 @@ use super::undo::{Removal, Undoable};
 use super::walking::Folder;
 use super::work::Work;
 use crate::util::fingerprint::Fingerprint;
-
-const OWNER_ALL: u32 = 0o700;
-const PERMISSION_BITS: u32 = 0o7777;
+use crate::util::own_folders::{unlocked, unlocked_folder_named};
 
 pub(super) trait Keeper {
     fn keeps(&mut self, folder: &Folder, name: &OsStr, print: &Fingerprint) -> bool;
@@ -70,32 +66,6 @@ pub(super) fn remove_tree_unlocking(
 ) -> Result<(), ItemError> {
     let mut keeper = UnlockOwnFolders { work };
     removed_unless_kept(folder, name, Some(work), &mut keeper).map(drop)
-}
-
-fn unlocked_folder_named(folder: &Folder, name: &OsStr) -> bool {
-    rustix::fs::openat(
-        folder,
-        name,
-        OFlags::PATH | OFlags::NOFOLLOW | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .is_ok_and(unlocked)
-}
-
-fn unlocked(folder: impl AsFd) -> bool {
-    let owned_but_locked = |stat: &Stat| {
-        stat.st_uid == rustix::process::geteuid().as_raw() && stat.st_mode & OWNER_ALL != OWNER_ALL
-    };
-    let Ok(before) = rustix::fs::fstat(&folder) else {
-        return false;
-    };
-    if !owned_but_locked(&before) {
-        return false;
-    }
-    let by_fd = format!("/proc/self/fd/{}", folder.as_fd().as_raw_fd());
-    let mode = Mode::from_raw_mode((before.st_mode | OWNER_ALL) & PERMISSION_BITS);
-    rustix::fs::chmod(by_fd, mode).is_ok()
-        && rustix::fs::fstat(&folder).is_ok_and(|after| !owned_but_locked(&after))
 }
 
 pub(super) fn removed_unless_kept(

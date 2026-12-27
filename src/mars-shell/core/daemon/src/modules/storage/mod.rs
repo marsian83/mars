@@ -4,6 +4,8 @@ mod drive;
 mod last_counts;
 mod page;
 mod private_file;
+mod removing;
+mod taking;
 mod telling;
 mod warnings;
 
@@ -15,6 +17,7 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::beat::Beat;
 use crate::util::helper_child::Request;
+use crate::util::trash_news::TrashNews;
 use page::Page;
 use warnings::Warnings;
 
@@ -22,16 +25,18 @@ const TOPIC_OPEN: &str = "topic.open";
 const TOPIC_CLOSE: &str = "topic.close";
 const COUNT: &str = "storage.count";
 const LOOK: &str = "storage.look";
+const REMOVE: &str = "storage.remove";
 const NOTE_CLOSED: &str = "storage.note_closed";
 
 pub struct Storage {
     beat: Beat,
+    trash_news: TrashNews,
 }
 
 impl Storage {
     #[must_use]
-    pub fn new(beat: Beat) -> Storage {
-        Storage { beat }
+    pub fn new(beat: Beat, trash_news: TrashNews) -> Storage {
+        Storage { beat, trash_news }
     }
 }
 
@@ -45,6 +50,7 @@ impl Module for Storage {
             (page::DISK.to_string(), Kind::State),
             (drive::DRIVE.to_string(), Kind::State),
             (page::ROW_LIST.to_string(), Kind::List),
+            (removing::REMOVING.to_string(), Kind::List),
             (format!("{}/*", page::INSIDE), Kind::List),
         ]
     }
@@ -55,6 +61,7 @@ impl Module for Storage {
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
         let mut beats = self.beat.follow();
+        let mut trash_news = self.trash_news.follow();
         Box::pin(async move {
             let mut warnings = Warnings::remembered(ctx.clone()).await?;
             let mut page = Page::new(ctx.clone());
@@ -78,6 +85,7 @@ impl Module for Storage {
                         }
                     }
                     () = page.next() => {}
+                    Ok(()) = trash_news.changed() => page.count_quietly(),
                     () = beats.next() => {
                         page.keeps_up_during(&mut followed, warnings.look_if_due()).await?;
                     }
@@ -90,6 +98,7 @@ impl Module for Storage {
                             page.count_again();
                             cmd.reply.ok(json!({}));
                         }
+                        REMOVE => cmd.reply.send(page.removes(&cmd.args)),
                         _ => {
                             let answered = answer(&ctx, &mut warnings, cmd);
                             page.keeps_up_during(&mut followed, answered).await?;
@@ -103,11 +112,15 @@ impl Module for Storage {
 
 #[must_use]
 pub fn helps_with(op: &str) -> bool {
-    op == page::COUNT_OP
+    [page::COUNT_OP, removing::REMOVE_OP].contains(&op)
 }
 
-pub fn count_for_core(request: &Request) {
-    telling::count(request);
+pub fn help(request: Request) {
+    if request.op == removing::REMOVE_OP {
+        taking::take(request);
+    } else {
+        telling::count(&request);
+    }
 }
 
 async fn answer(ctx: &Ctx, warnings: &mut Warnings, cmd: Cmd) -> anyhow::Result<()> {

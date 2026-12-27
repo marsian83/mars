@@ -183,6 +183,10 @@ impl World {
     }
 
     fn core_with(&self, modules: &str) -> Core {
+        self.core_started(&["--modules", modules])
+    }
+
+    fn core_started(&self, args: &[&str]) -> Core {
         let programs = self.root.join("bin");
         let pids = self.root.join("window-pids");
         let window = format!("echo $$ >> {}\nexec sleep 60", pids.display());
@@ -190,7 +194,7 @@ impl World {
         logging_script(&programs, "mars-ui", &window);
         let path = format!("{}:/usr/bin:/bin", programs.display());
         Core::start_with(
-            &["--modules", modules],
+            args,
             &[
                 ("DBUS_SYSTEM_BUS_ADDRESS", &self.system.address),
                 ("DBUS_SESSION_BUS_ADDRESS", &self.session.address),
@@ -320,6 +324,62 @@ fn a_page_that_closes_ends_its_count() {
     eventually(SHOWN_WITHIN, || helpers() == 1);
     drop(client);
     eventually(SHOWN_WITHIN, || helpers() == 0);
+}
+
+fn with_a_browser_cache(core: &Core) -> PathBuf {
+    let page = core.dir.join("cache/zen/page");
+    fs::create_dir_all(page.parent().unwrap()).unwrap();
+    fs::write(&page, vec![b'x'; 5_000_000]).unwrap();
+    page
+}
+
+fn has_browser_caches(rows: &Value) -> bool {
+    let mut rows = rows.as_array().unwrap().iter();
+    rows.any(|row| row["id"] == "browser_caches")
+}
+
+#[test]
+fn a_row_is_removed_and_leaves_the_page() {
+    let world = World::new("remove");
+    let core = world.core();
+    let page = with_a_browser_cache(&core);
+    let mut client = core.client(Role::Ui);
+    let topics = ["storage.disk", "storage.rows", "storage.removing"];
+    client.sub(&topics).unwrap().unwrap();
+    let refused = client.call("storage.remove", json!({"row": "app_data"}));
+    assert_eq!(refused.unwrap().unwrap_err().code, "bad_request");
+    let mut mirror = Mirror::new();
+    let mut shows = |client: &mut Client, wanted: &dyn Fn(&Value, &Value) -> bool| {
+        until(client, A_COUNT_ENDS_WITHIN, |message| {
+            mirror.apply(message).unwrap();
+            let topics = ["storage.disk", "storage.rows"].map(|topic| mirror.get(topic));
+            matches!(topics, [Some(disk), Some(rows)] if wanted(disk, rows))
+        });
+    };
+    shows(&mut client, &|disk, rows| {
+        disk["counting"] == false && has_browser_caches(rows)
+    });
+    client
+        .call("storage.remove", json!({"row": "browser_caches"}))
+        .unwrap()
+        .unwrap();
+    shows(&mut client, &|_, rows| !has_browser_caches(rows));
+    assert!(!page.exists());
+    eventually(SHOWN_WITHIN, || {
+        snap(&core.socket(), "storage.removing") == json!([])
+    });
+}
+
+#[test]
+fn a_core_that_only_observes_removes_nothing() {
+    let world = World::new("observes");
+    let core = world.core_started(&["--modules", "storage,notify", "--observe"]);
+    let page = with_a_browser_cache(&core);
+    counted(&core);
+    let mut client = core.client(Role::Ui);
+    let refused = client.call("storage.remove", json!({"row": "browser_caches"}));
+    assert_eq!(refused.unwrap().unwrap_err().code, "denied");
+    assert!(page.exists());
 }
 
 fn health(core: &Core) -> Value {

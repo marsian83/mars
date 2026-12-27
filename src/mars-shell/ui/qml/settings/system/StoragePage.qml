@@ -9,10 +9,12 @@ SettingsPage {
     readonly property var grew: facts.disk?.grew ?? null
     property bool failed: false
     property bool allSafe: false
-    readonly property int trashed: (trashTopic.data.trashes ?? []).filter(trash => !trash.top).reduce((sum, trash) => sum + trash.count, 0)
+    readonly property var homeTrash: (trashTopic.data.trashes ?? []).find(trash => !trash.top) ?? null
+    readonly property int trashed: homeTrash?.count ?? 0
     readonly property bool folded: !allSafe && facts.safe.length > shownAtFirst + 1
     readonly property var safeShown: folded ? facts.safe.slice(0, shownAtFirst) : facts.safe
     readonly property var safeHidden: folded ? facts.safe.slice(shownAtFirst) : []
+    property var safeBefore: []
 
     function diskTold(disk: var): void {
         failed = disk.failed === true
@@ -26,10 +28,35 @@ SettingsPage {
         if (rowsTopic.list.length > 0)
             facts.rows = rowsTopic.list
     }
+    function hasFocus(row: Item): bool {
+        for (let item = row ? page.Window.activeFocusItem : null; item; item = item.parent)
+            if (item === row)
+                return true
+        return false
+    }
+    function showAllSafe(): void {
+        const first = safeHidden[0]
+        const byKeyboard = hasFocus(moreRow)
+        allSafe = true
+        if (byKeyboard)
+            Qt.callLater(() => (safeGroup.rowOf(first) as SafeRow)?.takeFocus())
+    }
+    function keepFocus(shown: var): void {
+        const at = safeBefore.findIndex(key => !shown.includes(key) && hasFocus(safeGroup.rowOf(key)))
+        const next = safeBefore.slice(at + 1).concat(safeBefore.slice(0, at).reverse()).find(key => shown.includes(key))
+        if (at >= 0 && next)
+            Qt.callLater(() => (safeGroup.rowOf(next) as SafeRow)?.takeFocus())
+        if (safeBefore.length > 0)
+            removal.rowsMoved()
+        safeBefore = shown
+    }
     function tryAgain(): void {
         run("storage.count", {}, null)
     }
 
+    onSafeShownChanged: keepFocus(safeShown)
+    onSeenChanged: if (!seen) removal.trashTrouble = ""
+    aside: ConfirmDialog { id: asking; objectName: "storage.ask" }
     listShown: facts.known || failed
 
     Topic {
@@ -51,6 +78,17 @@ SettingsPage {
     }
     StorageFacts { id: facts }
     StorageWords { id: words }
+    StorageRemoval {
+        id: removal
+        host: page
+        facts: facts
+        words: words
+        confirm: asking
+        followed: page.seen
+        trashPath: page.homeTrash?.path ?? ""
+        trashed: page.trashed
+        onTrashedChanged: if (trashed === 0) emptying = false
+    }
     RowAccordion {
         id: accordion
         box: page.scroller
@@ -89,6 +127,7 @@ SettingsPage {
     }
     Header { visible: facts.safe.length > 0; text: "Safe to remove" }
     StorageGroup {
+        id: safeGroup
         keys: page.safeShown
         delegate: Component {
             SafeRow {
@@ -97,10 +136,12 @@ SettingsPage {
                 transform: Resorted { item: safeRow; index: safeRow.index }
                 facts: facts
                 words: words
+                removal: removal
                 more: key === "trash" && page.trashed > 0 ? Format.count(page.trashed, "item", "items") : ""
             }
         }
         SettingsRow {
+            id: moreRow
             objectName: "storage.more"
             visible: page.folded
             size: "tall"
@@ -109,7 +150,7 @@ SettingsPage {
             clickable: true
             focusable: true
             chevron: true
-            onClicked: page.allSafe = true
+            onClicked: page.showAllSafe()
         }
     }
     Header { visible: facts.look.length > 0; text: "Worth a look" }

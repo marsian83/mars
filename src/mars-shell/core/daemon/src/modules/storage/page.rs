@@ -8,17 +8,22 @@ use tokio::time::Instant;
 
 use super::counting::{Count, Kind, ROWS, Row, RowCount};
 use super::last_counts::Saved;
+use super::removing::{Ended, Removing};
 use super::telling::{KNOWN_FREE, Told};
 use super::warnings::is_low;
+use crate::args;
+use crate::mailbox::CmdError;
 use crate::module::Ctx;
 use crate::util::disk_space::DiskSpace;
 use crate::util::helper::{Call, Helper, Program, Reply};
 use crate::util::sleep_until;
+use crate::util::xdg;
 
 pub(super) const DISK: &str = "storage.disk";
 pub(super) const ROW_LIST: &str = "storage.rows";
 pub(super) const INSIDE: &str = "storage.inside";
 pub(super) const COUNT_OP: &str = "storage.count";
+const CONFIRMED: &str = "confirmed";
 const SMALLEST_SHOWN: u64 = 1_000_000;
 const FRESH_FOR: Duration = Duration::from_mins(2);
 
@@ -29,6 +34,7 @@ pub(super) struct Page {
     counting: Option<Call>,
     shown: Option<Told>,
     fresh_until: Option<Instant>,
+    removing: Removing,
 }
 
 impl Drop for Page {
@@ -41,6 +47,7 @@ impl Page {
     #[must_use]
     pub(super) fn new(ctx: Ctx) -> Page {
         Page {
+            removing: Removing::new(ctx.clone()),
             ctx,
             is_open: false,
             open_rows: BTreeSet::new(),
@@ -58,6 +65,32 @@ impl Page {
         }
     }
 
+    pub(super) fn count_quietly(&mut self) {
+        self.stop_counting();
+        if self.is_open {
+            self.start_counting(None);
+        }
+    }
+
+    pub(super) fn removes(&mut self, args: &Value) -> Result<Value, CmdError> {
+        self.ctx.acting()?;
+        let id = args::filled_text(args, "row")?;
+        let row = Row::named(id).filter(|row| row.is_removed_by_storage());
+        let row = row.ok_or_else(|| CmdError::bad_request(format!("{id} isn't removed here")))?;
+        let whole = self.shown.as_ref().filter(|shown| shown.count.is_done);
+        let seen = whole.and_then(|shown| shown.count.removable.get(id));
+        let seen = seen.ok_or_else(|| CmdError::unavailable("Still counting".to_string()))?;
+        if whole.is_some_and(|shown| lacks_a_yes(&shown.count, row, args)) {
+            let words = format!("{id} goes only after a question ({CONFIRMED})");
+            return Err(CmdError::bad_request(words));
+        }
+        self.removing.add(row, seen.clone());
+        if self.removing.is_busy() {
+            self.stop_counting();
+        }
+        Ok(json!({}))
+    }
+
     pub(super) fn is_followed(&mut self, is_open: bool) {
         if is_open == self.is_open {
             return;
@@ -69,7 +102,10 @@ impl Page {
             self.publish();
             let free = self.shown.as_ref().map(|shown| shown.count.space.free);
             self.start_counting(free);
-        } else if self.shows_a_whole_count() {
+            return;
+        }
+        self.removing.forget_what_stayed();
+        if self.shows_a_whole_count() && !self.removing.is_busy() {
             self.fresh_until = Some(Instant::now() + FRESH_FOR);
         } else {
             self.forget();
@@ -92,6 +128,10 @@ impl Page {
     pub(super) async fn next(&mut self) {
         let reply = tokio::select! {
             reply = next_reply(self.counting.as_mut()) => reply,
+            taken = self.removing.next() => {
+                self.took(taken);
+                return;
+            }
             () = sleep_until(self.fresh_until) => {
                 self.fresh_until = None;
                 self.forget();
@@ -124,7 +164,23 @@ impl Page {
         self.shown.as_ref().is_some_and(|shown| shown.count.is_done)
     }
 
+    fn took(&mut self, Ended { row, taken }: Ended) {
+        let is_clean = taken.is_some_and(|taken| taken.took_everything());
+        if let Some(shown) = self.shown.as_mut().filter(|_| is_clean) {
+            shown.count.is_rid_of(row, DiskSpace::of(&xdg::home()).ok());
+            self.publish();
+        }
+        if self.is_open {
+            self.count_quietly();
+        } else if !self.removing.is_busy() {
+            self.forget();
+        }
+    }
+
     fn start_counting(&mut self, known_free: Option<u64>) {
+        if self.removing.is_busy() {
+            return;
+        }
         let started = Helper::spawn(Program::Core, Duration::ZERO)
             .and_then(|helper| helper.call(COUNT_OP, json!({KNOWN_FREE: known_free})));
         match started {
@@ -156,8 +212,12 @@ impl Page {
         match serde_json::from_value::<Told>(told) {
             Ok(told) if !told.count.is_done && self.shows_a_whole_count() => {}
             Ok(told) => {
+                let is_whole = told.count.is_done;
                 self.shown = Some(told);
                 self.publish();
+                if is_whole {
+                    self.removing.numbers_are_new();
+                }
             }
             Err(error) => log::warn!("storage: a count nobody can read: {error}"),
         }
@@ -213,6 +273,11 @@ impl Page {
     }
 }
 
+fn lacks_a_yes(count: &Count, row: Row, args: &Value) -> bool {
+    let is_confirmed = args.get(CONFIRMED).and_then(Value::as_bool) == Some(true);
+    count.asks_first(row) && !is_confirmed
+}
+
 async fn next_reply(counting: Option<&mut Call>) -> Reply {
     match counting {
         Some(call) => call.next().await,
@@ -266,6 +331,8 @@ fn on_the_wire(count: &Count, row: Row, kind: Kind, before: Option<u64>) -> Opti
             "used_by": counted.used_by,
             "items": counted.items,
             "names": counted.names,
+            "asks_first": counted.asks_first,
+            "removable": row.is_removed_by_storage(),
         })
     })
 }
@@ -286,6 +353,26 @@ mod tests {
             is_counted,
             ..RowCount::default()
         }
+    }
+
+    #[test]
+    fn a_row_that_asks_goes_only_with_a_yes() {
+        let mut count = Count {
+            rows: vec![counted(Row::OldBuilds, 2, 2, true)],
+            ..Count::default()
+        };
+        assert!(!lacks_a_yes(&count, Row::OldBuilds, &json!({})));
+        count.rows[0].asks_first = true;
+        assert!(!lacks_a_yes(&count, Row::Shaders, &json!({})));
+        for no in [
+            json!({}),
+            json!({"confirmed": false}),
+            json!({"confirmed": "yes"}),
+        ] {
+            assert!(lacks_a_yes(&count, Row::OldBuilds, &no), "{no}");
+        }
+        let yes = json!({"confirmed": true});
+        assert!(!lacks_a_yes(&count, Row::OldBuilds, &yes));
     }
 
     #[test]

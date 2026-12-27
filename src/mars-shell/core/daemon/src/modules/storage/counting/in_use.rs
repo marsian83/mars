@@ -5,7 +5,12 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
+const LOOKS_WITHIN: Duration = Duration::from_secs(10);
+const PYTHON_FOLDER: &[u8] = b"VIRTUAL_ENV=";
 const REMOVED: &str = " (deleted)";
 const LONGEST_NAME: usize = 15;
 const GAME_KEEPER: &str = "reaper";
@@ -60,26 +65,43 @@ fn without_the_mark(path: &str) -> PathBuf {
     PathBuf::from(path.strip_suffix(REMOVED).unwrap_or(path))
 }
 
+fn within(
+    limit: Duration,
+    look: impl FnOnce() -> Option<Running> + Send + 'static,
+) -> Option<Running> {
+    let (tell, told) = mpsc::channel();
+    thread::Builder::new()
+        .spawn(move || tell.send(look()))
+        .ok()?;
+    let found = told.recv_timeout(limit);
+    if found.is_err() {
+        log::info!("storage: looking for programs took too long");
+    }
+    found.ok().flatten()
+}
+
 impl Running {
     pub(in super::super) fn now(root: &Path) -> io::Result<Running> {
         Running::looked_at(root, Depth::Names)
     }
 
-    pub(in super::super) fn with_their_files(root: &Path) -> io::Result<Running> {
-        Running::looked_at(root, Depth::NamesAndFiles)
+    #[must_use]
+    pub(in super::super) fn with_their_files(root: &Path) -> Option<Running> {
+        let root = root.to_path_buf();
+        within(LOOKS_WITHIN, move || {
+            Running::looked_at(&root, Depth::NamesAndFiles).ok()
+        })
     }
 
     fn looked_at(root: &Path, depth: Depth) -> io::Result<Running> {
         let user = rustix::process::getuid().as_raw();
         let mut running = Running::default();
+        let itself = std::process::id().to_string();
         for process in fs::read_dir(root.join("proc"))? {
             let process = process?;
-            let is_a_process = process
-                .file_name()
-                .to_string_lossy()
-                .bytes()
-                .all(|byte| byte.is_ascii_digit());
-            if is_a_process {
+            let name = process.file_name();
+            let name = name.to_string_lossy();
+            if name != itself && name.bytes().all(|byte| byte.is_ascii_digit()) {
                 running.look_at(&process.path(), user, depth);
             }
         }
@@ -121,6 +143,13 @@ impl Running {
             words
                 .filter(|word| word.starts_with(b"/"))
                 .map(|word| PathBuf::from(OsStr::from_bytes(word))),
+        );
+        let environment = fs::read(process.join("environ")).unwrap_or_default();
+        self.held.extend(
+            environment
+                .split(|&byte| byte == 0)
+                .filter_map(|line| line.strip_prefix(PYTHON_FOLDER))
+                .map(|folder| PathBuf::from(OsStr::from_bytes(folder))),
         );
         let map = fs::read(process.join("maps")).unwrap_or_default();
         self.held
@@ -165,6 +194,18 @@ impl Running {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_look_that_hangs_is_given_up() {
+        let quick = Duration::from_millis(20);
+        let hangs = || {
+            thread::sleep(Duration::from_secs(2));
+            Some(Running::default())
+        };
+        assert_eq!(within(quick, hangs), None);
+        let answers = || Some(Running::default());
+        assert_eq!(within(LOOKS_WITHIN, answers), Some(Running::default()));
+    }
 
     #[test]
     fn a_folder_is_held_by_what_lies_in_it_and_not_by_its_neighbours() {
@@ -240,9 +281,23 @@ mod tests {
     }
 
     #[test]
-    fn this_very_process_is_running_and_holds_the_folder_it_works_in() {
+    fn a_real_program_holds_the_folder_it_works_in_and_this_one_never_counts() {
+        let folder = std::env::temp_dir().join(format!("mars-holds-{}", std::process::id()));
+        for inside in ["theirs", "ours"] {
+            fs::create_dir_all(folder.join(inside)).unwrap();
+        }
+        let folder = fs::canonicalize(folder).unwrap();
+        let _ours = fs::File::open(folder.join("ours")).unwrap();
+        let mut program = std::process::Command::new("sleep")
+            .arg("60")
+            .current_dir(folder.join("theirs"))
+            .spawn()
+            .unwrap();
         let running = Running::with_their_files(Path::new("/")).unwrap();
-        assert!(running.holds(&std::env::current_dir().unwrap()));
-        assert!(running.holds(&std::env::current_exe().unwrap()));
+        program.kill().unwrap();
+        program.wait().unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        assert!(running.holds(&folder.join("theirs")));
+        assert!(!running.holds(&folder.join("ours")));
     }
 }

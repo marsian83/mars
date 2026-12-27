@@ -52,7 +52,7 @@ impl Slot {
         self.bytes.fetch_add(bytes, Ordering::Relaxed);
     }
 
-    fn add_tied(&self, bytes: u64) {
+    pub(super) fn add_tied(&self, bytes: u64) {
         self.tied.fetch_add(bytes, Ordering::Relaxed);
     }
 

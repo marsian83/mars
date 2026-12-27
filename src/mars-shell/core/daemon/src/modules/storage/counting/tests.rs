@@ -2,123 +2,10 @@ use std::fs;
 use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
+use super::made_up_home::*;
 use super::*;
-
-const MB: usize = 1_000_000;
-const DAY: Duration = Duration::from_hours(24);
-
-struct World {
-    home: PathBuf,
-}
-
-impl World {
-    fn new(name: &str) -> World {
-        let home = std::env::temp_dir().join(format!("mars-count-{}-{name}", std::process::id()));
-        if home.exists() {
-            fs::remove_dir_all(&home).unwrap();
-        }
-        fs::create_dir_all(home.join(".root/proc")).unwrap();
-        World {
-            home: fs::canonicalize(home).unwrap(),
-        }
-    }
-
-    fn layout(&self) -> Layout {
-        Layout {
-            root: self.home.join(".root"),
-            home: self.home.clone(),
-            config: self.home.join(".config"),
-            cache: self.home.join(".cache"),
-            data: self.home.join(".local/share"),
-            state: self.home.join(".local/state"),
-            user_folders: vec![
-                (Row::Downloads, self.home.join("Downloads")),
-                (Row::Videos, self.home.join("Videos")),
-            ],
-        }
-    }
-
-    fn file(&self, path: &str, megabytes: usize) -> PathBuf {
-        let file = self.home.join(path);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(&file, vec![b'x'; megabytes * MB]).unwrap();
-        file
-    }
-
-    fn text(&self, path: &str, text: &str) {
-        let file = self.home.join(path);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(&file, text).unwrap();
-    }
-
-    fn runs(&self, name: &str, holds: Option<&Path>) {
-        let process = self.home.join(".root/proc/12");
-        fs::create_dir_all(process.join("fd")).unwrap();
-        fs::write(process.join("comm"), format!("{name}\n")).unwrap();
-        if let Some(held) = holds {
-            symlink(held, process.join("fd/3")).unwrap();
-        }
-    }
-
-    fn git(&self, folder: &str, args: &[&str]) {
-        let done = Command::new("git")
-            .arg("-C")
-            .arg(self.home.join(folder))
-            .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .output()
-            .unwrap();
-        assert!(done.status.success(), "{args:?} {done:?}");
-    }
-
-    fn project(&self, folder: &str, days_untouched: u32) {
-        self.text(&format!("{folder}/Cargo.toml"), "[package]");
-        self.text(&format!("{folder}/src/main.rs"), "fn main() {}");
-        self.text(
-            &format!("{folder}/target/CACHEDIR.TAG"),
-            "Signature: 8a477f597d28d172789f06886806bc55\n",
-        );
-        self.file(&format!("{folder}/target/debug/app"), 3);
-        self.git(folder, &["init", "-q"]);
-        self.aged(folder, days_untouched);
-    }
-
-    fn aged(&self, folder: &str, days: u32) {
-        let at = SystemTime::now() - DAY * days;
-        aged(&self.home.join(folder), at);
-    }
-
-    fn counted(&self) -> Count {
-        let mut last = None;
-        count(&self.layout(), 4, &StopFlag::default(), |count| {
-            last = Some(count);
-        });
-        let last = last.unwrap();
-        assert!(last.is_done);
-        last
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.home).ok();
-    }
-}
-
-fn aged(path: &Path, at: SystemTime) {
-    if path.is_symlink() {
-        return;
-    }
-    if path.is_dir() {
-        for entry in fs::read_dir(path).unwrap() {
-            aged(&entry.unwrap().path(), at);
-        }
-    }
-    let times = fs::FileTimes::new().set_modified(at).set_accessed(at);
-    fs::File::open(path).unwrap().set_times(times).unwrap();
-}
 
 fn row(count: &Count, row: Row) -> &RowCount {
     let found = count.rows.iter().find(|counted| counted.id == row.id());
@@ -225,10 +112,89 @@ fn a_folder_that_only_looks_like_a_build_is_kept() {
     world.file("python/.venv/lib/tool.py", 2);
     fs::remove_dir_all(world.home.join("python/target")).unwrap();
     world.aged("python", 40);
+    world.text("settings-only/pyproject.toml", "[tool.ruff]");
+    world.text("settings-only/.venv/pyvenv.cfg", "home = /usr/bin");
+    world.file("settings-only/.venv/lib/tool.py", 2);
+    world.git("settings-only", &["init", "-q"]);
+    world.text("by-hand/requirements.txt", "torch");
+    world.text("by-hand/.venv/pyvenv.cfg", "home = /usr/bin");
+    world.file("by-hand/.venv/lib/tool.py", 2);
+    world.git("by-hand", &["init", "-q"]);
+    world.aged("by-hand", 40);
+    world.text("app-data/uv.lock", "");
+    world.text("app-data/.venv/pyvenv.cfg", "home = /usr/bin");
+    world.file("app-data/.venv/var/app-instance/data.sqlite", 2);
+    world.git("app-data", &["init", "-q"]);
+    world.aged("app-data", 40);
+    world.aged("settings-only", 40);
+    world.project("measured", 0);
+    world.text("measured/target/criterion/sort/base", "12 ms");
+    world.aged("measured", 40);
+    world.project("a-kernel", 40);
+    let kernel = world.home.join("a-kernel/target/debug/app");
+    world.text(
+        ".local/share/jupyter/kernels/mine/kernel.json",
+        &format!("{{\"argv\": [\"{}\"]}}", kernel.display()),
+    );
     world.aged("site", 40);
     let count = world.counted();
     let old = count.inside.get(Row::OldBuilds.id());
     assert_eq!(old, None);
+}
+
+#[test]
+fn builds_on_a_disk_that_never_notes_reads_are_all_named_and_asked_about() {
+    let world = World::new("asks");
+    let layout = world.layout();
+    for number in 0..10 {
+        world.project(&format!("dev/tool-{number}"), 40);
+    }
+    let Planned { disk, plan, .. } = planned(&layout);
+    let counter = Counter::new(&plan.owners, disk.holds_subvolumes(), seconds_now());
+    let slot = Arc::new(Slot::new(Row::Projects, None));
+    let builds = (0..10).map(|number| {
+        let folder = Trail::starting_at(&world.home.join(format!("dev/tool-{number}")));
+        let build = Build {
+            folder: folder.down_to(c"target"),
+            project: projects::Project::in_folder(&folder),
+            contents: Arc::default(),
+            slot: Arc::new(Slot::of_a_build(number, &slot)),
+        };
+        build.slot.add(MB as u64);
+        (build, Verdict::Old)
+    });
+    let found = Found {
+        builds: builds.collect(),
+        loose: counter.loose_files(),
+    };
+    for never_notes in [true, false] {
+        let mut report = Report::default();
+        add_builds(&mut report, &found, |_| never_notes);
+        let space = Space {
+            total: 100 * MB as u64,
+            used: 50 * MB as u64,
+            ..Space::default()
+        };
+        let count = report.finished(space, true);
+        assert_eq!(count.asks_first(Row::OldBuilds), never_notes);
+        assert_eq!(row(&count, Row::OldBuilds).names.len(), 10);
+    }
+}
+
+#[test]
+fn a_cache_that_holds_more_than_a_cache_is_never_safe() {
+    let world = World::new("more-than-a-cache");
+    world.file(".cache/ccache/0/result", 2);
+    world.text(".cache/ccache/ccache.conf", "max_size = 20G");
+    world.file(".cache/go-build/00/result", 2);
+    world.file(".cache/go-build/fuzz/case", 1);
+    world.file(".cache/yay/tool/changed-by-hand", 2);
+    world.file(".cache/paru/clone/tool/changed-by-hand", 2);
+    world.file(".cache/uv/wheels/pack", 2);
+    world.text(".zshrc", "export UV_LINK_MODE=symlink");
+    let count = world.counted();
+    assert_eq!(count.rows.iter().map(|row| row.safe_bytes).sum::<u64>(), 0);
+    assert!(count.removable.values().all(Vec::is_empty));
 }
 
 #[test]
@@ -657,4 +623,20 @@ fn a_row_says_what_is_in_it_and_which_folder_opens() {
     assert_eq!(folder(Row::Videos), Some(world.home.join("Videos")));
     assert_eq!(folder(Row::Files), Some(world.home.clone()));
     assert_eq!(folder(Row::Downloads), None);
+}
+
+#[test]
+fn a_folder_that_holds_a_folder_of_the_persons_is_never_a_candidate() {
+    let world = World::new("holds-films");
+    world.file(".cache/yarn/films/film", 1);
+    world.file(".cache/pip/pack", 1);
+    let layout = Layout {
+        user_folders: vec![(Row::Videos, world.home.join(".cache/yarn/films"))],
+        ..world.layout()
+    };
+    let seen = world.counted().removable["project_downloads"].clone();
+    assert_eq!(seen.len(), 2);
+    let candidates = Candidate::worked_out_again(&layout, Row::ProjectDownloads, &seen);
+    let names: Vec<_> = candidates.iter().map(|one| one.name.as_str()).collect();
+    assert_eq!(names, ["pip"]);
 }

@@ -1,6 +1,8 @@
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::relied_on::READ_BY_SHELLS;
 use super::rows::Row;
 use crate::util::xdg;
 
@@ -9,7 +11,10 @@ const EVERY_PROFILE: &str = "Profile *";
 const LINKED_PACKAGES: &str = "links";
 const UV_DOWNLOADS: &str = "uv";
 const UV_SETTINGS: &str = "uv/uv.toml";
+const UV_SETTINGS_OF_ALL: &str = "etc/uv/uv.toml";
+const UV_LINK_MODE: &str = "UV_LINK_MODE";
 const LINKED_BY_UV: &str = "symlink";
+const HOLD_MORE_THAN_A_CACHE: [&str; 2] = ["ccache.conf", "fuzz"];
 
 pub(super) type Programs = &'static [&'static str];
 
@@ -32,13 +37,11 @@ const PIP: Programs = &["pip", "pip3", "pipx", "poetry"];
 const UV: Programs = &["uv", "uvx"];
 const GO: Programs = &["go", "gopls"];
 const JAVA: Programs = &["java", "gradle"];
-const YAY: Programs = &["yay", "makepkg"];
-const PARU: Programs = &["paru", "makepkg"];
 const COMPILERS: Programs = &["sccache", "ccache", "rustc", "cargo", "cc1", "cc1plus"];
 
 type Line = (Base, &'static str, Row, Option<&'static str>, Programs);
 
-const PLACES: [Line; 45] = [
+const PLACES: [Line; 43] = [
     (Base::Data, "Trash", Row::Trash, None, NOBODY),
     (
         Base::Home,
@@ -104,14 +107,6 @@ const PLACES: [Line; 45] = [
         Row::ProjectDownloads,
         Some("Gradle"),
         JAVA,
-    ),
-    (Base::Cache, "yay", Row::ProjectDownloads, Some("yay"), YAY),
-    (
-        Base::Cache,
-        "paru",
-        Row::ProjectDownloads,
-        Some("paru"),
-        PARU,
     ),
     (
         Base::Cache,
@@ -353,8 +348,8 @@ impl Place {
     }
 }
 
-pub(super) struct Layout {
-    pub(super) root: PathBuf,
+pub(in super::super) struct Layout {
+    pub(in super::super) root: PathBuf,
     pub(super) home: PathBuf,
     pub(super) config: PathBuf,
     pub(super) cache: PathBuf,
@@ -365,7 +360,7 @@ pub(super) struct Layout {
 
 impl Layout {
     #[must_use]
-    pub(super) fn of_this_user() -> Layout {
+    pub(in super::super) fn of_this_user() -> Layout {
         let named = xdg::user_dirs();
         let user_folders = USER_FOLDERS
             .iter()
@@ -425,7 +420,13 @@ impl Layout {
             .iter()
             .map(|(base, path, row, item, programs)| {
                 let path = self.base(*base).join(path);
-                let is_needed = *row == Row::ProjectDownloads && self.projects_link_into(&path);
+                let is_needed = match row {
+                    Row::ProjectDownloads => self.projects_link_into(&path),
+                    Row::CompilerCache => HOLD_MORE_THAN_A_CACHE
+                        .iter()
+                        .any(|kept| path.join(kept).exists()),
+                    _ => false,
+                };
                 let row = if is_needed { Row::CodingTools } else { *row };
                 Place::new(path, row, *item).used_by(programs)
             })
@@ -467,14 +468,25 @@ impl Layout {
 
     fn projects_link_into(&self, downloads: &Path) -> bool {
         if downloads == self.cache.join(UV_DOWNLOADS) {
-            let settings = fs::read_to_string(self.config.join(UV_SETTINGS));
-            return settings.is_ok_and(|settings| settings.contains(LINKED_BY_UV));
+            return self.uv_links_to_its_downloads();
         }
         let versions = folders_in(downloads).into_iter().map(|(_, path)| path);
         [downloads.to_path_buf()]
             .into_iter()
             .chain(versions)
             .any(|folder| folder.join(LINKED_PACKAGES).exists())
+    }
+
+    fn uv_links_to_its_downloads(&self) -> bool {
+        let says = |file: PathBuf, word: &str| {
+            fs::read(file).is_ok_and(|text| String::from_utf8_lossy(&text).contains(word))
+        };
+        env::var_os(UV_LINK_MODE).is_some()
+            || says(self.config.join(UV_SETTINGS), LINKED_BY_UV)
+            || says(self.root.join(UV_SETTINGS_OF_ALL), LINKED_BY_UV)
+            || READ_BY_SHELLS
+                .iter()
+                .any(|file| says(self.home.join(file), UV_LINK_MODE))
     }
 
     fn is_a_folder_of_its_own(&self, path: &Path) -> bool {
@@ -627,7 +639,7 @@ mod tests {
 
     #[test]
     fn nothing_a_person_would_miss_lies_in_a_place_called_safe() {
-        let home = std::env::temp_dir().join(format!("mars-places-{}", std::process::id()));
+        let home = env::temp_dir().join(format!("mars-places-{}", std::process::id()));
         for folder in NEVER_SAFE {
             fs::create_dir_all(home.join(folder)).unwrap();
         }
@@ -651,7 +663,7 @@ mod tests {
 
     #[test]
     fn downloads_that_projects_link_into_are_never_safe() {
-        let home = std::env::temp_dir().join(format!("mars-linked-{}", std::process::id()));
+        let home = env::temp_dir().join(format!("mars-linked-{}", std::process::id()));
         let row_of = |folder: &str| {
             let places = layout(&home).places();
             let path = home.join(folder);

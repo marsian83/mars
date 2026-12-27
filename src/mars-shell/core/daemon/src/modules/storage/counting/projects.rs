@@ -32,14 +32,17 @@ const NODE_LOCKS: [&CStr; 6] = [
     c"bun.lock",
     c"bun.lockb",
 ];
-const PYTHON_LISTS: [&CStr; 4] = [
-    c"pyproject.toml",
-    c"requirements.txt",
+const PYTHON_LOCKS: [&CStr; 5] = [
     c"uv.lock",
+    c"poetry.lock",
+    c"pdm.lock",
+    c"pylock.toml",
     c"Pipfile.lock",
 ];
 const CACHES_OF_TOOLS: [&str; 3] = [".mypy_cache", ".pytest_cache", ".ruff_cache"];
-const LEFT_BY_BUILD_TOOLS: [&CStr; 2] = [c".rustc_info.json", c"meson-info"];
+const LEFT_BY_CARGO: &CStr = c".rustc_info.json";
+const SAVED_BY_APPS: &CStr = c"var";
+const SAVED_MEASUREMENTS: &CStr = c"criterion";
 const CONTAINER_FILES: [&CStr; 7] = [
     c"Dockerfile",
     c"Containerfile",
@@ -167,7 +170,7 @@ impl Beside {
             lists: Lists {
                 rust: has(names, c"Cargo.toml"),
                 node: has(names, c"package.json") && has_one_of(names, &NODE_LOCKS),
-                python: has_one_of(names, &PYTHON_LISTS),
+                python: has_one_of(names, &PYTHON_LOCKS),
             },
             containers: has_one_of(names, &CONTAINER_FILES),
             git: has(names, c".git"),
@@ -192,9 +195,10 @@ pub(super) fn is_really_a_build(
     folder: BorrowedFd<'_>,
     names: &[CString],
 ) -> bool {
-    let has_the_tag = || has(names, TAG_FILE) && holds_the_tag(folder);
+    let has_the_tag =
+        || has(names, TAG_FILE) && !has(names, SAVED_MEASUREMENTS) && holds_the_tag(folder);
     match looks_like {
-        Some(BuildKind::Python) => has(names, c"pyvenv.cfg"),
+        Some(BuildKind::Python) => has(names, c"pyvenv.cfg") && !has(names, SAVED_BY_APPS),
         Some(BuildKind::Node) => true,
         Some(BuildKind::Rust) => has_the_tag(),
         None => has_the_tag() && is_made_by_a_tool(name, names),
@@ -202,7 +206,7 @@ pub(super) fn is_really_a_build(
 }
 
 fn is_made_by_a_tool(name: &str, names: &[CString]) -> bool {
-    CACHES_OF_TOOLS.contains(&name) || has_one_of(names, &LEFT_BY_BUILD_TOOLS)
+    CACHES_OF_TOOLS.contains(&name) || has(names, LEFT_BY_CARGO)
 }
 
 fn holds_the_tag(folder: BorrowedFd<'_>) -> bool {

@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mars_pacman::OwnPackages;
-use rustix::fs::StatVfs;
+use rustix::fs::{StatVfs, StatVfsMountFlags};
 
 use super::telling::seconds_now;
 use crate::util::desktop::{AppIndex, data_dirs, languages, path_dirs};
@@ -21,12 +21,15 @@ mod fitted;
 mod games;
 mod in_use;
 mod loose;
+#[cfg(test)]
+pub(super) mod made_up_home;
 mod owners;
 mod packages;
 mod places;
 mod plan;
 mod projects;
 mod relied_on;
+mod removable;
 mod report;
 mod repository;
 mod rows;
@@ -38,12 +41,14 @@ mod tests;
 use counter::{Counter, InTheOpen};
 use finding::Verdict;
 use games::Library;
-use in_use::Running;
+pub(super) use in_use::Running;
 use loose::{Loose, LooseFile};
 use packages::Installed;
-use places::{Layout, Look};
+pub(super) use places::Layout;
+use places::Look;
 use plan::{Part, Plan, SameDisk};
 use projects::{Build, Trail};
+pub(super) use removable::{Candidate, Removable};
 pub(super) use report::{Count, RowCount, Space};
 use report::{Item, Report};
 pub(super) use rows::{Kind, ROWS, Row};
@@ -97,16 +102,27 @@ pub(super) fn counted(stop: &StopFlag, tell: impl FnMut(Count)) {
     count(&Layout::of_this_user(), MOST_THREADS, stop, tell);
 }
 
-fn count(layout: &Layout, threads: usize, stop: &StopFlag, mut tell: impl FnMut(Count)) {
+struct Planned {
+    disk: SameDisk,
+    games: Vec<Manifest>,
+    plan: Plan,
+}
+
+fn planned(layout: &Layout) -> Planned {
     let disk = SameDisk::as_home(&layout.root, &layout.home);
     let Library { places, games } = games::library(&layout.data.join("Steam"), &disk);
+    let mut places = [places, layout.places()].concat();
+    places.extend(layout.places_on(disk.top()));
+    let plan = Plan::of(places, &disk);
+    Planned { disk, games, plan }
+}
+
+fn count(layout: &Layout, threads: usize, stop: &StopFlag, mut tell: impl FnMut(Count)) {
+    let Planned { disk, games, plan } = planned(layout);
     let own = OwnPackages::read(
         &layout.root.join(PACMAN_DB),
         &layout.state.join(LISTED_BY_A_CHECKOUT),
     );
-    let mut places = [places, layout.places()].concat();
-    places.extend(layout.places_on(disk.top()));
-    let plan = Plan::of(places, &disk);
     let index = AppIndex::read(&data_dirs(), &languages(), &path_dirs());
     let packages = packages::installed(&layout.root, &layout.root.join(PACMAN_DB), &own);
     let facts = Facts {
@@ -166,7 +182,7 @@ impl Counting<'_> {
             return;
         }
         self.counter.settle_linked_files();
-        let running = Running::with_their_files(&self.layout.root).ok();
+        let running = Running::with_their_files(&self.layout.root);
         let builds = finding::old_builds(
             self.counter.builds(),
             running.as_ref(),
@@ -178,7 +194,27 @@ impl Counting<'_> {
             builds,
             loose: self.counter.loose_files(),
         };
-        tell(self.report(running.as_ref(), &found, true));
+        let mut count = self.report(running.as_ref(), &found, true);
+        count.removable = self.removable(&found);
+        tell(count);
+    }
+
+    fn removable(&self, found: &Found) -> BTreeMap<String, Vec<Removable>> {
+        let mut removable: BTreeMap<String, Vec<Removable>> = BTreeMap::new();
+        for part in &self.plan.parts {
+            if part.slot.row.is_removed_by_storage() {
+                let seen = part.folders.iter();
+                let seen = seen.filter_map(|folder| Removable::seen(folder, None));
+                let row = removable.entry(part.slot.row.id().to_string());
+                row.or_default().extend(seen);
+            }
+        }
+        let builds = found.builds.iter().filter_map(|(build, _)| {
+            let project = build.project.folder.path();
+            Removable::seen(&build.folder.path(), Some(project))
+        });
+        removable.insert(Row::OldBuilds.id().to_string(), builds.collect());
+        removable
     }
 
     fn roots(&self) -> Vec<WalkRoot<counter::Mark>> {
@@ -220,17 +256,17 @@ impl Counting<'_> {
 
     fn report(&self, running: Option<&Running>, found: &Found, is_done: bool) -> Count {
         let mut report = Report::default();
-        self.add_facts(&mut report);
-        self.add_places(&mut report, running);
-        self.add_games(&mut report);
-        add_builds(&mut report, found);
-        add_loose_files(&mut report, found);
         for (row, _, _) in ROWS {
             let is_counted = self.counter.is_counted(row) && !ONLY_KNOWN_AT_THE_END.contains(&row);
             if is_counted && row != Row::Rest {
                 report.is_counted(row);
             }
         }
+        self.add_facts(&mut report);
+        self.add_places(&mut report, running);
+        self.add_games(&mut report);
+        add_builds(&mut report, found, never_notes_reads);
+        add_loose_files(&mut report, found);
         let mut count = report.finished(self.space(), is_done);
         count.may_free_less = self.facts.disk.holds_subvolumes();
         count.folders.clone_from(&self.facts.folders);
@@ -415,7 +451,7 @@ fn named(id: &str, name: String, bytes: u64) -> Item {
     }
 }
 
-fn add_builds(report: &mut Report, found: &Found) {
+fn add_builds(report: &mut Report, found: &Found, never_notes_reads: impl Fn(&Path) -> bool) {
     for (build, verdict) in &found.builds {
         let bytes = build.slot.bytes() + build.slot.tied();
         report.moves(build.slot.row, build.slot.item.as_deref(), bytes);
@@ -425,6 +461,9 @@ fn add_builds(report: &mut Report, found: &Found) {
             0
         };
         report.add(Row::OldBuilds, bytes, safe);
+        if never_notes_reads(&build.folder.path()) {
+            report.asks_first(Row::OldBuilds);
+        }
         let project = &build.project.folder;
         if *verdict == Verdict::InUse {
             report.is_used_by(Row::OldBuilds, &project.name());
@@ -445,6 +484,10 @@ fn add_loose_files(report: &mut Report, found: &Found) {
         };
         report.item(Loose::row(file.kind), item);
     }
+}
+
+fn never_notes_reads(folder: &Path) -> bool {
+    rustix::fs::statvfs(folder).is_ok_and(|facts| facts.f_flag.contains(StatVfsMountFlags::NOATIME))
 }
 
 fn others_wait_for_the_processor(root: &Path) -> bool {

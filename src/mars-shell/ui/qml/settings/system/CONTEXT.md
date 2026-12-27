@@ -74,5 +74,8 @@ About and Play are in `../CONTEXT.md`, About's Update History below.
   - A number from the last count is fainter, one that isn't there yet says "Counting…". The line under the bar explains it.
   - A safe row says the size that can go. What a program uses is in the line under the title. A row that is all in use says so and
     keeps its size.
+  - Remove (`StorageRemoval`) asks core for the row and shows `storage.removing`; only the Trash asks first, with the same words as in Files, and
+    empties home's Trash alone, as that is the size the row shows. App downloads have no button yet.
+  - When a row with the keyboard's focus goes, the next safe row's button gets it.
   - `storage.inside/ID` is followed for an open row and for the rows under Worth a look, whose dates and paths come from it.
   - Rows open in place where core has something to list, or go to Files (›) where core gave a folder.

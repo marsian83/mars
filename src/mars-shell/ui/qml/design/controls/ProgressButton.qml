@@ -5,6 +5,7 @@ Item {
     id: progressButton
 
     required property string label
+    property string spoken: label
     property bool primary: false
     property bool squared: false
     property bool leading: false
@@ -69,7 +70,7 @@ Item {
             filled: true
             rounded: !(progressButton.primary || progressButton.squared) || progressButton.ringed
             tip: progressButton.busy ? "" : progressButton.tip
-            Accessible.name: progressButton.label
+            Accessible.name: progressButton.spoken
             onClicked: if (!progressButton.busy && progressButton.blocked === "") progressButton.clicked()
         }
 

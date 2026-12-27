@@ -4,11 +4,14 @@ use serde::{Deserialize, Serialize};
 
 use super::fitted::Fit;
 use super::games::{SAVES, STEAM};
+use super::removable::Removable;
 use super::rows::{Kind, Row};
+use crate::util::disk_space::DiskSpace;
 
 const MOST_ITEMS: usize = 8;
 const MOST_ITEMS_TO_LOOK_AT: usize = 100;
 const MOST_NAMES: usize = 3;
+const MOST_BUILDS_TO_NAME: usize = 40;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(in super::super) struct Space {
@@ -27,6 +30,8 @@ pub(in super::super) struct RowCount {
     pub(in super::super) items: usize,
     pub(in super::super) names: Vec<String>,
     pub(in super::super) is_counted: bool,
+    #[serde(default)]
+    pub(in super::super) asks_first: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +55,28 @@ pub(in super::super) struct Count {
     pub(in super::super) folders: BTreeMap<String, String>,
     pub(in super::super) is_done: bool,
     pub(in super::super) may_free_less: bool,
+    #[serde(default)]
+    pub(in super::super) removable: BTreeMap<String, Vec<Removable>>,
+}
+
+impl Count {
+    #[must_use]
+    pub(in super::super) fn asks_first(&self, row: Row) -> bool {
+        let mut rows = self.rows.iter();
+        rows.any(|counted| counted.id == row.id() && counted.asks_first)
+    }
+
+    pub(in super::super) fn is_rid_of(&mut self, row: Row, space: Option<DiskSpace>) {
+        if let Some(space) = space {
+            self.space.free = space.free;
+            self.space.used = space.used();
+        }
+        if let Some(row) = self.rows.iter_mut().find(|counted| counted.id == row.id()) {
+            row.bytes = row.bytes.saturating_sub(row.safe_bytes);
+            row.safe_bytes = 0;
+        }
+        self.removable.remove(row.id());
+    }
 }
 
 #[derive(Default)]
@@ -58,6 +85,7 @@ struct Sums {
     safe: u64,
     used_by: Vec<String>,
     is_counted: bool,
+    asks_first: bool,
     items: BTreeMap<String, Item>,
 }
 
@@ -94,6 +122,10 @@ impl Report {
 
     pub(super) fn is_counted(&mut self, row: Row) {
         self.row(row).is_counted = true;
+    }
+
+    pub(super) fn asks_first(&mut self, row: Row) {
+        self.row(row).asks_first = true;
     }
 
     pub(super) fn item(&mut self, row: Row, item: Item) {
@@ -147,6 +179,7 @@ impl Report {
                 items,
                 names: names(row, &biggest),
                 is_counted: sums.is_counted || is_done,
+                asks_first: sums.asks_first,
             });
             if !biggest.is_empty() {
                 inside.insert(row.id().to_string(), biggest);
@@ -177,10 +210,10 @@ pub(super) fn item_id(row: Row, item: &str) -> String {
 }
 
 fn biggest(row: Row, items: impl Iterator<Item = Item>) -> Vec<Item> {
-    let most = if row.kind() == Kind::Look {
-        MOST_ITEMS_TO_LOOK_AT
-    } else {
-        MOST_ITEMS
+    let most = match row {
+        Row::OldBuilds => MOST_BUILDS_TO_NAME,
+        _ if row.kind() == Kind::Look => MOST_ITEMS_TO_LOOK_AT,
+        _ => MOST_ITEMS,
     };
     let mut items: Vec<Item> = items.filter(|item| item.bytes > 0).collect();
     items.sort_by(|one, other| other.bytes.cmp(&one.bytes).then(one.id.cmp(&other.id)));
@@ -195,11 +228,14 @@ fn is_one_of_its_things(item: &Item) -> bool {
 fn names(row: Row, biggest: &[Item]) -> Vec<String> {
     let says_them = matches!(
         row,
-        Row::ProjectDownloads | Row::CodingTools | Row::AiModels
+        Row::ProjectDownloads | Row::CodingTools | Row::AiModels | Row::OldBuilds
     );
     let names = biggest.iter().filter(|_| says_them);
     names
-        .take(MOST_NAMES)
+        .take(match row {
+            Row::OldBuilds => MOST_BUILDS_TO_NAME,
+            _ => MOST_NAMES,
+        })
         .map(|item| item.name.clone())
         .collect()
 }
