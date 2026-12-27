@@ -8,12 +8,14 @@ mod tests;
 use futures_util::StreamExt;
 use mars_core_proto::Kind;
 use serde_json::json;
+use tokio::task::{self, JoinError};
 use zbus::fdo::{DBusProxy, RequestNameFlags, RequestNameReply};
-use zbus::object_server::SignalEmitter;
+use zbus::object_server::InterfaceRef;
 
 use crate::mailbox::CmdError;
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::modules::theme::rendering::theme_dir;
+use crate::modules::theme::trial::SettingsFiles;
 use crate::options::Profile;
 use file_chooser::FileChooser;
 use settings::{AppearanceSettings, PATH, Reduce};
@@ -35,11 +37,14 @@ impl Module for Portal {
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
         Box::pin(async move {
+            let files = SettingsFiles::of(&ctx.opts.dir);
+            let reduce = reduce_chosen(&files).await?;
             let conn = zbus::connection::Builder::session()?
-                .serve_at(PATH, AppearanceSettings)?
+                .serve_at(PATH, AppearanceSettings { reduce })?
                 .serve_at(PATH, FileChooser::new(ctx.hub.clone()))?
                 .build()
                 .await?;
+            let settings = conn.object_server().interface(PATH).await?;
             let (name, flags) =
                 if ctx.opts.profile == Profile::Live || ctx.opts.allow.contains(ctx.id) {
                     (LIVE_NAME, RequestNameFlags::AllowReplacement.into())
@@ -54,7 +59,6 @@ impl Module for Portal {
                 log::warn!("portal: {name} is someone else's: waiting for it");
             }
             ctx.state("portal", json!({"name": name, "owned": owned}));
-            let emitter = SignalEmitter::new(&conn, PATH)?;
             let bus = DBusProxy::new(&conn).await?;
             let mut acquired = bus.receive_name_acquired_with_args(&[(0, name)]).await?;
             loop {
@@ -65,22 +69,47 @@ impl Module for Portal {
                     }
                     cmd = ctx.cmd() => cmd,
                 };
-                if cmd.verb != "portal.pulse" {
-                    let error = CmdError::unknown(format!("no command {}", cmd.verb));
-                    cmd.reply.err(error);
-                    continue;
-                }
-                if theme_dir().join(GTK4_COLORS).is_file() {
-                    for reduce in [Reduce::Reduce, Reduce::NoPreference] {
-                        if let Err(error) =
-                            AppearanceSettings::reduced_motion_changed(&emitter, reduce).await
-                        {
-                            log::warn!("portal: SettingChanged: {error}");
-                        }
+                match cmd.verb.as_str() {
+                    "portal.pulse" => pulsed(&settings).await,
+                    "portal.reduce_motion" => {
+                        follow(&settings, reduce_chosen(&files).await?).await;
+                    }
+                    verb => {
+                        let error = CmdError::unknown(format!("no command {verb}"));
+                        cmd.reply.err(error);
+                        continue;
                     }
                 }
                 cmd.reply.ok(json!({}));
             }
         })
+    }
+}
+
+async fn reduce_chosen(files: &SettingsFiles) -> Result<Reduce, JoinError> {
+    let files = files.clone();
+    let settings = task::spawn_blocking(move || files.in_effect_or_default()).await?;
+    Ok(Reduce::chosen(settings.accessibility))
+}
+
+async fn pulsed(settings: &InterfaceRef<AppearanceSettings>) {
+    if theme_dir().join(GTK4_COLORS).is_file() {
+        let reduce = settings.get().await.reduce;
+        apps_told(settings, reduce.other()).await;
+        apps_told(settings, reduce).await;
+    }
+}
+
+async fn follow(settings: &InterfaceRef<AppearanceSettings>, reduce: Reduce) {
+    if settings.get().await.reduce != reduce {
+        settings.get_mut().await.reduce = reduce;
+        apps_told(settings, reduce).await;
+    }
+}
+
+async fn apps_told(settings: &InterfaceRef<AppearanceSettings>, reduce: Reduce) {
+    let emitter = settings.signal_emitter();
+    if let Err(error) = AppearanceSettings::reduced_motion_changed(emitter, reduce).await {
+        log::warn!("portal: SettingChanged: {error}");
     }
 }

@@ -61,14 +61,17 @@ scope's weight is left at the default (it ran inside mars-core's 1000 before).
 
 ## portal (portal/)
 
-The Settings backend for xdg-desktop-portal, with one job:
+The Settings backend for xdg-desktop-portal, with two jobs: telling apps whether motion is reduced
+(settings.toml, read at its start and on `portal.reduce_motion`), and
 making running GTK 4 apps take up new theme colours. GTK 4 reads gtk.css once, at start, and
 parses it again (reading the files it `@import`s from disk, so mars-theme's gtk4.css) only when
 one of the portal's appearance settings changes. So after the theme applier's mars-theme run (or
 a colors.css change from a mars-theme run outside core) `portal.pulse` sends `SettingChanged`
-for `org.freedesktop.appearance reduced-motion` = 1 (reduce) and straight back to 0. Not
+for `org.freedesktop.appearance reduced-motion`: the other value and straight back to the real one
+(1 then 0, unless Reduce motion is on). Not
 colour-scheme or contrast: flipping those could show a frame of light or high-contrast styling
-in every app that follows them; nothing on screen follows reduced-motion.
+in every app that follows them. An app that follows reduced-motion hears two changes within a
+moment and ends where it was.
 
 - It answers only that key: `ReadAll` (exact namespace names or a prefix ending in `.*`; none
   means everything), `Read`, else `org.freedesktop.portal.Error.NotFound`; property `version` 1.

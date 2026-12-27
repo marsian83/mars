@@ -252,3 +252,14 @@
 .notifications-toasts .notification-toast-container {
     animation: mars-rise-in {{SNAP.ms}} {{SNAP.ease}}, mars-fade-in {{FADE.ms}} {{FADE.ease}} !important;
 }
+
+/* Reduce motion: the same things only fade. VS Code sets the class from the system's
+ * setting, or from its own Reduce Motion setting. */
+.monaco-reduce-motion .quick-input-widget,
+.monaco-reduce-motion .monaco-editor-hover,
+.monaco-reduce-motion .monaco-hover,
+.monaco-reduce-motion .monaco-menu-container,
+.monaco-reduce-motion .suggest-widget.visible,
+.monaco-reduce-motion .notifications-toasts .notification-toast-container {
+    animation: mars-fade-in {{FADE.ms}} {{FADE.ease}} !important;
+}

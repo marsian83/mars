@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedValue, Value};
 
+use crate::modules::theme::settings_file::AccessibilitySetting;
+
 pub(super) const PATH: &str = "/org/freedesktop/portal/desktop";
 const NAMESPACE: &str = "org.freedesktop.appearance";
 const KEY: &str = "reduced-motion";
@@ -13,6 +15,23 @@ const ANY_UNDER: &str = ".*";
 pub(super) enum Reduce {
     NoPreference,
     Reduce,
+}
+
+impl Reduce {
+    pub(super) fn chosen(setting: AccessibilitySetting) -> Reduce {
+        if setting.reduce_motion {
+            Reduce::Reduce
+        } else {
+            Reduce::NoPreference
+        }
+    }
+
+    pub(super) fn other(self) -> Reduce {
+        match self {
+            Reduce::NoPreference => Reduce::Reduce,
+            Reduce::Reduce => Reduce::NoPreference,
+        }
+    }
 }
 
 impl From<Reduce> for u32 {
@@ -42,15 +61,12 @@ fn wanted(namespace: &str, patterns: &[String]) -> bool {
         })
 }
 
-fn no_preference() -> OwnedValue {
-    OwnedValue::from(u32::from(Reduce::NoPreference))
+pub(super) struct AppearanceSettings {
+    pub reduce: Reduce,
 }
-
-pub(super) struct AppearanceSettings;
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Settings")]
 impl AppearanceSettings {
-    #[expect(clippy::unused_self, reason = "a D-Bus method needs its object")]
     #[expect(
         clippy::needless_pass_by_value,
         reason = "a D-Bus method's arguments arrive owned"
@@ -60,16 +76,15 @@ impl AppearanceSettings {
         if wanted(NAMESPACE, &namespaces) {
             found.insert(
                 NAMESPACE.to_string(),
-                HashMap::from([(KEY.to_string(), no_preference())]),
+                HashMap::from([(KEY.to_string(), self.reduced_motion())]),
             );
         }
         found
     }
 
-    #[expect(clippy::unused_self, reason = "a D-Bus method needs its object")]
     fn read(&self, namespace: &str, key: &str) -> Result<OwnedValue, PortalError> {
         if namespace == NAMESPACE && key == KEY {
-            Ok(no_preference())
+            Ok(self.reduced_motion())
         } else {
             Err(PortalError::NotFound("Requested setting not found".into()))
         }
@@ -91,6 +106,10 @@ impl AppearanceSettings {
 }
 
 impl AppearanceSettings {
+    fn reduced_motion(&self) -> OwnedValue {
+        OwnedValue::from(u32::from(self.reduce))
+    }
+
     pub(super) async fn reduced_motion_changed(
         emitter: &SignalEmitter<'_>,
         reduce: Reduce,

@@ -7,7 +7,7 @@ pub mod common;
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use common::{Bus, BusKind, Core, SHORT_WAIT, eventually, snap};
@@ -37,6 +37,12 @@ fn config_dir(name: &str) -> PathBuf {
     dir
 }
 
+fn no_dconf_dir(config: &Path) -> PathBuf {
+    let dir = config.join("no-programs");
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
 async fn next_change(signals: &mut zbus::MessageStream) -> Option<(String, String, u32)> {
     let message = tokio::time::timeout(QUIET, signals.next())
         .await
@@ -57,13 +63,19 @@ struct Served {
 
 impl Served {
     fn start(name: &str) -> Served {
+        Served::start_as(name, "")
+    }
+
+    fn start_as(name: &str, settings: &str) -> Served {
         let bus = Bus::start(BusKind::Session);
         let config = config_dir(name);
+        fs::write(config.join("mars/settings.toml"), settings).unwrap();
         let core = Core::start_with(
-            &["--modules", "portal", "--allow", "portal"],
+            &["--modules", "portal,accessibility", "--allow", "portal"],
             &[
                 ("DBUS_SESSION_BUS_ADDRESS", bus.address.as_str()),
                 ("XDG_CONFIG_HOME", config.to_str().unwrap()),
+                ("PATH", no_dconf_dir(&config).to_str().unwrap()),
             ],
         );
         eventually(SHORT_WAIT, || {
@@ -93,6 +105,36 @@ impl Served {
         self.rt
             .block_on(zbus::Proxy::new(&self.conn, NAME, PATH, IFACE))
             .unwrap()
+    }
+
+    fn read(&self) -> u32 {
+        let proxy = self.proxy();
+        self.rt.block_on(async {
+            let one: OwnedValue = proxy.call("Read", &(APPEARANCE, KEY)).await.unwrap();
+            let all: AllSettings = proxy.call("ReadAll", &(vec![APPEARANCE],)).await.unwrap();
+            let one = u32::try_from(one).unwrap();
+            assert_eq!(u32::try_from(&all[APPEARANCE][KEY]).unwrap(), one);
+            one
+        })
+    }
+
+    fn signals(&self) -> zbus::MessageStream {
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(IFACE)
+            .unwrap()
+            .member("SettingChanged")
+            .unwrap()
+            .build();
+        self.rt
+            .block_on(zbus::MessageStream::for_match_rule(rule, &self.conn, None))
+            .unwrap()
+    }
+
+    fn next_value(&self, signals: &mut zbus::MessageStream) -> Option<u32> {
+        let (namespace, key, value) = self.rt.block_on(next_change(signals))?;
+        assert_eq!((namespace.as_str(), key.as_str()), (APPEARANCE, KEY));
+        Some(value)
     }
 }
 
@@ -137,31 +179,56 @@ fn it_answers_reads_as_the_portal_backend_did() {
 #[test]
 fn a_pulse_flips_reduced_motion_and_back_while_gtk_colours_exist() {
     let served = Served::start("pulse");
+    let _in_runtime = served.rt.enter();
+    let mut signals = served.signals();
     let mut client = served.core.client(Role::Ctl);
-    served.rt.block_on(async {
-        let rule = zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .interface(IFACE)
+    client.call("portal.pulse", json!({})).unwrap().unwrap();
+    assert_eq!(served.next_value(&mut signals), Some(1));
+    assert_eq!(served.next_value(&mut signals), Some(0));
+    assert_eq!(served.next_value(&mut signals), None);
+    fs::remove_file(served.config.join("mars/theme/gtk4.css")).unwrap();
+    client.call("portal.pulse", json!({})).unwrap().unwrap();
+    assert_eq!(
+        served.next_value(&mut signals),
+        None,
+        "no GTK colours, no pulse"
+    );
+}
+
+#[test]
+fn turning_reduce_motion_on_and_off_tells_apps_once_each_and_reads_answer_it() {
+    let served = Served::start("switched");
+    let _in_runtime = served.rt.enter();
+    let mut signals = served.signals();
+    let mut client = served.core.client(Role::Ctl);
+    for (reduce_motion, value) in [
+        (false, None),
+        (true, Some(1)),
+        (true, None),
+        (false, Some(0)),
+    ] {
+        client
+            .call("accessibility.set", json!({"reduce_motion": reduce_motion}))
             .unwrap()
-            .member("SettingChanged")
-            .unwrap()
-            .build();
-        let mut signals = zbus::MessageStream::for_match_rule(rule, &served.conn, None)
-            .await
             .unwrap();
-        client.call("portal.pulse", json!({})).unwrap().unwrap();
-        let reduce = (APPEARANCE.to_string(), KEY.to_string(), 1);
-        let back = (APPEARANCE.to_string(), KEY.to_string(), 0);
-        assert_eq!(next_change(&mut signals).await, Some(reduce));
-        assert_eq!(next_change(&mut signals).await, Some(back));
-        fs::remove_file(served.config.join("mars/theme/gtk4.css")).unwrap();
-        client.call("portal.pulse", json!({})).unwrap().unwrap();
-        assert_eq!(
-            next_change(&mut signals).await,
-            None,
-            "no GTK colours, no pulse"
-        );
-    });
+        assert_eq!(served.next_value(&mut signals), value);
+        assert_eq!(served.next_value(&mut signals), None);
+        assert_eq!(served.read(), u32::from(reduce_motion));
+    }
+}
+
+#[test]
+fn a_pulse_while_motion_is_reduced_ends_on_reduced() {
+    let served = Served::start_as("pulse-reduced", "[accessibility]\nreduce_motion = true\n");
+    let _in_runtime = served.rt.enter();
+    assert_eq!(served.read(), 1);
+    let mut signals = served.signals();
+    let mut client = served.core.client(Role::Ctl);
+    client.call("portal.pulse", json!({})).unwrap().unwrap();
+    assert_eq!(served.next_value(&mut signals), Some(0));
+    assert_eq!(served.next_value(&mut signals), Some(1));
+    assert_eq!(served.next_value(&mut signals), None);
+    assert_eq!(served.read(), 1);
 }
 
 #[test]

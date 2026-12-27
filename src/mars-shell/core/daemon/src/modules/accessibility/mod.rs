@@ -1,9 +1,12 @@
+mod apps;
 mod saving;
 mod switch;
 
+use apps::Apps;
 use mars_core_proto::Kind;
 use serde_json::{Value, json};
 use switch::Switch;
+use tokio::task::JoinError;
 
 use crate::mailbox::CmdError;
 use crate::module::{BoxFuture, Ctx, Module};
@@ -25,19 +28,28 @@ impl Module for Accessibility {
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
         Box::pin(async move {
-            let switch = Switch::started(&ctx).await?;
-            loop {
-                let cmd = ctx.cmd().await;
-                match cmd.verb.as_str() {
-                    "accessibility.set" => {
-                        let done = switch.set(&cmd.args).await;
-                        cmd.reply.send(done.map(|()| json!({})));
-                    }
-                    verb => cmd
-                        .reply
-                        .err(CmdError::unknown(format!("no command {verb}"))),
-                }
+            let apps = Apps::of_this_person();
+            tokio::select! {
+                failed = commands(&ctx, &apps) => failed?,
+                () = apps.kept_in_step() => {}
             }
+            Ok(())
         })
+    }
+}
+
+async fn commands(ctx: &Ctx, apps: &Apps) -> Result<(), JoinError> {
+    let switch = Switch::started(ctx, apps).await?;
+    loop {
+        let cmd = ctx.cmd().await;
+        match cmd.verb.as_str() {
+            "accessibility.set" => {
+                let done = switch.set(&cmd.args).await;
+                cmd.reply.send(done.map(|()| json!({})));
+            }
+            verb => cmd
+                .reply
+                .err(CmdError::unknown(format!("no command {verb}"))),
+        }
     }
 }

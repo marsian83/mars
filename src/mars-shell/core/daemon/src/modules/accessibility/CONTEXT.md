@@ -2,3 +2,19 @@
 
 Reduce motion, one switch for the shell, Hyprland, the plugins and apps. This module owns the
 choice; what reduced means is each part's own business.
+
+apps.rs sets the two dconf keys apps read. The person's own values, "never set" included, go into
+`$XDG_STATE_HOME/mars/apps-before-reduce-motion.json` before either key is touched, and only a value the
+person sets later takes the place of one: so a crash, a restart or a reboot can't lose them, and the next
+start finishes what was cut short. It lies in the person's own state folder for a dev core too, as the
+keys are theirs either way. No note and the switch off means dconf isn't asked at all.
+
+The apps are told beside the commands, always the latest choice, so a slow dconf holds up no reply and
+no later set. One that refuses is a line in the journal and not a failed set: the switch and the shell
+are changed by then, and so are apps that ask the portal. Apps that read the keys get theirs at
+the next set or core's next start. `told` in the note is true only while both keys are ours: putting them
+back starts by making it false, so an "on" after an "off" that stopped halfway tells the apps again.
+dconf gives up on its service after 25 s, but the service still does what it was asked once it wakes. So
+there is no shorter limit here, and while `told` is false both keys are written even if they read right:
+the last write is the last choice. A start that can't read settings.toml says off and leaves the apps
+as they are.

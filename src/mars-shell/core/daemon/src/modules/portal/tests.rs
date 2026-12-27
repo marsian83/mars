@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 use zbus::zvariant::{OwnedValue, Value as BusValue};
 
 use super::file_chooser::FileChooser;
-use super::settings::{AppearanceSettings, PATH};
+use super::settings::{AppearanceSettings, PATH, Reduce};
 use crate::hub::Hub;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
@@ -112,7 +112,12 @@ async fn served() -> Served {
     });
     let portal = zbus::connection::Builder::address(bus.address.as_str())
         .unwrap()
-        .serve_at(PATH, AppearanceSettings)
+        .serve_at(
+            PATH,
+            AppearanceSettings {
+                reduce: Reduce::NoPreference,
+            },
+        )
         .unwrap()
         .serve_at(PATH, FileChooser::new(hub))
         .unwrap()

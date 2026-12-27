@@ -523,9 +523,11 @@ Glyphs are sent as Nerd Font code points.
   `activity` when the feature really changes. Module notes: `daemon/src/modules/depth/CONTEXT.md`.
 
 ### 3.1b `portal`
-- Serves `org.freedesktop.impl.portal.Settings` for xdg-desktop-portal: `org.freedesktop.appearance reduced-motion`, pulsed 1 then 0 after each theme
-  apply so GTK 4 apps re-read their colours. State `portal {name, owned}`. Command
-  `portal.pulse {}` (the theme module sends it), also FileChooser (3.1l). modules/CONTEXT.md has why.
+- Serves `org.freedesktop.impl.portal.Settings` for xdg-desktop-portal: `org.freedesktop.appearance reduced-motion`, 1 while Reduce motion
+  (3.1i1) is on, else 0, pulsed to the other and back after each theme
+  apply so GTK 4 apps re-read their colours. State `portal {name, owned}`. Commands
+  `portal.pulse {}` (the theme module sends it) and `portal.reduce_motion {}` (the accessibility module, after a
+  change: reads the choice again and says so once), also FileChooser (3.1l). modules/CONTEXT.md has why.
 
 ### 3.1a `wallpaper` and `settings` (Settings app)
 - State `wallpaper {origin, name, recolour, follow, darken, blur, strength, default_strength, busy, bytes, depth,
@@ -1079,6 +1081,9 @@ Glyphs are sent as Nerd Font code points.
 - Command `accessibility.set {reduce_motion: b}` writes it and publishes it before the reply. Asking
   for what is already so writes nothing. Anything but true or false is `bad_request`; a file that
   can't be read or written is `failed`, and the switch stays as it was. Acting.
+- Apps are told through the portal (3.1b) and two dconf keys, `enable-animations` and the
+  accessibility `reduced-motion`; the keys follow the reply, which doesn't wait for them. A person's
+  own values come back when it goes off; what they changed while it was on stays.
 
 ### 3.1i2 `input` (Settings > Keyboard & Mouse)
 - Kept in settings.toml's `[input]`: `kb_layout`, `kb_variant`, `kb_options` (xkb lists, comma
