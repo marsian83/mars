@@ -35,6 +35,10 @@ What every page shares is in `../CONTEXT.md`; where the list comes from, `module
 - Colours is for the browsers Mars themes (`themed_browser`). It is one setting for all of them, so
   a line names the others. Translucent is Zen's alone. A site keeps its own switch while Websites is
   off, so turning Websites back on restores each as it was.
+- In Zen (`BrowserFeatures`) switches what Mars adds to Zen (`share/mars/browser`). Core lists the
+  features by id; the words are here, so a new one needs its words too.
+  Scroll to top is a place rather than a switch, so core sends it beside the list.
+  Without Zen a search for its rows stays on the list.
 - Opening on an app that isn't in the list shows the list and waits a moment (`revealWaitMs`): core
   first sends the list of last time, and the app may have been installed since.
 - Notifications leads to the app's row there, so it is a link only once core lists the app.

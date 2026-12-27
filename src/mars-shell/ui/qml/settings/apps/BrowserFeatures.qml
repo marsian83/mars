@@ -1,0 +1,54 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+
+Column {
+    id: added
+
+    required property AppsChanges changes
+    required property var app
+    required property bool followed
+    required property Menu menu
+    readonly property bool inZen: app.themed_browser === "zen-browser"
+    readonly property var features: appsTopic.data.browser?.features?.list ?? []
+    readonly property var words: ({
+        picture_in_picture: { title: "Picture-in-picture", sub: "Players take the video's shape and stay out of its way" },
+        send_to_device: { title: "Send to device", sub: "Right-click to send links, images and text to your phone" },
+        pull_to_reload: { title: "Pull to reload", sub: "Pull down at the top of a page" }
+    })
+
+    readonly property HeldPick topButton: HeldPick { inEffect: appsTopic.data.browser?.features?.scroll_to_top ?? "bottom_right" }
+
+    width: parent ? parent.width : implicitWidth
+    visible: inZen && !!appsTopic.data.browser?.features?.able
+
+    Topic { id: appsTopic; name: added.followed && added.inZen ? "apps" : "" }
+    Header { text: "In Zen" }
+    SettingsGroup {
+        SettingsRow {
+            objectName: "apps.scroll_to_top"
+            title: "Scroll to top"
+            sub: "A button on long pages, once you scroll back up"
+            pickMenu: added.menu
+            pickOptions: [["Bottom right", "bottom_right"], ["Bottom centre", "bottom_center"], ["Top centre", "top_center"], ["None", "none"]]
+            pickChosen: added.topButton.shown
+            onPickMade: place => added.topButton.choose(place, (asked, done) => added.changes.setScrollToTop(asked, done))
+        }
+        Repeater {
+            model: added.features.length
+            SettingsRow {
+                id: featureRow
+                required property int index
+                readonly property var feature: added.features[index] ?? ({ id: "", on: false })
+                readonly property var words: added.words[feature.id] ?? ({ title: "", sub: "" })
+                title: words.title
+                sub: words.sub
+                trail: Component {
+                    Switch {
+                        checked: featureRow.feature.on
+                        act: (on, done) => added.changes.setBrowser({ feature: { id: featureRow.feature.id, on: on } }, done)
+                    }
+                }
+            }
+        }
+    }
+}

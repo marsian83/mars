@@ -6,7 +6,8 @@ SettingsPage {
 
     readonly property bool seen: OnScreen.shown
     readonly property list<string> mainRows: ["Default apps", "Open at login", "Came with other apps"]
-    readonly property list<string> browserRows: ["Colours", "Follow theme", "Translucent", "Websites"]
+    readonly property list<string> browserRows: ["Colours", "Follow theme", "Translucent", "Websites", "In Zen"]
+    readonly property list<string> zenRows: ["Translucent", "In Zen"]
     property string openedId
     property string waitingApp
     property string waitingRow
@@ -43,7 +44,10 @@ SettingsPage {
             waitingRow = rowTitle
             return null
         }
-        openedId = (browsers.find(browser => browser.themed_browser === "zen-browser") ?? browsers[0]).id
+        const zen = browsers.find(browser => browser.themed_browser === "zen-browser")
+        if (!zen && zenRows.includes(rowTitle))
+            return null
+        openedId = (zen ?? browsers[0]).id
         return appPage
     }
     function showWaiting(): void {
@@ -162,6 +166,7 @@ SettingsPage {
             id: appPage
             facts: facts
             changes: changes
+            menu: menu
             removal: removal
             solid: solid
             followed: facts.followed && visible

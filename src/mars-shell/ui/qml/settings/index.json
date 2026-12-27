@@ -78,6 +78,8 @@
   {"page": "apps", "title": "Follow theme", "words": ["browser theming", "zen theme", "firefox theme"]},
   {"page": "apps", "title": "Translucent", "words": ["app transparency", "see-through apps"]},
   {"page": "apps", "title": "Colours", "words": ["zen browser", "firefox", "librewolf", "browser theme", "browser colours", "web browser"]},
+  {"page": "apps", "title": "In Zen", "words": ["picture in picture", "pip", "video player", "send to device", "send to phone", "pull to reload", "pull to refresh", "swipe to reload"]},
+  {"page": "apps", "title": "Scroll to top", "words": ["back to top", "top button", "jump to top", "bottom right", "bottom centre", "bottom center", "top centre", "top center"]},
   {"page": "apps", "title": "Websites", "words": ["web pages", "site colours", "dark websites"]},
   {"page": "terminal", "title": "Terminal", "words": ["shell", "console", "zsh", "fish", "bash", "ghostty"]},
   {"page": "terminal", "title": "Prompt", "words": ["shell prompt", "zsh theme", "prompt theme", "fish prompt", "bash prompt"]},

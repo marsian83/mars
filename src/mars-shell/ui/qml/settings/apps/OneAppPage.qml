@@ -9,6 +9,7 @@ SettingsSubpage {
     required property AppRemoval removal
     required property SolidWindows solid
     required property bool followed
+    required property Menu menu
     required property string appId
     property var app: facts.nobody
     readonly property var found: facts.appWith(appId)
@@ -57,6 +58,12 @@ SettingsSubpage {
                 facts: subpage.facts
                 changes: subpage.changes
                 app: subpage.app
+            }
+            BrowserFeatures {
+                changes: subpage.changes
+                menu: subpage.menu
+                app: subpage.app
+                followed: subpage.followed
             }
             BrowserColours {
                 id: colours

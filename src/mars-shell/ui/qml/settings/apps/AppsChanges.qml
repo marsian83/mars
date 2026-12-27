@@ -28,6 +28,9 @@ QtObject {
     function setBrowser(change: var, done: var): void {
         host.run("apps.browser", change, done)
     }
+    function setScrollToTop(place: string, done: var): void {
+        host.run("apps.scroll_to_top", { place: place }, done)
+    }
     function open(app: var): void {
         host.launch("spawn.app", { desktop_id: app.id }, null)
     }
