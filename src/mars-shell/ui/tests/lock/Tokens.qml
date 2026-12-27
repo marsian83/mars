@@ -44,6 +44,13 @@ QtObject {
     readonly property real lockPeopleWidest: 0.8
     readonly property real lockPeopleAboveMusic: 0.02
     readonly property real lockOpeningTop: 0.34
+    readonly property real screenFlashAlpha: 0.4
+    readonly property int screenFlashEdge: 10
+    readonly property real screenFlashEdgeDarker: 2.5
+    readonly property int screenFlashArriveMs: 120
+    readonly property int screenFlashLeaveMs: 380
+    readonly property int screenFlashGoneMs: 1000
+    readonly property var screenFlashColours: ({ yellow: "#FFD60A" })
 
     function unit(x: real): real { return Math.min(1, Math.max(0, x)) }
 }

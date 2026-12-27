@@ -23,6 +23,7 @@ QtObject {
             }
         },
         PanelSlot { name: "emoji"; warm: true; keepsWindow: true; Emoji {} },
+        FlashScreens {},
         PanelSlot { name: "privacy"; Privacy {} },
         PanelSlot { name: "dictate"; warm: true; DictatePill {} },
         PanelSlot { name: "dictation"; Dictation {} },

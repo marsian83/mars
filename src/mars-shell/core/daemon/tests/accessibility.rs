@@ -243,7 +243,7 @@ fn the_zoom_keys_are_a_choice_of_their_own_and_only_their_file_runs_again() {
     assert_eq!(home.hyprland.heard(1), [MOTION_RUNS_AGAIN]);
     let mut page = core.client(Role::Ctl);
     done_or_unheard(page.call(SET, json!({"zoom_keys": true})).unwrap());
-    let both = json!({"reduce_motion": true, "reduce_transparency": false, "zoom_keys": true, "same_sound": false});
+    let both = json!({"reduce_motion": true, "reduce_transparency": false, "zoom_keys": true, "same_sound": false, "flash": false, "flash_colour": "yellow"});
     assert_eq!(snap(&core.socket(), TOPIC), both);
     assert_eq!(
         home.hyprland.heard(2),
@@ -280,4 +280,34 @@ fn the_same_sound_is_kept_across_a_restart_and_is_no_matter_for_hyprland() {
     }
     assert!(home.settings().unwrap().starts_with(SPACED_BY_HAND));
     assert_eq!(home.hyprland.asked(), Vec::<String>::new());
+}
+
+#[test]
+fn the_flash_and_its_colour_are_kept_and_what_is_usual_leaves_no_key() {
+    let home = Home::with_settings("flash", SPACED_BY_HAND);
+    let mut core = home.core();
+    let mut page = core.client(Role::Ctl);
+    for asked in [json!({"flash": true}), json!({"flash_colour": "blue"})] {
+        page.call(SET, asked).unwrap().unwrap();
+    }
+    let kept = home.settings().unwrap();
+    assert!(kept.starts_with(SPACED_BY_HAND), "{kept}");
+    assert!(kept.contains("flash = true"), "{kept}");
+    assert!(kept.contains("flash_colour = \"blue\""), "{kept}");
+    core.restart();
+    let state = snap(&core.socket(), TOPIC);
+    assert_eq!(state["flash"], true);
+    assert_eq!(state["flash_colour"], "blue");
+    let mut page = core.client(Role::Ctl);
+    for asked in [json!({"flash": false}), json!({"flash_colour": "yellow"})] {
+        page.call(SET, asked).unwrap().unwrap();
+    }
+    assert!(!home.settings().unwrap().contains("flash"));
+}
+
+#[test]
+fn a_colour_nobody_can_pick_reads_as_yellow() {
+    let home = Home::with_settings("red", "[accessibility]\nflash_colour = \"red\"\n");
+    let core = home.core();
+    assert_eq!(snap(&core.socket(), TOPIC)["flash_colour"], "yellow");
 }

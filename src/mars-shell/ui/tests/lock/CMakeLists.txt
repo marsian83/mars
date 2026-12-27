@@ -14,7 +14,10 @@ set(looked_at
     ${ui}/qml/lock/LockTold.qml
     ${ui}/qml/design/parts/lock/LockFace.qml
     ${ui}/qml/design/parts/lock/LockNotes.qml
-    ${ui}/qml/design/motion/CoverPose.qml)
+    ${ui}/qml/design/motion/CoverPose.qml
+    ${ui}/qml/design/motion/FlashWash.qml
+    ${ui}/qml/design/motion/ScreenFlash.qml
+    ${ui}/qml/notifications/FlashTold.qml)
 set(stand_ins Blank.qml Clock.qml Core.qml Format.qml LayerSurface.qml LockSurface.qml Shell.qml Theme.qml
     Tokens.qml Topic.qml)
 foreach(file IN LISTS looked_at)

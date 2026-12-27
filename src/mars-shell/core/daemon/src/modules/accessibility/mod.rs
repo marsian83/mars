@@ -1,15 +1,19 @@
 mod apps;
 mod change;
+mod flashes;
 mod saving;
 mod switch;
+
+use std::future;
 
 use apps::Apps;
 use mars_core_proto::Kind;
 use serde_json::{Value, json};
 use switch::Switch;
 use tokio::task::JoinError;
+use tokio::time::{self, Instant};
 
-use crate::mailbox::CmdError;
+use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 
 pub struct Accessibility;
@@ -20,7 +24,7 @@ impl Module for Accessibility {
     }
 
     fn topics(&self) -> Vec<(String, Kind)> {
-        vec![Switch::topic()]
+        Switch::topics()
     }
 
     fn latest_key(&self, _verb: &str, _args: &Value) -> Option<String> {
@@ -40,17 +44,33 @@ impl Module for Accessibility {
 }
 
 async fn commands(ctx: &Ctx, apps: &Apps) -> Result<(), JoinError> {
-    let switch = Switch::started(ctx, apps).await?;
+    let mut switch = Switch::started(ctx, apps).await?;
     loop {
-        let cmd = ctx.cmd().await;
-        match cmd.verb.as_str() {
-            "accessibility.set" => {
-                let done = switch.set(&cmd.args).await;
-                cmd.reply.send(done.map(|()| json!({})));
-            }
-            verb => cmd
-                .reply
-                .err(CmdError::unknown(format!("no command {verb}"))),
+        let next_ring = switch.next_ring();
+        tokio::select! {
+            cmd = ctx.cmd() => answer(&mut switch, cmd).await,
+            () = until(next_ring) => switch.flash(),
         }
     }
+}
+
+async fn until(due: Option<Instant>) {
+    match due {
+        Some(due) => time::sleep_until(due).await,
+        None => future::pending().await,
+    }
+}
+
+async fn answer(switch: &mut Switch<'_>, cmd: Cmd) {
+    let from_a_module = cmd.from.role.is_none();
+    let done = match cmd.verb.as_str() {
+        "accessibility.set" => switch.set(&cmd.args).await,
+        "accessibility.flash" if from_a_module => {
+            switch.flash();
+            Ok(())
+        }
+        "accessibility.ring" if from_a_module => switch.ring(&cmd.args),
+        verb => Err(CmdError::unknown(format!("no command {verb}"))),
+    };
+    cmd.reply.send(done.map(|()| json!({})));
 }

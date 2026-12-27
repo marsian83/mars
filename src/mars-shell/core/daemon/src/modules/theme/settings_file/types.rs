@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 use toml_edit::TomlError;
 
+use super::flash_colour::FlashColour;
 use super::game_mode::GameModeSetting;
 use super::notifications::{LockedNotes, NotificationsSetting};
 use super::text_size::TextSize;
@@ -398,6 +399,8 @@ pub struct AccessibilitySetting {
     pub reduce_transparency: bool,
     pub zoom_keys: bool,
     pub same_sound: bool,
+    pub flash: bool,
+    pub flash_colour: FlashColour,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

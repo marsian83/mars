@@ -263,6 +263,7 @@ fn an_app_can_stay_and_can_be_silent() {
     choose(&mut center, "chat", &json!({"sound": false, "stays": true}));
     let (_, out) = arrive(&mut center, from("chat"), 0, None, t0);
     assert_eq!(sounds(&out), 0);
+    assert!(!out.contains(&Out::Flash));
     assert_eq!(center.next_deadline(), None);
 }
 
@@ -296,7 +297,13 @@ fn a_burst_from_an_app_never_silences_our_warnings() {
     arrive(&mut center, from("chat"), 0, None, t0);
     for _ in 0..3 {
         let (_, out) = arrive(&mut center, warning(), 0, None, t0);
-        assert_eq!(out, [Out::Sound(Sound::Event("dialog-warning".into()))]);
+        assert_eq!(
+            out,
+            [
+                Out::Flash,
+                Out::Sound(Sound::Event("dialog-warning".into()))
+            ]
+        );
     }
 }
 

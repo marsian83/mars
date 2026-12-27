@@ -385,6 +385,11 @@ impl Runner {
                     }
                 }
                 Out::Sound(sound) => self.sound(&sound),
+                Out::Flash => {
+                    self.ctx
+                        .hub
+                        .tell("accessibility", "accessibility.flash", json!({}));
+                }
                 Out::Save => {
                     let saved = self.center.saved();
                     self.a_choice_changed = true;

@@ -215,7 +215,7 @@ toast or a sound, and is not replayed.
   the only client that asks for a reply today.
 - While a field is open the toasts are held through `notify.hold`, as under the pointer.
 
-## Sounds
+## Sounds and flashes
 
 A note sounds (`sounds.play`) when it is newly shown as a toast: not when it replaces a note
 still shown by id or sync key (a progress note updating itself), not when a hold or the app's choice
@@ -226,6 +226,10 @@ one of sounds' events; else critical plays `dialog-warning`, category `im.receiv
 `message-new-instant`, anything else `message`. `notify.post {suppress_sound: true}` is the
 hint for core's own notes: a module that plays a dedicated sound (setup's `complete`, power's
 `battery-low`) posts its note with it.
+
+What may sound flashes too, if that is on (accessibility/CONTEXT.md): `Out::Flash` goes out at the same moment, before
+the hint and the limits are looked at. A post with `flashes: false` doesn't: a screenshot's card, which the person just
+made, and a timer's, whose ring flashes.
 
 ## Hooked notes
 

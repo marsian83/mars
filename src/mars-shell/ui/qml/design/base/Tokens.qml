@@ -165,6 +165,13 @@ QtObject {
     readonly property int stateMs: 150
     readonly property int flashHoldMs: 700
     readonly property int beatMs: 600
+    readonly property real screenFlashAlpha: 0.4
+    readonly property int screenFlashEdge: 10
+    readonly property real screenFlashEdgeDarker: 2.5
+    readonly property int screenFlashArriveMs: 120
+    readonly property int screenFlashLeaveMs: 380
+    readonly property int screenFlashGoneMs: 1000
+    readonly property var screenFlashColours: ({ yellow: "#FFD60A", white: "#FFFFFF", orange: "#FF9F0A", green: "#30D158", blue: "#0A84FF", pink: "#FF5FA2" })
     readonly property int scrollIndicatorMs: 900
     readonly property int revealSteadyMs: 64
     readonly property int layerFadeMs: 160

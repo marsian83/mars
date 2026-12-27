@@ -20,6 +20,7 @@ ALLOWED = {
     "design/base/Tint.qml": "a tint",
     "design/drag/BoxDraw.qml": "scrolls while the pointer is held at an edge",
     "design/glyphs/TurningGlyph.qml": "says it is working",
+    "design/motion/FlashWash.qml": "a tint",
     "design/motion/Parallax.qml": "stands still through DepthPose.moves",
     "design/motion/PopIn.qml": "starts springs, one after the other",
     "design/pages/SettingsPage.qml": "asks again, draws nothing",

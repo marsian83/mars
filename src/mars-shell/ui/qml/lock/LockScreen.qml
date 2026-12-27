@@ -364,6 +364,7 @@ QtObject {
     property Topic sessionTopic: Topic { name: "session" }
     property Topic wallpaperTopic: Topic { name: "wallpaper" }
     property LockTold notes: LockTold { following: lock.held || lock.veiled }
+    property FlashTold flashes: FlashTold { following: lock.held }
     property Topic nowTopic: Topic { name: lock.held || lock.veiled ? "media.now" : "" }
     property Topic cameraTopic: Topic { name: (lock.held || lock.veiled) && Core.catalog.indexOf("camera.in_use") >= 0 ? "camera.in_use" : "" }
     property Topic microphoneTopic: Topic { name: (lock.held || lock.veiled) && Core.catalog.indexOf("audio.in_use") >= 0 ? "audio.in_use" : "" }
@@ -439,6 +440,12 @@ QtObject {
                     target: lock
                     function onRefused() { face.shake() }
                 }
+            }
+            Loader {
+                anchors.fill: parent
+                active: lock.flashes.wash.showing
+                sourceComponent: ScreenFlash { colour: lock.flashes.colour; wash: lock.flashes.wash }
+                onLoaded: lock.flashes.wash.begin()
             }
         }
         onObjectAdded: (index, object) => lock.surfaces.push(object as LockSurface)

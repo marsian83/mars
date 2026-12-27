@@ -332,6 +332,10 @@ _Avoid_: reduced motion, no animations, accessibility mode
 Both ears get all of a stereo sound, half of each side: for hearing with one ear, or one earbud.
 _Avoid_: mono, downmix, same in both
 
+**Flash**:
+One wash of colour over every screen that tells of a notification or a ring without a sound.
+_Avoid_: blink, strobe, visual bell, alert
+
 **Reduce transparency**:
 The one switch under which every **Glass** is Solid, the launch card's too. What
 was picked is kept and comes back when it goes off.

@@ -55,6 +55,7 @@ hl.layer_rule({ match = { namespace = "mars-share" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "mars-overview" }, no_anim = true })
 -- the lock's veil must be whole on its first frame: unlocking shows it straight away
 hl.layer_rule({ match = { namespace = "mars-lockveil" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "mars-flash" }, no_anim = true })
 -- the bar slides out of the top edge when SUPER+SHIFT+SPACE hides or shows it; Hyprland moves
 -- the last frame, so the shell draws nothing extra
 hl.layer_rule({ match = { namespace = "mars-bar" }, animation = "slide top" })

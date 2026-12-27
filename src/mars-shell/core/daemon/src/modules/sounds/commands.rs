@@ -108,10 +108,17 @@ impl Runner {
     }
 
     fn asked_to_ring(&mut self, args: &Value) {
-        match event_arg(args) {
-            Ok(event) if args["stop"] == true => self.player.ring_stopped(event),
-            Ok(event) => self.ring(event),
-            Err(error) => log::info!("sounds.ring: {}", error.msg),
+        let event = match event_arg(args) {
+            Ok(event) => event,
+            Err(error) => return log::info!("sounds.ring: {}", error.msg),
+        };
+        self.ctx
+            .hub
+            .tell("accessibility", "accessibility.ring", args.clone());
+        if args["stop"] == true {
+            self.player.ring_stopped(event);
+        } else {
+            self.ring(event);
         }
     }
 

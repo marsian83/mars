@@ -68,6 +68,7 @@ pub(super) enum Out {
     CopyToClipboard(String),
     Save,
     Sound(Sound),
+    Flash,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +77,10 @@ pub(super) enum Asking {
     Again,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "what a post asks for, each by itself"
+)]
 pub(super) struct Post<'a> {
     pub app: &'a str,
     pub summary: &'a str,
@@ -86,6 +91,7 @@ pub(super) struct Post<'a> {
     pub key: Option<&'a str>,
     pub transient: bool,
     pub silent: bool,
+    pub flashes: bool,
     pub no_toast: bool,
     pub actions: &'a [(String, String)],
     pub answer_to: Option<&'a str>,
@@ -209,7 +215,7 @@ impl Center {
             Passage::Shown(manner) if !note.no_toast && !self.panel_open => {
                 let was_not_heard = self.unseen.gone(note.id);
                 if !replacing || was_not_heard {
-                    self.sound(&note, manner, now, out);
+                    self.announce(&note, manner, now, out);
                 }
                 self.show_toast(note, manner, now, out);
             }
@@ -234,8 +240,14 @@ impl Center {
         }
     }
 
-    fn sound(&mut self, note: &Note, manner: Manner, now: Instant, out: &mut Vec<Out>) {
-        if !manner.sounds || note.sound == Sound::Silent {
+    fn announce(&mut self, note: &Note, manner: Manner, now: Instant, out: &mut Vec<Out>) {
+        if !manner.sounds {
+            return;
+        }
+        if note.flashes {
+            out.push(Out::Flash);
+        }
+        if note.sound == Sound::Silent {
             return;
         }
         let sender = note.origin.sender();
@@ -301,6 +313,7 @@ impl Center {
             } else {
                 note::sound_by_urgency(post.urgency)
             },
+            flashes: post.flashes,
             answer_to: post.answer_to.map(String::from),
             is_call: false,
             origin: post.origin.clone(),

@@ -83,6 +83,13 @@ class LockCheck : public QObject
             ->childItems()
             .constFirst();
     }
+    static qsizetype flashesUnder(const QQuickItem *item)
+    {
+        qsizetype found = item->property("colour").toString() == u"yellow"_s ? 1 : 0;
+        for (const QQuickItem *child : item->childItems())
+            found += flashesUnder(child);
+        return found;
+    }
     bool veiled() const { return m_lock->property("veiled").toBool(); }
     void swipe(const QVariantMap &fingers)
     {
@@ -198,6 +205,22 @@ private Q_SLOTS:
         QCOMPARE(opacityLeaving, 1.0);
         QTRY_VERIFY(!veiled());
         QCOMPARE(veil()->opacity(), 0.0);
+    }
+
+    void aFlashShowsOnTheLockScreenAndLeaves()
+    {
+        m_session->lock();
+        m_session->become(SessionLock::Stage::Locked);
+        auto *flashes = m_lock->property("flashes").value<QObject *>();
+        QCOMPARE(flashes->property("name").toString(), u"accessibility.flash"_s);
+        QMetaObject::invokeMethod(flashes, "event", Q_ARG(QString, u"accessibility.flash"_s),
+                                  Q_ARG(QVariant, QVariantMap({{u"colour"_s, u"yellow"_s}})));
+        const auto washes = [&] { return flashesUnder(lockedFace()->parentItem()); };
+        const auto *wash = flashes->property("wash").value<QObject *>();
+        QCOMPARE(washes(), 1);
+        QTRY_VERIFY(wash->property("value").toDouble() > 0.2);
+        QTRY_VERIFY(!wash->property("showing").toBool());
+        QTRY_COMPARE(washes(), 0);
     }
 };
 

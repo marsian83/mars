@@ -126,6 +126,7 @@ pub struct Note {
     pub reply: Option<Reply>,
     pub reply_error: Option<String>,
     pub sound: Sound,
+    pub flashes: bool,
     pub answer_to: Option<String>,
     pub is_call: bool,
     pub origin: Origin,
@@ -264,6 +265,7 @@ pub(super) fn parse(
             .and_then(Hint::as_str)
             .map(String::from),
         sound: sound_of(hints, urgency),
+        flashes: true,
         answer_to: None,
         is_call: hints.get(CATEGORY_HINT).and_then(Hint::as_str) == Some(CALL_CATEGORY),
         origin,

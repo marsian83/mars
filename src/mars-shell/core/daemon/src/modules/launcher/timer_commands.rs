@@ -227,6 +227,10 @@ impl Timekeeper {
         if !self.hub.tell("sounds", verb, json!({"event": RING_SOUND})) {
             log::info!("launcher: no sounds module to ring with");
         }
+        if !rings_on {
+            self.hub
+                .tell("accessibility", "accessibility.flash", json!({}));
+        }
         self.show(&id).await;
     }
 
@@ -256,6 +260,7 @@ impl Timekeeper {
         json!({
             "app": shown.kind, "summary": shown.name, "body": shown.body,
             "icon": "alarm-symbolic", "urgency": URGENT, "suppress_sound": true,
+            "flashes": false,
             "key": format!("{RING_KEY}{}", timer.id), "actions": actions, "closed_to": RING_CLOSED,
             "said_to_others": {"summary": shown.kind, "body": shown.body},
         })

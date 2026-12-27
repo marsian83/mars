@@ -40,6 +40,7 @@ impl Shot {
             "body": body,
             "icon": self.path.to_string_lossy(),
             "suppress_sound": true,
+            "flashes": false,
             "actions": [[OPEN_ACTION, "Open"]],
             "answer_to": ANSWERED,
         })

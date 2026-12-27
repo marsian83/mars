@@ -54,3 +54,7 @@
   Screenshot, a new recording, the clipboard and Settings close the center first and act on
   `gone` (`closeThen`): the screenshot freezes the screen at once, and a center still fading
   out would be in the picture. Night light and stopping a recording keep it open.
+- The flash (core's `accessibility.flash`) is one `FlashWash` that every screen's window only draws: a screen
+  plugged in or out halfway makes the windows again, and each running its own wash would flash twice. It starts
+  with the first window's first frame, since the windows are made for it and a time-based rise would pass unseen; `gone`
+  ends it whatever happened. While the session is locked these windows aren't seen, so the lock screen draws the same wash itself.

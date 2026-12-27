@@ -2,21 +2,26 @@ use mars_core_proto::Kind;
 use serde_json::{Value, json};
 use std::io;
 use tokio::task::JoinError;
+use tokio::time::Instant;
 
 use super::apps::Apps;
 use super::change::Change;
+use super::flashes::Flashes;
 use super::saving;
+use crate::args;
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
 use crate::modules::hypr::socket;
 use crate::modules::theme::reduced_transparency::{TOLD_TO_APPS, TOLD_TO_WINDOWS};
 use crate::modules::theme::settings_file::{
-    ACCESSIBILITY_REDUCE_MOTION, ACCESSIBILITY_REDUCE_TRANSPARENCY, ACCESSIBILITY_SAME_SOUND,
-    ACCESSIBILITY_ZOOM_KEYS, AccessibilitySetting,
+    ACCESSIBILITY_FLASH, ACCESSIBILITY_FLASH_COLOUR, ACCESSIBILITY_REDUCE_MOTION,
+    ACCESSIBILITY_REDUCE_TRANSPARENCY, ACCESSIBILITY_SAME_SOUND, ACCESSIBILITY_ZOOM_KEYS,
+    AccessibilitySetting, FlashColour,
 };
 use crate::modules::theme::trial::SettingsFiles;
 
 const TOPIC: &str = "accessibility";
+const FLASH_EVENTS: &str = "accessibility.flash";
 const MOTION_FILE: &str = "motion.lua";
 const ZOOM_KEYS_FILE: &str = "bindings/zoom.lua";
 
@@ -24,21 +29,26 @@ pub(super) struct Switch<'run> {
     ctx: &'run Ctx,
     files: SettingsFiles,
     apps: &'run Apps,
+    flashes: Flashes,
 }
 
 impl<'run> Switch<'run> {
-    pub(super) fn topic() -> (String, Kind) {
-        (TOPIC.into(), Kind::State)
+    pub(super) fn topics() -> Vec<(String, Kind)> {
+        vec![
+            (TOPIC.into(), Kind::State),
+            (FLASH_EVENTS.into(), Kind::Events),
+        ]
     }
 
     pub(super) async fn started(
         ctx: &'run Ctx,
         apps: &'run Apps,
     ) -> Result<Switch<'run>, JoinError> {
-        let switch = Switch {
+        let mut switch = Switch {
             ctx,
             files: SettingsFiles::of(&ctx.opts.dir),
             apps,
+            flashes: Flashes::default(),
         };
         match saving::chosen_in(&switch.files).await? {
             Ok(chosen) => {
@@ -55,7 +65,7 @@ impl<'run> Switch<'run> {
         Ok(switch)
     }
 
-    pub(super) async fn set(&self, args: &Value) -> Result<(), CmdError> {
+    pub(super) async fn set(&mut self, args: &Value) -> Result<(), CmdError> {
         self.ctx.acting()?;
         let change = Change::asked(args)?;
         let chosen = saving::saved(&self.files, change).await?;
@@ -73,8 +83,41 @@ impl<'run> Switch<'run> {
                 self.ctx.hub.tell("audio", "audio.same_sound", json!({}));
                 Ok(())
             }
+            Change::Flash(_) => Ok(()),
+            Change::Colour(_) => {
+                let shown = self.flashes.shown(Instant::now());
+                self.flashed(shown);
+                Ok(())
+            }
         };
         told.map_err(|error| CmdError::new("failed", error.to_string()))
+    }
+
+    pub(super) fn flash(&mut self) {
+        let arrived = self.flashes.arrived(Instant::now());
+        self.flashed(arrived);
+    }
+
+    pub(super) fn ring(&mut self, args: &Value) -> Result<(), CmdError> {
+        let event = args::filled_text(args, "event")?;
+        if args["stop"] == true {
+            self.flashes.ring_stopped(event);
+        } else {
+            let rang = self.flashes.ring(event, Instant::now());
+            self.flashed(rang);
+        }
+        Ok(())
+    }
+
+    pub(super) fn next_ring(&self) -> Option<Instant> {
+        self.flashes.next_ring(Instant::now())
+    }
+
+    fn flashed(&self, colour: Option<FlashColour>) {
+        if let Some(colour) = colour {
+            let flash = json!({ "colour": colour.name() });
+            self.ctx.event(FLASH_EVENTS, FLASH_EVENTS, flash);
+        }
     }
 
     async fn motion_follows(&self, chosen: AccessibilitySetting) -> io::Result<()> {
@@ -86,7 +129,8 @@ impl<'run> Switch<'run> {
         hyprland
     }
 
-    fn publish(&self, chosen: AccessibilitySetting) {
+    fn publish(&mut self, chosen: AccessibilitySetting) {
+        self.flashes.follow(chosen);
         self.ctx.state(
             TOPIC,
             json!({
@@ -94,6 +138,8 @@ impl<'run> Switch<'run> {
                 ACCESSIBILITY_REDUCE_TRANSPARENCY: chosen.reduce_transparency,
                 ACCESSIBILITY_ZOOM_KEYS: chosen.zoom_keys,
                 ACCESSIBILITY_SAME_SOUND: chosen.same_sound,
+                ACCESSIBILITY_FLASH: chosen.flash,
+                ACCESSIBILITY_FLASH_COLOUR: chosen.flash_colour.name(),
             }),
         );
     }

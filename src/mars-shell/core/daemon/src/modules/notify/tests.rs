@@ -178,6 +178,7 @@ pub(super) fn note(id: u32, urgency: i64) -> Note {
         reply: None,
         reply_error: None,
         sound: note::sound_by_urgency(urgency),
+        flashes: true,
         answer_to: None,
         is_call: false,
         origin: Origin::App(Sender {
@@ -228,7 +229,10 @@ fn a_toast_leaves_on_time_and_the_note_stays_in_the_center() {
     let t0 = Instant::now();
     let mut c = center(false);
     let (id, out) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
-    assert_eq!(out, [Out::Sound(note::sound_by_urgency(NORMAL))]);
+    assert_eq!(
+        out,
+        [Out::Flash, Out::Sound(note::sound_by_urgency(NORMAL))]
+    );
     assert_eq!(c.next_deadline(), Some(t0 + MS(6000)));
     assert!(c.expire_due_toasts(t0 + MS(5999)).is_empty() && toast_ids(&c) == [id]);
     assert!(
@@ -563,6 +567,7 @@ pub(super) fn vpn_post(summary: &str) -> Post<'_> {
         key: Some("vpn"),
         transient: false,
         silent: false,
+        flashes: true,
         no_toast: false,
         actions: &[],
         answer_to: None,
@@ -1100,6 +1105,43 @@ fn hints_choose_the_sound() {
         Sound::Event("message".into()),
         "a name nothing plays falls back"
     );
+}
+
+fn flashes(out: &[Out]) -> bool {
+    out.contains(&Out::Flash)
+}
+
+#[test]
+fn every_new_toast_flashes_also_one_that_makes_no_sound() {
+    let t0 = Instant::now();
+    let mut c = center(false);
+    let (id, out) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
+    assert!(flashes(&out));
+    let (_, out) = arrive(&mut c, note(0, NORMAL), id, None, t0);
+    assert!(!flashes(&out), "an update");
+    let mut plays_its_own = note(0, NORMAL);
+    plays_its_own.sound = Sound::Silent;
+    let (_, out) = arrive(&mut c, plays_its_own, 0, None, t0);
+    assert!(flashes(&out) && sounds_in(&out).is_empty());
+    let answers_the_person = Post {
+        flashes: false,
+        key: None,
+        ..vpn_post("Saved")
+    };
+    let posted = c.post(&answers_the_person, 0.0);
+    assert!(!flashes(&c.notify(
+        posted,
+        Asking::First,
+        Verdict::NotShown,
+        t0
+    )));
+    c.set_panel_open(true);
+    let (_, out) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
+    assert!(!flashes(&out), "the panel is open");
+    c.set_panel_open(false);
+    c.set_dnd(true, None, t0);
+    let (_, out) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
+    assert!(!flashes(&out));
 }
 
 #[test]

@@ -25,6 +25,12 @@ An opacity in user.lua doesn't undo it: `hyprland.lua` sets Solid's again when e
 Hyprland can't be told, the shell and Ghostty change before the windows do; Hyprland's next load and the next
 change in Settings > Windows make up for it, and so does core's next start while it is on.
 
+The flash is one wash on every screen for somebody who doesn't hear (`flashes.rs`). It stands in for a sound that
+may be made, not for one that is: an app that plays its own sound, or a burst that makes one sound, still flashes, and
+muted speakers change nothing. Whether an app may is notify's to say, in one place (`Center::announce`: Play a Sound
+off is no flash). Rings are told by sounds (`sounds.ring`), so their cards and the call's say `flashes: false` or
+aren't notifications. 1.1 s between two is far from three a second, where flashing can harm. There is no red to pick.
+
 ## Reduce motion
 
 apps.rs sets the two dconf keys apps read. The person's own values, "never set" included, go into

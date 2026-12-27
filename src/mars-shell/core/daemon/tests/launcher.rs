@@ -23,9 +23,9 @@ use common::next;
 use common::remove_dir_if_present;
 use common::snap;
 use common::user_manager::FakeUserManager;
-use mars_core_proto::Role;
 use mars_core_proto::client::Client;
 use mars_core_proto::mirror::Mirror;
+use mars_core_proto::{Msg, Role};
 use serde_json::Value;
 use serde_json::json;
 use sha1::Digest;
@@ -785,6 +785,21 @@ fn a_restart_rings_it_again_once_and_snooze_sets_it_again(core: &mut Core, bin: 
     assert!(rows(core, "notify.list").is_empty());
 }
 
+fn flashes_while(core: &Core, act: impl FnOnce(&mut Client)) -> usize {
+    let mut page = core.client(Role::Ctl);
+    page.call("accessibility.set", json!({"flash": true}))
+        .unwrap()
+        .unwrap();
+    let mut screen = core.client(Role::Ui);
+    screen.sub(&["accessibility.flash"]).unwrap().unwrap();
+    act(&mut page);
+    let mut flashes = 0;
+    while let Some(message) = screen.recv_timeout(Duration::from_secs(4)).unwrap() {
+        flashes += usize::from(matches!(message, Msg::Ev { .. }));
+    }
+    flashes
+}
+
 fn cancelled_and_closed_ones_are_gone(core: &Core, bin: &Path) {
     let mut ui = core.client(Role::Ui);
     let id = timers_file(core)[0]["id"].as_str().unwrap().to_string();
@@ -802,9 +817,16 @@ fn cancelled_and_closed_ones_are_gone(core: &Core, bin: &Path) {
     let call = json!({"kind": "reminder", "label": "call", "due": 1.0, "length": 0.0});
     ui.call("launcher.set_timer", call).unwrap().unwrap();
     let id = timers_file(core)[0]["id"].as_str().unwrap().to_string();
-    ui.call("launcher.ring", json!({"id": id}))
-        .unwrap()
-        .unwrap();
+    assert_eq!(
+        flashes_while(core, |ui| {
+            ui.call("launcher.ring", json!({"id": id}))
+                .unwrap()
+                .unwrap();
+        }),
+        1,
+        "it sounds once"
+    );
+    let mut ui = core.client(Role::Ui);
     common::eventually(Duration::from_secs(3), || {
         rows(core, "notify.list").len() == 1
     });
@@ -838,7 +860,8 @@ fn copy_web_shell_and_timer_rows_act() {
         user_manager.address().into(),
     ));
     variables.push(("XDG_CURRENT_DESKTOP".into(), "Hyprland".into()));
-    let mut core = start_core("launcher,clipboard,spawn,sounds,notify", &variables, &[]);
+    let modules = "launcher,clipboard,spawn,sounds,notify,accessibility";
+    let mut core = start_core(modules, &variables, &[]);
     let mut results = Results::follow(&core);
     let mut ui = core.client(Role::Ui);
     copy_web_and_shell_rows_act(&mut ui, &mut results, &bin);

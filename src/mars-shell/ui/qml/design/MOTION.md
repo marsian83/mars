@@ -189,6 +189,10 @@ progress, fingers included, is its opacity.
 
 ## Fades and marks
 
+- `FlashWash` (Accessibility's flash for a notification, drawn by `ScreenFlash`) is one wash up to
+  `screenFlashAlpha`, with a darker edge so White shows on a white screen too, and away in half a second,
+  never a pulse, the same with Reduce motion on. `FlashScreens` makes its windows for it and its own timer
+  takes them away, whatever became of the fade. Nothing draws over a lock surface, so the lock has its own.
 - The camera's shutter flash (`viewfinderFlashAlpha`) is softer with Reduce motion on.
 - `Fade` is opacity on a `FADE` spring (~150 ms to 98 %, no overshoot), not a fixed ease: it
   sits beside spring cards (the picker's browser under its `FIT` card), keeps its speed when

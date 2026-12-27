@@ -1077,12 +1077,15 @@ Glyphs are sent as Nerd Font code points.
   click, not a topic: Settings is a `ctl` client, so no `ui.shown` says when the page shows.
 
 ### 3.1i1 `accessibility`
-- State `accessibility {reduce_motion: b, zoom_keys: b, same_sound: b, reduce_transparency: b}`: Reduce motion, Super + Ctrl with
-  Plus, Minus and 0 zooming the screen, the same sound in both ears, and nothing the desktop shows through. Each is kept as `true` under its own name in
-  settings.toml's `[accessibility]` and absent when off. Off unless the file says `true`: a missing
+- State `accessibility {reduce_motion: b, zoom_keys: b, same_sound: b, reduce_transparency: b,
+  flash: b, flash_colour: "yellow"|"white"|"orange"|"green"|"blue"|"pink"}`: Reduce motion, Super + Ctrl with
+  Plus, Minus and 0 zooming the screen, the same sound in both ears, nothing the desktop shows through, and
+  the screen flashing for a notification or a ring. Each switch is kept as `true` under its own name in
+  settings.toml's `[accessibility]` and absent when off; the colour is absent when yellow, and an unknown one reads as
+  yellow. Off unless the file says `true`: a missing
   file, another value or a file that can't be read are all off.
-- Command `accessibility.set {KEY: b}`, one key at a time, writes it and publishes it before the reply.
-  Asking for what is already so writes nothing. Anything but true or false is `bad_request`; a file that
+- Command `accessibility.set {KEY: value}`, one key at a time, writes it and publishes it before the reply.
+  Asking for what is already so writes nothing. Another value is `bad_request`; a file that
   can't be read or written is `failed`, and the switch stays as it was. Acting.
 - `zoom_keys`: Hyprland runs `hypr/.config/hypr/bindings/zoom.lua` again, which binds the keys or gives
   them back to the apps. Turned off while a screen is zoomed, it goes back to its normal size.
@@ -1093,6 +1096,12 @@ Glyphs are sent as Nerd Font code points.
   grounds at once too, its window from Zen's next start, while `[windows]` and `[browser]` keep what was chosen. `windows` and `apps` publish what is in
   effect. Another glass than Solid (`windows.set`), or `apps.browser {translucent: true}`, is saved and turns it
   off; Solid, or nothing about glass, leaves it on and what was chosen as it is, and `translucent: false` is saved as asked.
+- Events `accessibility.flash {colour}`: one flash, now, on every screen. Sent for each new pop-up of an app that may
+  make a sound (3.4), each ring's start and every 3 s until it stops (two minutes after the last timer or call that rang, at most), a timer that sounds once,
+  and a `flash_colour` just picked; never two within 1.1 s: a ring's start waits for that, the rest are dropped. Nothing
+  but a pick while `flash` is off.
+- `accessibility.flash {}` and `accessibility.ring {event, stop?}` (from modules only) tell of them; `sounds.ring`
+  passes itself on, whoever asked for it.
 - `reduce_motion`: Hyprland runs `hypr/.config/hypr/motion.lua` again after every set, for its
   animations and the plugins' `reduced_motion`.
 - When Hyprland can't be reached the answer to `zoom_keys` or `reduce_motion` is `failed` and the
@@ -2726,7 +2735,8 @@ placeholder. Nothing runs while the list is empty.
   test core with `--allow notify`; otherwise `org.mars.DevNotifications`. Dismiss, clear, invoke,
   DND and copy_code act on the name served.
 - **As built:** `notify.post {app, summary, body, icon, urgency, key, transient,
-  suppress_sound, no_toast (only into the panel, no pop-up and no sound), actions: [[key, label]], answer_to, closed_to, shows_in_quiet, said_to_others:
+  suppress_sound, flashes (false: no flash for it, as for a card that answers what the person just did or one whose ring
+  flashes), no_toast (only into the panel, no pop-up and no sound), actions: [[key, label]], answer_to, closed_to, shows_in_quiet, said_to_others:
   {summary, body}?}`: `answer_to` (a verb,
   from a module only) is told `{id, key}` when one of the note's actions is invoked, `closed_to` (the
   same) `{key, answer: key?}` once when the note is gone, whatever took it away (`key` the post's own,
