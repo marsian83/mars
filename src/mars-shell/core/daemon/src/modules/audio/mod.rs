@@ -17,10 +17,12 @@ use std::time::Duration;
 
 use mars_core_proto::Kind;
 use serde_json::{Value, json};
+use tokio::task::{self, JoinError};
 use tokio::time::{self, Instant};
 
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
+use crate::modules::theme::trial::SettingsFiles;
 use crate::util;
 use crate::util::desktop::{self, AppIndex};
 use effects::{Defaults, Tuner};
@@ -30,6 +32,7 @@ use mixer::Mixer;
 use view::Status;
 
 const LINKED_DEVICES_SOUND: &str = "link.sound";
+const SAME_SOUND_CHOSEN: &str = "audio.same_sound";
 const RETRY_AFTER_FAILED_CONNECT: Duration = Duration::from_secs(5);
 const RECONNECT_AFTER_LOST: Duration = Duration::from_secs(1);
 const LIST_TOPICS: [&str; 4] = [
@@ -137,6 +140,7 @@ fn publish(ctx: &Ctx, read: &mut endpoints::Read, in_use: &InUseWatch) {
 
 fn reply_while_missing(ctx: &Ctx, cmd: Cmd) {
     let result = match cmd.verb.as_str() {
+        SAME_SOUND_CHOSEN => Ok(json!({})),
         verb if mixer::is_mixer_verb(verb) || effects::is_effects_verb(verb) => ctx
             .acting()
             .and_then(|()| Err(CmdError::unavailable("PipeWire isn't there".into()))),
@@ -145,12 +149,22 @@ fn reply_while_missing(ctx: &Ctx, cmd: Cmd) {
     cmd.reply.send(result);
 }
 
+async fn same_sound_follows(tuner: &mut Tuner, files: &SettingsFiles) -> Result<(), JoinError> {
+    let files = files.clone();
+    match task::spawn_blocking(move || files.read_in_effect()).await? {
+        Ok(settings) => tuner.play_same_sound(settings.accessibility.same_sound),
+        Err(error) => log::warn!("audio: the same sound in both ears stays as it is: {error}"),
+    }
+    Ok(())
+}
+
 struct Connected<'a> {
     reader: &'a mut pw::Reader,
     mixer: Mixer,
     tuner: &'a mut Tuner,
     in_use: InUseWatch,
     default_source: Option<u32>,
+    choices: &'a SettingsFiles,
 }
 
 impl Connected<'_> {
@@ -205,6 +219,14 @@ impl Connected<'_> {
         self.follow_defaults(ctx, &read).await;
     }
 
+    async fn follow_same_sound(&mut self, ctx: &Ctx) -> Result<Value, CmdError> {
+        same_sound_follows(self.tuner, self.choices)
+            .await
+            .map_err(|error| CmdError::new("internal", error.to_string()))?;
+        self.publish_and_follow(ctx).await;
+        Ok(json!({}))
+    }
+
     async fn lower_to_loudest(&mut self, verb: &str, args: &Value) {
         let loud_turned_off = args.get("loud").and_then(Value::as_bool) == Some(false);
         if verb != "audio.effects.output" || !loud_turned_off {
@@ -220,6 +242,10 @@ impl Connected<'_> {
     }
 
     async fn reply(&mut self, ctx: &Ctx, cmd: Cmd) {
+        if cmd.verb == SAME_SOUND_CHOSEN {
+            let answer = self.follow_same_sound(ctx).await;
+            return cmd.reply.send(answer);
+        }
         let effects = effects::is_effects_verb(&cmd.verb);
         if !(mixer::is_mixer_verb(&cmd.verb) || effects) {
             return reply_while_missing(ctx, cmd);
@@ -265,6 +291,7 @@ fn name_of(items: &[Endpoint], default: Option<u32>) -> Option<&str> {
 
 async fn run(ctx: Ctx) -> anyhow::Result<()> {
     let mut tuner = Tuner::load();
+    let choices = SettingsFiles::of(&ctx.opts.dir);
     loop {
         publish_not_ready(&ctx, Status::Connecting);
         let mut reader = match pw::Reader::connect().await {
@@ -280,12 +307,14 @@ async fn run(ctx: Ctx) -> anyhow::Result<()> {
                 continue;
             }
         };
+        same_sound_follows(&mut tuner, &choices).await?;
         let mut connected = Connected {
             reader: &mut reader,
             mixer: Mixer::default(),
             tuner: &mut tuner,
             in_use: InUseWatch::default(),
             default_source: None,
+            choices: &choices,
         };
         let lost_because = read_until_lost(&ctx, &mut connected).await;
         log::info!(

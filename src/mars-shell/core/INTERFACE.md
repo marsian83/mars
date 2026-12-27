@@ -1075,8 +1075,8 @@ Glyphs are sent as Nerd Font code points.
   click, not a topic: Settings is a `ctl` client, so no `ui.shown` says when the page shows.
 
 ### 3.1i1 `accessibility`
-- State `accessibility {reduce_motion: b, zoom_keys: b}`: Reduce motion, and Super + Ctrl with Plus,
-  Minus and 0 zooming the screen. Each is kept as `true` under its own name in
+- State `accessibility {reduce_motion: b, zoom_keys: b, same_sound: b}`: Reduce motion, Super + Ctrl with
+  Plus, Minus and 0 zooming the screen, and the same sound in both ears. Each is kept as `true` under its own name in
   settings.toml's `[accessibility]` and absent when off. Off unless the file says `true`: a missing
   file, another value or a file that can't be read are all off.
 - Command `accessibility.set {KEY: b}`, one key at a time, writes it and publishes it before the reply.
@@ -1084,9 +1084,12 @@ Glyphs are sent as Nerd Font code points.
   can't be read or written is `failed`, and the switch stays as it was. Acting.
 - `zoom_keys`: Hyprland runs `hypr/.config/hypr/bindings/zoom.lua` again, which binds the keys or gives
   them back to the apps. Turned off while a screen is zoomed, it goes back to its normal size.
+- `same_sound`: the audio module is told (`audio.same_sound {}`: it reads the choice again) and plays half of
+  each side in both, on the default output. The reply doesn't wait for the sound to change; what goes
+  wrong is `failed` in `audio.effects`.
 - `reduce_motion`: Hyprland runs `hypr/.config/hypr/motion.lua` again after every set, for its
   animations and the plugins' `reduced_motion`.
-- When Hyprland can't be reached the answer to either is `failed` and the choice is kept: asking
+- When Hyprland can't be reached the answer to either of these two is `failed` and the choice is kept: asking
   again, or Hyprland's next start or reload, reads it.
 - Apps are told through the portal (3.1b) and two dconf keys, `enable-animations` and the
   accessibility `reduced-motion`; the keys follow the reply, which doesn't wait for them. A person's
@@ -3049,7 +3052,8 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   (`/2/bands/1/gain`, `/-` appends; an inserted stage starts from its kind's values). Numbers are
   clamped to `ranges`; anything else that doesn't make a rack is `bad_request`. Setting a whole
   stage (`/3`) to `{kind}` resets it. Also `audio.effects.output {device, balance?, loud?}`,
-  `.save {device, name}`, `.update {device, name}`, `.rename {name, to}`, `.forget {name}`, `.undo` (own presets, exactly as `camera.*` in 3.1g, the rack in place of the values), `.bypass {on, input?}`; `output` also takes the microphone's `boost` (dB, 0..24) and `hear`. Device
+  `.save {device, name}`, `.update {device, name}`, `.rename {name, to}`, `.forget {name}`, `.undo` (own presets, exactly as `camera.*` in 3.1g, the rack in place of the values), `.bypass {on, input?}`; `output` also takes the microphone's `boost` (dB, 0..24) and `hear`. `same_sound`: the same sound in both ears
+  (3.1i1) is on, for whichever output is the default. Device
   entries add `balance`, `loud`, `curve` (97 points, dB), `handles` (per stage: `[[freq, dB]]`
   for an equalizer), `transfers` (per stage: output dB for inputs `transfer_range` in 2 dB steps,
   compressor and limiter); `preset` is null when the rack is no preset's; top level adds `own_presets` (in the order they were made), `undoable`, `bypassed`.
@@ -3059,6 +3063,8 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   `audio.streams`; a browser's row may carry `site`, then also its `title`); stream rows add `balance` (-1 left .. 1 right) and `target` (the output or mic
   the app was sent to, else null) and `serial` (PipeWire's object serial). Commands `audio.route {node, to?}` (no `to`: follow the
   default), `audio.balance {node, balance}`.
+- `audio.same_sound {}` (from accessibility only, 3.1i1) reads that choice again. While it is on, `running` and
+  `live` are set for a device without effects too.
 
 ### 3.1u `terminal`
 - The terminal's prompt: the Oh My Zsh theme new zsh shells load, one of the repo's

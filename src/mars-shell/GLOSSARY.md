@@ -328,6 +328,10 @@ The one switch under which nothing travels, bounces or loops for show: things fa
 there. What tells of progress or work goes on.
 _Avoid_: reduced motion, no animations, accessibility mode
 
+**Same sound**:
+Both ears get all of a stereo sound, half of each side: for hearing with one ear, or one earbud.
+_Avoid_: mono, downmix, same in both
+
 ## Store
 
 **Store**:

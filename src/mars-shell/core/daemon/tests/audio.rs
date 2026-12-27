@@ -668,3 +668,83 @@ fn effects_run_only_for_the_default_output_and_only_when_on() {
     drop(pw);
     fs::remove_dir_all(&base).ok();
 }
+
+fn same_sound(ui: &mut Client, on: bool) {
+    ui.call("accessibility.set", json!({"same_sound": on}))
+        .unwrap()
+        .unwrap();
+}
+
+fn a_restarted_core_goes_on_with_the_chain_that_runs(core: &mut Core, bin: &Path, sound: &Path) {
+    let running = effects(core)["running"].clone();
+    let before_restart = chain_text(sound);
+    let calls_before = common::calls(bin).len();
+    core.restart();
+    eventually(LONG_WAIT, || effects(core)["running"] == running);
+    assert_eq!(chain_text(sound), before_restart);
+    let since = common::calls(bin).split_off(calls_before);
+    assert!(
+        since.iter().any(|call| call.contains(" start ")),
+        "{since:?}"
+    );
+    assert!(
+        !since.iter().any(|call| call.contains(" restart ")),
+        "{since:?}"
+    );
+}
+
+#[test]
+fn the_same_sound_in_both_ears_is_a_chain_of_its_own_that_follows_the_default_output() {
+    if !(have("pipewire") && have("pw-metadata")) {
+        eprintln!("skipped: pipewire or pw-metadata isn't installed");
+        return;
+    }
+    let base = env::temp_dir().join(format!("mars-pw-same-{}", std::process::id()));
+    let mut pw = PipeWire::start(&base.join("pw"));
+    let bin = base.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    for tool in ["wpctl", "systemctl", "pw-cli"] {
+        common::logging_script(&bin, tool, "");
+    }
+    let mut core = Core::start_with(
+        &["--modules", "accessibility,audio"],
+        &[
+            ("PIPEWIRE_RUNTIME_DIR", base.join("pw").to_str().unwrap()),
+            ("PIPEWIRE_REMOTE", ""),
+            ("PATH", bin.to_str().unwrap()),
+        ],
+    );
+    set_default_sink(&pw, "t_sink_a");
+    eventually(LONG_WAIT, || {
+        effects(&core)["devices"]["t_sink_a"].is_object()
+    });
+    assert!(common::calls(&bin).is_empty(), "off starts nothing");
+    let sound = core.dir.join("state/mars/sound");
+    let chain_on = |device: &str| {
+        chain_text(&sound).is_some_and(|text| text.contains("same_l") && text.contains(device))
+    };
+
+    same_sound(&mut core.client(Role::Ui), true);
+    eventually(LONG_WAIT, || chain_on("t_sink_a"));
+    set_default_sink(&pw, "t_sink_b");
+    eventually(LONG_WAIT, || effects(&core)["running"] == "t_sink_b");
+    assert!(chain_on("t_sink_b"));
+
+    a_restarted_core_goes_on_with_the_chain_that_runs(&mut core, &bin, &sound);
+
+    let settings = core.dir.join("home/.config/mars/settings.toml");
+    fs::write(&settings, "[accessibility]\nsame_sound = tru").unwrap();
+    pw.stop();
+    eventually(LONG_WAIT, || audio(&core)["ready"] == false);
+    pw.spawn();
+    eventually(LONG_WAIT, || audio(&core)["ready"] == true);
+    set_default_sink(&pw, "t_sink_a");
+    eventually(LONG_WAIT, || chain_on("t_sink_a"));
+    fs::write(&settings, "[accessibility]\nsame_sound = true\n").unwrap();
+
+    same_sound(&mut core.client(Role::Ui), false);
+    eventually(LONG_WAIT, || chain_text(&sound).is_none());
+    drop(core);
+    drop(pw);
+    fs::remove_dir_all(&base).ok();
+}

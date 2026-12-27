@@ -146,6 +146,7 @@ fn a_change_that_names_no_true_or_false_is_refused_and_changes_nothing() {
         json!({"reduce_motion": 1}),
         json!({"reduce_motion": null}),
         json!({"zoom_keys": "on"}),
+        json!({"same_sound": "on"}),
         json!({"reduce_motion": true, "zoom_keys": true}),
         json!({"loud": true}),
     ] {
@@ -242,7 +243,7 @@ fn the_zoom_keys_are_a_choice_of_their_own_and_only_their_file_runs_again() {
     assert_eq!(home.hyprland.heard(1), [MOTION_RUNS_AGAIN]);
     let mut page = core.client(Role::Ctl);
     done_or_unheard(page.call(SET, json!({"zoom_keys": true})).unwrap());
-    let both = json!({"reduce_motion": true, "zoom_keys": true});
+    let both = json!({"reduce_motion": true, "zoom_keys": true, "same_sound": false});
     assert_eq!(snap(&core.socket(), TOPIC), both);
     assert_eq!(
         home.hyprland.heard(2),
@@ -261,4 +262,22 @@ fn the_zoom_keys_are_a_choice_of_their_own_and_only_their_file_runs_again() {
         home.settings().unwrap(),
         "[accessibility]\nreduce_motion = true\n"
     );
+}
+
+#[test]
+fn the_same_sound_is_kept_across_a_restart_and_is_no_matter_for_hyprland() {
+    let home = Home::with_settings("same-sound", SPACED_BY_HAND);
+    let mut core = home.core();
+    for on in [true, false] {
+        let mut page = core.client(Role::Ctl);
+        page.call(SET, json!({ "same_sound": on }))
+            .unwrap()
+            .unwrap();
+        assert_eq!(snap(&core.socket(), TOPIC)["same_sound"], on);
+        core.restart();
+        assert_eq!(snap(&core.socket(), TOPIC)["same_sound"], on);
+        assert_eq!(home.settings().unwrap().contains("same_sound = true"), on);
+    }
+    assert!(home.settings().unwrap().starts_with(SPACED_BY_HAND));
+    assert_eq!(home.hyprland.asked(), Vec::<String>::new());
 }

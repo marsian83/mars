@@ -1,3 +1,5 @@
+mod stereo;
+
 use std::mem;
 
 use super::graph::{Graph, Link, Plugin, Port, Source};
@@ -350,33 +352,6 @@ impl Builder {
                 ("Makeup gain (dB)", boost),
             ],
         );
-    }
-
-    fn width(&mut self, prefix: &str, side_db: f64) {
-        if self.channels != Channels::Stereo {
-            return;
-        }
-        let side = from_db(side_db);
-        let own = f64::midpoint(1.0, side);
-        let other = (1.0 - side) / 2.0;
-        let taps = mem::take(&mut self.taps);
-        let mut outs = Vec::new();
-        for (index, suffix) in self.channels.suffixes().iter().enumerate() {
-            let gains = if index == 0 {
-                [own, other]
-            } else {
-                [other, own]
-            };
-            let node = self.add(
-                format!("{prefix}_{suffix}"),
-                Source::Builtin("mixer"),
-                vec![("Gain 1", gains[0]), ("Gain 2", gains[1])],
-            );
-            self.link(taps[0].clone(), Port::of(&node, "In 1"));
-            self.link(taps[1].clone(), Port::of(&node, "In 2"));
-            outs.push(Port::of(&node, "Out"));
-        }
-        self.taps = outs;
     }
 
     fn harmonic_layer(&mut self, prefix: &str, amount_db: f64, split: f64, layer: Layer) {

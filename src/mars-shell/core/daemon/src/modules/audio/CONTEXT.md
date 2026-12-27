@@ -157,7 +157,7 @@ with LSP plugins 50 MB and 3.4-4.8 %.
   slot that was switched on is remembered by serial, so a slot that comes back (a PipeWire
   restart, which also drops its metadata) is switched on again; `start_in` notes the serial it
   replaces so the dying node isn't taken for the new one.
-- Flat (or every effect off) switches the effects off, then the front: apps move straight to the
+- With nothing left to play (Flat or every effect off, and no balance, boost or same sound) it switches the effects off, then the front: apps move straight to the
   device (in that order, or apps would land on the effects). The slot rests and stops; the
   front stays up, switched off, ready for the next preset.
 - How to check a change here: a private rig. Its own
@@ -174,7 +174,8 @@ with LSP plugins 50 MB and 3.4-4.8 %.
   `harmonicGen`, `gate`; noise removal is rnnoise's LADSPA (`noise-suppression-for-voice`,
   `noise_suppressor_mono`). The builtins have no compressor or limiter. The leveler is sc4m at
   8:1 with makeup; the de-esser splits at its frequency (LR4) and compresses only the top.
-  A rack that needs a missing swh file isn't started (`missing` names the files).
+  A rack that needs a missing swh file doesn't play (`missing` names the files), but what isn't an effect
+  does: balance, boost and the same sound in both ears.
 - Gain-reduction meters can't be shown: filter-chain doesn't expose a plugin's output controls
   (sc4's "Gain reduction" is in neither Props nor PropInfo). A plugin of our own wouldn't change
   that.
@@ -199,6 +200,22 @@ with LSP plugins 50 MB and 3.4-4.8 %.
   effects) is a chain too. "Above 100%" is no gain in the chain: a device's `loudest` (1.53 or
   1.0, from `Tuning::loudest`) lets the panel's slider, the volume keys and the OSD reach it.
   Turning it off lowers a device that is above 1.0 to 1.0 at once.
+- The same sound in both ears (settings.toml's `[accessibility] same_sound`) is two mixers just before
+  the balance, each half of left and half of right, so the balance still decides how loud each ear is.
+  It belongs to the person and not to an output: whichever output is the default gets it, and with
+  no effects it is a chain of its own. While it is off the chain has no such node, so
+  switching it is a swap. Halves can't clip; a sound that is the same on both sides stays as loud
+  as it was, one that is only on one side is 6 dB quieter in that ear, and one that is
+  opposite on the two sides cancels out, as on any mono speaker.
+  WirePlumber's own setting (`node.features.audio.mono`) mixes in the device, behind the
+  balance: with the balance at one end both ears went silent for a sound on the other side
+  (measured), so it isn't used. What ours doesn't reach is an app sent to an output that isn't
+  the default one: like all tuning, it is only in front of the default.
+  A settings.toml that can't be read leaves it as it was. A new default output plays unmixed until its slot
+  runs, as it plays untuned until then. Settings > Activity's Sound effects stops the chain, this one too.
+  An app's own balance is a volume per side before the mix, so it can only make the app quieter then: the
+  Sound panel holds that slider still. Once a chain has run, its front stays after the switch goes off, as
+  after effects do; someone who never turned it on has none.
 - Hold to hear it untuned switches the live effects slot off (the front then goes straight to the
   device) and back on at let go. A swap switches the new slot on, so it is never left bypassed. A dev or test core has its own scratch XDG_STATE_HOME, and only a
   core that may act runs the chain.

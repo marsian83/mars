@@ -10,7 +10,8 @@ use crate::mailbox::CmdError;
 use crate::module::Ctx;
 use crate::modules::hypr::socket;
 use crate::modules::theme::settings_file::{
-    ACCESSIBILITY_REDUCE_MOTION, ACCESSIBILITY_ZOOM_KEYS, AccessibilitySetting,
+    ACCESSIBILITY_REDUCE_MOTION, ACCESSIBILITY_SAME_SOUND, ACCESSIBILITY_ZOOM_KEYS,
+    AccessibilitySetting,
 };
 use crate::modules::theme::trial::SettingsFiles;
 
@@ -58,11 +59,15 @@ impl<'run> Switch<'run> {
         let change = Change::asked(args)?;
         let chosen = saving::saved(&self.files, change).await?;
         self.publish(chosen);
-        let hyprland = match change {
+        let told = match change {
             Change::ReduceMotion(_) => self.motion_follows(chosen).await,
             Change::ZoomKeys(_) => socket::config_file_runs_again(ZOOM_KEYS_FILE).await,
+            Change::SameSound(_) => {
+                self.ctx.hub.tell("audio", "audio.same_sound", json!({}));
+                Ok(())
+            }
         };
-        hyprland.map_err(|error| CmdError::new("failed", error.to_string()))
+        told.map_err(|error| CmdError::new("failed", error.to_string()))
     }
 
     async fn motion_follows(&self, chosen: AccessibilitySetting) -> io::Result<()> {
@@ -80,6 +85,7 @@ impl<'run> Switch<'run> {
             json!({
                 ACCESSIBILITY_REDUCE_MOTION: chosen.reduce_motion,
                 ACCESSIBILITY_ZOOM_KEYS: chosen.zoom_keys,
+                ACCESSIBILITY_SAME_SOUND: chosen.same_sound,
             }),
         );
     }

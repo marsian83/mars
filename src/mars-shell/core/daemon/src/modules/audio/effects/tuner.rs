@@ -45,6 +45,12 @@ enum Loses {
     Nothing,
 }
 
+#[derive(Default)]
+struct Playing {
+    wanted: Option<Wanted>,
+    missing: Vec<&'static str>,
+}
+
 pub(in super::super) struct Tuner {
     saved_at: PathBuf,
     saved: Saved,
@@ -54,6 +60,7 @@ pub(in super::super) struct Tuner {
     bypassed: Option<u32>,
     missing: Vec<&'static str>,
     failed: Option<String>,
+    same_sound: bool,
 }
 
 #[must_use]
@@ -188,7 +195,12 @@ impl Tuner {
             bypassed: None,
             missing: Vec::new(),
             failed: None,
+            same_sound: false,
         }
+    }
+
+    pub(in super::super) fn play_same_sound(&mut self, on: bool) {
+        self.same_sound = on;
     }
 
     pub(in super::super) async fn command(
@@ -228,44 +240,57 @@ impl Tuner {
         Ok(())
     }
 
-    fn wanted(&self, device: Option<&str>, direction: Direction) -> Option<Wanted> {
-        let device = device?;
-        let tuning = self.saved.tuning(device);
-        let frame = match direction {
+    fn frame(&self, tuning: &Tuning, direction: Direction) -> Frame {
+        match direction {
             Direction::Output => Frame {
+                same_sound: self.same_sound,
                 balance: tuning.balance,
                 ..Frame::OUTPUT
             },
             Direction::Input => Frame {
                 channels: Channels::Mono,
+                same_sound: false,
                 balance: 0.0,
                 boost_db: tuning.boost,
                 heard: tuning.hear,
             },
+        }
+    }
+
+    fn playing(&self, device: Option<&str>, direction: Direction) -> Playing {
+        let Some(device) = device else {
+            return Playing::default();
         };
-        let hear = frame.heard;
-        let graph = graph::compile(&tuning.rack, frame)?;
-        Some(Wanted {
-            device: device.to_string(),
-            graph,
-            hear,
-        })
+        let tuning = self.saved.tuning(device);
+        let frame = self.frame(&tuning, direction);
+        let tuned = graph::compile(&tuning.rack, frame);
+        let missing = tuned
+            .as_ref()
+            .map(chain::missing_plugins)
+            .unwrap_or_default();
+        let graph = if missing.is_empty() {
+            tuned
+        } else {
+            graph::compile(&[], frame)
+        };
+        Playing {
+            wanted: graph.map(|graph| Wanted {
+                device: device.to_string(),
+                graph,
+                hear: frame.heard,
+            }),
+            missing,
+        }
     }
 
     pub(in super::super) async fn follow(&mut self, defaults: Defaults<'_>, model: &Model) {
-        let output = self.wanted(defaults.output, Direction::Output);
-        let input = self.wanted(defaults.input, Direction::Input);
-        let mut missing: Vec<&'static str> = [&output, &input]
-            .into_iter()
-            .flatten()
-            .flat_map(|w| chain::missing_plugins(&w.graph))
-            .collect();
+        let output = self.playing(defaults.output, Direction::Output);
+        let input = self.playing(defaults.input, Direction::Input);
+        let mut missing = [output.missing, input.missing].concat();
         missing.sort_unstable();
         missing.dedup();
-        let usable =
-            |wanted: Option<Wanted>| wanted.filter(|w| chain::missing_plugins(&w.graph).is_empty());
-        let output_done = self.output.apply(usable(output), model).await;
-        let input_done = self.input.apply(usable(input), model).await;
+        let output_done = self.output.apply(output.wanted, model).await;
+        let input_done = self.input.apply(input.wanted, model).await;
         self.missing = missing;
         self.failed = match output_done.and(input_done) {
             Ok(()) => None,
@@ -331,6 +356,7 @@ impl Tuner {
             "bypassed": self.bypassed.is_some() && self.bypassed == live_node,
             "bypassed_input": self.bypassed.is_some() && self.bypassed == live_input,
             "listening_live": listening.is_some() && live_input.is_some(),
+            "same_sound": self.same_sound,
             "missing": self.missing,
             "failed": self.failed,
         })

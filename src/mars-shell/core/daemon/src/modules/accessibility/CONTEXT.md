@@ -8,6 +8,10 @@ mars-zoom's), so core only keeps the choice and has that file run again. Nothing
 Hyprland read the file itself. A core stopped between writing the choice and telling Hyprland leaves the
 keys as they were until Hyprland reloads or the switch is set again.
 
+The same sound in both ears is a step of the audio module's output chain (its CONTEXT.md). That module
+reads the choice itself, each time it finds PipeWire and when it is told `audio.same_sound`, so a core that starts with
+it on finds the chain it left running and doesn't rebuild it.
+
 ## Reduce motion
 
 apps.rs sets the two dconf keys apps read. The person's own values, "never set" included, go into

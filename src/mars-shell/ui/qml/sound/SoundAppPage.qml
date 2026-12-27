@@ -17,6 +17,7 @@ Page {
     readonly property var devices: (recording ? sources : sinks).list
     readonly property var current: panel.audioState[recording ? "source" : "sink"] ?? null
     readonly property var balanceRange: [-1, 1]
+    readonly property bool sameSound: !!panel.effectsState.same_sound && !!app && (!app.target || app.target === current?.name)
 
     function route(to: var): void {
         Core.call("audio.route", to === null ? { node: panel.appNode } : { node: panel.appNode, to: to }, Core.logged("sound: route"))
@@ -73,9 +74,14 @@ Page {
                 label: "Balance"
                 unit: "balance"
                 range: page.balanceRange
+                enabled: !page.sameSound
                 current: page.app ? page.app.balance : 0
                 onMoved: v => Core.send("audio.balance", { node: page.panel.appNode, balance: v })
             }
+        }
+        Footer {
+            visible: !page.recording && page.sameSound
+            text: "Both ears get the same sound, so an app's own balance only makes it quieter."
         }
         EmptyState {
             visible: page.app === null

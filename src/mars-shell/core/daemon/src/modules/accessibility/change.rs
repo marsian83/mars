@@ -2,20 +2,22 @@ use serde_json::Value;
 
 use crate::mailbox::CmdError;
 use crate::modules::theme::settings_file::{
-    ACCESSIBILITY_REDUCE_MOTION, ACCESSIBILITY_ZOOM_KEYS, AccessibilitySetting, Entry,
+    ACCESSIBILITY_REDUCE_MOTION, ACCESSIBILITY_SAME_SOUND, ACCESSIBILITY_ZOOM_KEYS,
+    AccessibilitySetting, Entry,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Change {
     ReduceMotion(bool),
     ZoomKeys(bool),
+    SameSound(bool),
 }
 
 impl Change {
     pub(super) fn asked(args: &Value) -> Result<Change, CmdError> {
         let refused = || {
             CmdError::bad_request(format!(
-                "one of {ACCESSIBILITY_REDUCE_MOTION} and {ACCESSIBILITY_ZOOM_KEYS}: true or false"
+                "one of {ACCESSIBILITY_REDUCE_MOTION}, {ACCESSIBILITY_ZOOM_KEYS} and {ACCESSIBILITY_SAME_SOUND}: true or false"
             ))
         };
         let mut asked = args.as_object().ok_or_else(refused)?.iter();
@@ -25,6 +27,7 @@ impl Change {
         match key.as_str() {
             ACCESSIBILITY_REDUCE_MOTION => Ok(Change::ReduceMotion(*on)),
             ACCESSIBILITY_ZOOM_KEYS => Ok(Change::ZoomKeys(*on)),
+            ACCESSIBILITY_SAME_SOUND => Ok(Change::SameSound(*on)),
             _ => Err(refused()),
         }
     }
@@ -39,6 +42,10 @@ impl Change {
                 zoom_keys,
                 ..before
             },
+            Change::SameSound(same_sound) => AccessibilitySetting {
+                same_sound,
+                ..before
+            },
         }
     }
 
@@ -46,6 +53,7 @@ impl Change {
         let (key, on) = match self {
             Change::ReduceMotion(on) => (ACCESSIBILITY_REDUCE_MOTION, on),
             Change::ZoomKeys(on) => (ACCESSIBILITY_ZOOM_KEYS, on),
+            Change::SameSound(on) => (ACCESSIBILITY_SAME_SOUND, on),
         };
         (key, if on { Entry::Flag(true) } else { Entry::Absent })
     }

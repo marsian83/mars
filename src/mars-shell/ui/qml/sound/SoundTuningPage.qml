@@ -16,6 +16,9 @@ Page {
     readonly property bool mic: panel.tunedIsMic
     readonly property bool running: mic ? effects.listening === panel.tuned && !!effects.listening_live
                                         : effects.running === panel.tuned && !!effects.live
+    readonly property bool effectsOn: panel.rack.some(stage => stage.on)
+    readonly property bool sameSound: !mic && !!effects.same_sound
+    readonly property bool hasTuning: effectsOn || !sameSound || !!tuning?.balance
     readonly property bool bypassed: mic ? !!effects.bypassed_input : !!effects.bypassed
 
     function status(): string {
@@ -23,8 +26,8 @@ Page {
             return "Effects need swh-plugins, which isn't installed. setup.sh installs it."
         if (effects.failed)
             return effects.failed
-        if (!panel.rack.some(stage => stage.on))
-            return "No effects are on, so nothing runs."
+        if (!effectsOn)
+            return sameSound ? "No effects are on. Both ears still get the same sound." : "No effects are on, so nothing runs."
         if (mic)
             return effects.listening === panel.tuned ? "" : "Voice effects run while this is the microphone."
         return effects.running === panel.tuned ? "" : "Effects run while this is the output."
@@ -113,7 +116,7 @@ Page {
             SettingsRow {
                 visible: page.panel.rack.length === 0
                 title: "No Effects"
-                sub: page.mic ? "Apps hear the microphone untouched" : `Sound goes to ${page.panel.deviceLabel(page.panel.tuned)} untouched`
+                sub: page.mic ? "Apps hear the microphone untouched" : `Sound goes to ${page.panel.deviceLabel(page.panel.tuned)} ${page.sameSound ? "the same in both ears" : "untouched"}`
                 faded: true
             }
             SettingsRow {
@@ -126,10 +129,11 @@ Page {
         }
         Footer { visible: text !== ""; text: page.status() }
 
-        Gap { visible: page.running }
+        Gap { visible: untuned.visible }
         Button {
+            id: untuned
             objectName: "sound.untuned"
-            visible: page.running
+            visible: page.running && page.hasTuning
             width: parent.width
             text: page.mic ? (page.bypassed ? "Apps Hear the Raw Mic" : "Hold for the Raw Mic")
                            : (page.bypassed ? "Playing Untuned" : "Hold to Hear It Untuned")

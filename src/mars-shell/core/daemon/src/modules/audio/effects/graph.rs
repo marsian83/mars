@@ -55,6 +55,7 @@ pub(super) struct Graph {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Frame {
     pub channels: Channels,
+    pub same_sound: bool,
     pub balance: f64,
     pub boost_db: f64,
     pub heard: bool,
@@ -63,13 +64,17 @@ pub(super) struct Frame {
 impl Frame {
     pub(super) const OUTPUT: Frame = Frame {
         channels: Channels::Stereo,
+        same_sound: false,
         balance: 0.0,
         boost_db: 0.0,
         heard: false,
     };
 
     fn is_plain(&self) -> bool {
-        self.balance.abs() < f64::EPSILON && self.boost_db.abs() < f64::EPSILON && !self.heard
+        self.balance.abs() < f64::EPSILON
+            && self.boost_db.abs() < f64::EPSILON
+            && !self.heard
+            && !self.same_sound
     }
 }
 
@@ -85,6 +90,9 @@ pub(super) fn compile(rack: &[Stage], frame: Frame) -> Option<Graph> {
     }
     for (index, effect) in playing.into_iter().enumerate() {
         builder.effect(&format!("s{index}"), effect);
+    }
+    if frame.same_sound {
+        builder.same_sound();
     }
     builder.balance(frame.balance);
     Some(builder.finish())
@@ -292,11 +300,72 @@ mod tests {
     }
 
     #[test]
+    fn the_same_sound_alone_makes_a_chain_that_ends_in_the_balance() {
+        let same = Frame {
+            same_sound: true,
+            ..Frame::OUTPUT
+        };
+        let graph = compile(&[], same).unwrap();
+        let halves = vec![("Gain 1", 0.5), ("Gain 2", 0.5)];
+        for side in ["same_l", "same_r"] {
+            let mixer = graph.plugins.iter().find(|p| p.name == side).unwrap();
+            assert_eq!(mixer.controls, halves);
+            let fed: Vec<String> = graph
+                .links
+                .iter()
+                .filter(|link| link.to.node == side)
+                .map(|link| link.from.path())
+                .collect();
+            assert_eq!(fed, ["in_l:Out", "in_r:Out"]);
+        }
+        assert_eq!(
+            graph.outputs,
+            [Port::of("balance_l", "Out"), Port::of("balance_r", "Out")]
+        );
+        let moved = Frame {
+            balance: 1.0,
+            ..same
+        };
+        assert!(compile(&[], moved).unwrap().same_shape(&graph));
+    }
+
+    #[test]
+    fn the_same_sound_comes_after_the_effects_and_is_no_part_of_a_chain_without_it() {
+        let rack = Preset::Warm.rack();
+        let apart = compile(&rack, Frame::OUTPUT).unwrap();
+        assert!(!apart.plugins.iter().any(|p| p.name.starts_with("same")));
+        let same = Frame {
+            same_sound: true,
+            ..Frame::OUTPUT
+        };
+        let same = compile(&rack, same).unwrap();
+        let names = |graph: &Graph| -> Vec<String> {
+            graph.plugins.iter().map(|p| p.name.clone()).collect()
+        };
+        let (before_balance, balance) = names(&apart).split_last_chunk::<2>().map_or_else(
+            || (Vec::new(), Vec::new()),
+            |(effects, balance)| (effects.to_vec(), balance.to_vec()),
+        );
+        let mixers = vec!["same_l".to_string(), "same_r".to_string()];
+        assert_eq!(names(&same), [before_balance, mixers, balance].concat());
+        let into = |graph: &Graph, node: &str| -> Vec<String> {
+            let links = graph.links.iter().filter(|link| link.to.node == node);
+            links.map(|link| link.from.path()).collect()
+        };
+        let last_effects = [into(&apart, "balance_l"), into(&apart, "balance_r")].concat();
+        assert_eq!(into(&same, "same_l"), last_effects);
+        assert_eq!(into(&same, "same_r"), last_effects);
+        assert_eq!(into(&same, "balance_l"), ["same_l:Out"]);
+        assert_eq!(into(&same, "balance_r"), ["same_r:Out"]);
+    }
+
+    #[test]
     fn a_microphone_chain_is_one_channel() {
         let voice = compile(
             &Preset::Voice.rack(),
             Frame {
                 channels: Channels::Mono,
+                same_sound: false,
                 balance: 0.0,
                 boost_db: 6.0,
                 heard: false,
