@@ -1,10 +1,14 @@
 // Send to a linked phone or tablet from the right-click menu: a link, an image, the selected text,
-// or the page when there is none of those. mars-core sends it (link.send), as the Devices panel
-// does. With one device linked the item names it, with more it opens a list, with none it isn't
-// there.
+// or the page when there is none of those. With one device linked the item names it, with more it
+// opens a list, with none it isn't there.
+//
+// On the page of a video there is one more: the page goes with the second the video is at, so it
+// continues there, and it stops here. The page's part (send-to-device-page.sys.mjs) knows the second.
 
-import { follow, leave, run } from "resource://mars/mars-core.sys.mjs";
+import { followDevices, linkedDevices, sendTo } from "resource://mars/devices.sys.mjs";
+import { inEveryPage } from "resource://mars/pages.sys.mjs";
 import { inEveryWindow } from "resource://mars/windows.sys.mjs";
+import { isVideoPage, videoAt } from "resource://mars/features/video-links.sys.mjs";
 
 const { PrivateBrowsingUtils } = ChromeUtils.importESModule(
   "resource://gre/modules/PrivateBrowsingUtils.sys.mjs"
@@ -13,7 +17,6 @@ const { XPCOMUtils } = ChromeUtils.importESModule("resource://gre/modules/XPCOMU
 
 const lazy = {};
 XPCOMUtils.defineLazyServiceGetters(lazy, {
-  alerts: ["@mozilla.org/alerts-service;1", Ci.nsIAlertsService],
   fileNames: ["@mozilla.org/mime;1", Ci.nsIMIMEService],
   temporaryFiles: [
     "@mozilla.org/uriloader/external-helper-app-service;1",
@@ -22,13 +25,15 @@ XPCOMUtils.defineLazyServiceGetters(lazy, {
   trackers: ["@mozilla.org/url-query-string-stripper;1", Ci.nsIURLQueryStringStripper],
 });
 
+const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+
+const ANSWER_MS = 1000;
 const MENU = "contentAreaContextMenu";
 const ITEM_CLASS = "mars-send-to-device";
 const WORDS = "mars";
 const ICON = "resource://mars/icons/mars-link.svg";
 
-const linkedDevices = () =>
-  (follow("link")?.devices ?? []).filter(device => device.link !== "");
+export class MarsSendToDeviceParent extends JSWindowActorParent {}
 
 const isWebAddress = address => /^https?:/i.test(address ?? "");
 
@@ -105,42 +110,61 @@ async function savedImage(menu) {
   return { urls: [Services.io.newFileURI(file).spec] };
 }
 
+// Null when the page doesn't answer: it is gone, or too busy to.
+async function askPage(browser, question) {
+  try {
+    const page = browser.browsingContext.currentWindowGlobal.getActor("MarsSendToDevice");
+    return await Promise.race([
+      page.sendQuery(question),
+      new Promise(resolve => setTimeout(resolve, ANSWER_MS, null)),
+    ]);
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+}
+
+// These sites go to the next video in the same page, so which one it is is read when it is sent.
+const videoIn = browser => ({
+  label: place => `Continue Video on ${place}`,
+  content: async () => {
+    const address = withoutTrackers(browser.currentURI.spec);
+    return { urls: [videoAt(address, await askPage(browser, "Second"))] };
+  },
+  sent: () => askPage(browser, "Pause"),
+});
+
+const sending = (name, content) => ({ label: place => `Send ${name} to ${place}`, content });
+
 // What the menu was opened on: the item's words, and how to get what it sends
 function thingsUnder(menu) {
   const things = [];
   if (menu.onLink && isWebAddress(menu.linkURL)) {
     const { linkURL } = menu;
-    things.push({ name: "Link", content: () => ({ urls: [withoutTrackers(linkURL)] }) });
+    things.push(sending("Link", () => ({ urls: [withoutTrackers(linkURL)] })));
   }
   if (menu.onImage && /^(https?|data):/i.test(menu.mediaURL)) {
-    things.push({ name: "Image", content: () => savedImage(menu) });
+    things.push(sending("Image", () => savedImage(menu)));
   }
   if (menu.isTextSelected && !things.length) {
     const text = menu.selectionInfo.fullText;
-    things.push({ name: "Selected Text", content: () => ({ text }) });
+    things.push(sending("Selected Text", () => ({ text })));
   }
   const page = menu.browser.currentURI.spec;
   if (!things.length && !menu.onEditable && isWebAddress(page)) {
-    things.push({ name: "Page", content: () => ({ urls: [withoutTrackers(page)] }) });
+    if (isVideoPage(page)) {
+      things.push(videoIn(menu.browser));
+    }
+    things.push(sending("Page", () => ({ urls: [withoutTrackers(page)] })));
   }
   return things;
 }
 
 async function send(window, thing, device) {
-  try {
-    await run("link.send", { key: device.key, ...(await thing.content()) });
-  } catch (error) {
-    console.error(error);
-    const alert = Cc["@mozilla.org/alert-notification;1"].createInstance(
-      Ci.nsIAlertNotification
-    );
-    alert.initWithObject({
-      title: `Couldn't send to ${device.name}`,
-      text: error.message,
-    });
-    lazy.alerts.showAlert(alert);
+  if (!(await sendTo(device, thing.content))) {
     return;
   }
+  thing.sent?.();
   if (!window.closed) {
     window.gZenUIManager.showToast("mars-sent", { l10nArgs: { device: device.name } });
   }
@@ -154,7 +178,7 @@ function itemFor(document, thing, devices) {
     return item;
   };
   if (devices.length === 1) {
-    const item = sender(`Send ${thing.name} to ${devices[0].name}`, devices[0]);
+    const item = sender(thing.label(devices[0].name), devices[0]);
     item.classList.add("menuitem-iconic");
     item.setAttribute("image", ICON);
     return item;
@@ -162,7 +186,7 @@ function itemFor(document, thing, devices) {
   const menu = document.createXULElement("menu");
   menu.classList.add("menu-iconic");
   menu.setAttribute("image", ICON);
-  menu.setAttribute("label", `Send ${thing.name} to Device`);
+  menu.setAttribute("label", thing.label("Device"));
   const list = document.createXULElement("menupopup");
   list.append(...devices.map(device => sender(device.name, device)));
   menu.append(list);
@@ -199,8 +223,8 @@ function showItems(event) {
 }
 
 export function start(undo) {
-  follow("link");
-  undo(leave);
+  undo(followDevices());
+  undo(inEveryPage("SendToDevice", "send-to-device", []));
   L10nRegistry.getInstance().registerSources([
     new L10nFileSource(WORDS, "app", ["en-US"], "resource://mars/localization/{locale}/"),
   ]);

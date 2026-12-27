@@ -19,6 +19,8 @@ let retry = 0;
 let retryAfter = FIRST_RETRY_MS;
 const waiting = new Map();
 const topics = new Map();
+// how many follow each topic
+const followers = new Map();
 
 // A JSON merge patch (RFC 7396): how core sends a change of a topic
 function patched(value, patch) {
@@ -65,11 +67,16 @@ function heard(message) {
     case "welcome":
       retryAfter = FIRST_RETRY_MS;
       break;
+    // what core sent before it heard that nobody follows a topic any more comes late
     case "snap":
-      topics.set(message.topic, message.data);
+      if (topics.has(message.topic)) {
+        topics.set(message.topic, message.data);
+      }
       break;
     case "set":
-      topics.set(message.topic, patched(topics.get(message.topic), message.data));
+      if (topics.has(message.topic)) {
+        topics.set(message.topic, patched(topics.get(message.topic), message.data));
+      }
       break;
     case "ok":
     case "err":
@@ -119,8 +126,9 @@ function connect() {
   }
 }
 
-// The value a state topic has now: null until core has sent it, and while core is away.
+// Follows a state topic, and gives back what stops it.
 export function follow(topic) {
+  followers.set(topic, (followers.get(topic) ?? 0) + 1);
   const isNew = !topics.has(topic);
   if (isNew) {
     topics.set(topic, null);
@@ -130,8 +138,11 @@ export function follow(topic) {
   } else if (isNew) {
     say({ t: "sub", topics: [topic] });
   }
-  return topics.get(topic);
+  return () => leave(topic);
 }
+
+// What a followed topic has now: null until core has sent it, and while core is away.
+export const latest = topic => topics.get(topic) ?? null;
 
 // Runs a command. Rejects with the sentence core would show for what went wrong.
 export function run(command, args) {
@@ -143,9 +154,19 @@ export function run(command, args) {
   });
 }
 
-// Follows nothing any more. A command that is under way still gets its answer.
-export function leave() {
-  topics.clear();
+// A command that is under way still gets its answer.
+function leave(topic) {
+  followers.set(topic, followers.get(topic) - 1);
+  if (followers.get(topic)) {
+    return;
+  }
+  topics.delete(topic);
+  if (topics.size) {
+    if (connection) {
+      say({ t: "unsub", topics: [topic] });
+    }
+    return;
+  }
   clearTimeout(retry);
   closeUnused();
 }
