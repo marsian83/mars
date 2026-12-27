@@ -1,3 +1,4 @@
+#include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -243,6 +244,38 @@ private Q_SLOTS:
         bar.advance(kFrame);
         QCOMPARE(bar.data(bar.index(0), bar.roleNames().key("shownX")).toDouble(), 8);
         QVERIFY(bar.ground() > 0.4 && bar.ground() < 1);
+    }
+
+    void aCoverIsDrawnInPlaceAndOnlyFades_data()
+    {
+        QTest::addColumn<bool>("reduced");
+        QTest::addColumn<double>("progress");
+        QTest::addColumn<double>("at");
+        QTest::addColumn<double>("opacity");
+        QTest::addColumn<bool>("fading");
+        QTest::newRow("off, on its way") << false << 0.4 << 0.4 << 1.0 << false;
+        QTest::newRow("off, past its end") << false << 1.1 << 1.1 << 1.0 << false;
+        QTest::newRow("on, away") << true << 0.0 << 1.0 << 0.0 << false;
+        QTest::newRow("on, on its way") << true << 0.4 << 1.0 << 0.4 << true;
+        QTest::newRow("on, almost there") << true << 0.999 << 1.0 << 0.999 << true;
+        QTest::newRow("on, there") << true << 1.0 << 1.0 << 1.0 << false;
+        QTest::newRow("on, pulled past its end") << true << 1.1 << 1.0 << 1.0 << false;
+        QTest::newRow("on, thrown back past its start") << true << -0.1 << 1.0 << 0.0 << false;
+    }
+
+    void aCoverIsDrawnInPlaceAndOnlyFades()
+    {
+        QFETCH(bool, reduced);
+        QFETCH(double, progress);
+        QQmlEngine engine;
+        QQmlComponent component(&engine, "Mars", "CoverPose");
+        const std::unique_ptr<QObject> pose(
+            component.createWithInitialProperties({{"progress", progress}}));
+        QVERIFY2(pose, qPrintable(component.errorString()));
+        Motion::instance()->setReduced(reduced);
+        QTEST(pose->property("at").toDouble(), "at");
+        QTEST(pose->property("opacity").toDouble(), "opacity");
+        QTEST(pose->property("fading").toBool(), "fading");
     }
 
     void theWindowsOwnFramesLandIt()

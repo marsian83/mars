@@ -268,14 +268,21 @@ LayerSurface {
             target: panel.tracking ? 1 : 0
         }
 
+        CoverPose {
+            id: pose
+            progress: camera.value
+        }
+
         OverviewStage {
             id: stage
             anchors.fill: parent
+            opacity: pose.opacity
+            layer.enabled: pose.fading
             overview: panel
             capture: panel.capture
-            zoom: camera.value
-            grip: panel.pinching ? pinch.grip : hold.value
-            offset: panel.pinching ? pinch.offset : Qt.point(0, 0)
+            zoom: pose.at
+            grip: !pose.travels ? 0 : panel.pinching ? pinch.grip : hold.value
+            offset: pose.travels && panel.pinching ? pinch.offset : Qt.point(0, 0)
             wallpaper: panel.wallpaperTopic.data
         }
 

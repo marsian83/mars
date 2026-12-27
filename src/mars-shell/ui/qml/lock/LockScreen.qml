@@ -32,7 +32,7 @@ QtObject {
     readonly property bool fingerWaiting: unlockTopic.data.state === "waiting"
     readonly property bool fingerReading: fingerWaiting && unlockTopic.data.reading === true
     readonly property real stretchGive: 0.55
-    readonly property bool barTimeAway: veiled && drawnVeilFaces.length > 0
+    readonly property bool barTimeAway: veiled && drawnVeilFaces.some(face => face.pose.travels)
     readonly property bool compositorLocked: !!sessionTopic.data.compositor_locked
     readonly property bool musicPlaying: notes.showsMusic && (nowTopic.data.title ?? "") !== ""
                                          && (nowTopic.data.status === "Playing" || nowTopic.data.status === "Paused")
@@ -476,6 +476,8 @@ QtObject {
 
             LockFace {
                 id: veilFace
+                opacity: pose.opacity
+                layer.enabled: pose.fading
                 output: veil.modelData
                 width: veil.width
                 height: veil.height

@@ -71,6 +71,9 @@ veil shows (the bar registers its icons after the faces are made). Hyprland must
   fingers. Only once it has settled at 1, identical to a lock surface
   at rest, does `SessionLock.lock()` run; Hyprland keeps drawing the veil until our lock surfaces
   have drawn, then the lock. At `Locked` the veils go. A refused lock takes the veil back off.
+- With Reduce motion on a veil's face is drawn as the lock's at rest and `cover` is its opacity
+  (`CoverPose`), so the bar keeps its own time under it. Only a veil binds it: a lock surface never has
+  an opacity, whatever `cover` is.
 - Out: an accepted password or finger maps veils at 1 behind the lock and waits for each to swap
   a frame, then unlocks (an accept that lands while the stage is still `Locking` unlocks once
   `Locked` arrives): the next frame Hyprland draws is the veil, and it springs to 0, the

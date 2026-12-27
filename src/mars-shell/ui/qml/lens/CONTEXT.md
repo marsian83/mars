@@ -23,6 +23,9 @@ Everything chosen is in "doc" coordinates: logical px of the frozen shot. The ca
 - The wash's drift moves about 0.3 px a frame at 120 Hz, so its ticker runs at 25 Hz
   (`FrameTicker.interval`); a still wash draws nothing.
 
+With Reduce motion on (`CoverPose`) the card is at its size, corners and place from the start and
+only fades in with the wash; the wash and the aura stand still, the sheet's spinner says it is busy.
+
 ## Behaviour
 
 - `lowLatency` (`src/shell/CONTEXT.md`, "Frame pacing"): the stroke is drawn under the pointer,

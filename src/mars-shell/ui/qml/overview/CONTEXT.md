@@ -16,6 +16,9 @@ fingers (`hypr.rise`) and the acts (`hypr.focus_window`, `hypr.focus_workspace`,
   ease-out quart, closing 240 ms ease-in-out cubic; let go mid-swipe, the rest of the way at
   that pace (at least 120 ms, ease-out). Fingers are chased at 25/s (`Zoom.follow`), stretched
   past the grid by a quarter, up to 1.12. `Zoom` is in src/motion.
+- With Reduce motion on the grid fades in where it stands and the zoom's value is its opacity
+  (`CoverPose`), same times and same fingers; grip and offset are 0. mars-pinch then draws no shrinking
+  desktop, so the screen stays as it is until this window shows.
 - The window shows once the screen capture arrived (or after 300 ms), and the zoom starts at
   its first frame, so the first frame is the screen exactly.
 - The current card shows the screenshot until every window of it in view has a live frame

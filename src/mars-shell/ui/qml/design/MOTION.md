@@ -177,6 +177,16 @@ crossfades, as under reduced motion (`fades`).
 - A source destroyed while the page is open (a list delegate let go) leaves its last rects: the
   page and its parts close to where they were, with no ghost and no source pictures.
 
+## A cover that travels or fades (CoverPose)
+
+The overview's zoom, the lock's veil and the Lens card are each drawn from one progress. `CoverPose`
+turns it into where things are drawn (`at`) and how much of it shows (`opacity`). With Reduce motion
+off that is the progress itself and 1; with it on the cover is always at its end place and the
+progress, fingers included, is its opacity.
+- Only at exactly 1 does it cover: what is behind may stop being drawn there and not before.
+- While it `fading` the cover is one layer, so what overlaps in it doesn't show through. The layer is
+  the cover's own size, made on the first frame between 0 and 1 and freed at either end.
+
 ## Fades and marks
 
 - The camera's shutter flash (`viewfinderFlashAlpha`) is softer with Reduce motion on.

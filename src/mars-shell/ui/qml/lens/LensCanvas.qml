@@ -17,9 +17,9 @@ Item {
     readonly property real spinPerSecond: 140
     readonly property real hidden: 0.002
     readonly property color backdrop: Theme.mix(Theme.bg, "black", backdropDark)
-    readonly property real k: 1 - (1 - cardScale) * openAmount
+    readonly property real k: 1 - (1 - cardScale) * pose.at
     readonly property real ox: width * (1 - k) / 2
-    readonly property real oy: height * (1 - k) / 2 + pan.value
+    readonly property real oy: height * (1 - k) / 2 + (pose.travels ? pan.value : panTarget)
     readonly property alias ink: stroke
     readonly property alias inkAmount: inked
     readonly property real markArm: areaMarks.arm
@@ -42,6 +42,10 @@ Item {
         opening.restart()
     }
 
+    opacity: pose.opacity
+    layer.enabled: pose.fading
+
+    CoverPose { id: pose; progress: canvas.openAmount }
     NumberAnimation {
         id: opening
         target: canvas
@@ -60,7 +64,7 @@ Item {
     Envelope { id: pan; feel: Feels.shift; target: canvas.panTarget }
 
     FrameTicker {
-        running: canvas.lens.busy && shaded.value > canvas.hidden
+        running: pose.travels && canvas.lens.busy && shaded.value > canvas.hidden
         onTick: dt => canvas.spin = (canvas.spin + dt * canvas.spinPerSecond) % 360
     }
 
@@ -140,7 +144,7 @@ Item {
                 visible: !canvas.choice.chosen
                 area: Qt.rect(modelData.x - canvas.codeRoom, modelData.y - canvas.codeRoom,
                               modelData.w + 2 * canvas.codeRoom, modelData.h + 2 * canvas.codeRoom)
-                color: Theme.alpha(Theme.fgBright, canvas.openAmount)
+                color: Theme.alpha(Theme.fgBright, pose.at)
             }
         }
 
@@ -155,7 +159,7 @@ Item {
         Spotlight {
             anchors.fill: parent
             hole: Qt.rect(0, 0, width, height)
-            radius: Tokens.card * canvas.openAmount / canvas.k
+            radius: Tokens.card * pose.at / canvas.k
             shade: canvas.backdrop
         }
 
@@ -171,6 +175,6 @@ Item {
 
     ScreenWash {
         anchors.fill: parent
-        strength: washed.value * canvas.openAmount
+        strength: washed.value * pose.at
     }
 }

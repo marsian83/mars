@@ -17,11 +17,12 @@ qt_add_executable(mars-motion-check motioncheck.cpp
     ${ui}/src/design/coast.h ${ui}/src/design/coast.cpp
     ${ui}/src/design/barfaces.h ${ui}/src/design/barfaces.cpp)
 set_source_files_properties(Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(${ui}/qml/design/motion/CoverPose.qml PROPERTIES QT_RESOURCE_ALIAS CoverPose.qml)
 qt_add_qml_module(mars-motion-check
     URI Mars
     VERSION 1.0
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Mars
-    QML_FILES Tokens.qml
+    QML_FILES Tokens.qml ${ui}/qml/design/motion/CoverPose.qml
 )
 qt_add_resources(mars-motion-check "feels" PREFIX "/" BASE ${ui} FILES ${ui}/feels.json)
 target_include_directories(mars-motion-check PRIVATE ${ui}/src ${motion} ${ui}/src/design)

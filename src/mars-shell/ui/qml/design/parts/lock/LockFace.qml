@@ -35,7 +35,8 @@ Item {
     default property alias musicSlot: musicHolder.data
     readonly property alias coverValue: cover.value
     readonly property alias coverTarget: cover.target
-    readonly property real amount: Math.min(1, Math.max(0, cover.value))
+    readonly property alias pose: coverPose
+    readonly property real amount: Math.min(1, Math.max(0, pose.at))
     readonly property real opaqueAt: 0.6
     readonly property real shown: Math.min(1, amount / opaqueAt)
     readonly property real zoomMost: 0.04
@@ -56,7 +57,7 @@ Item {
     readonly property real vignetteLower: 0.42
     readonly property real riseFrom: height * Tokens.lockRiseShare
     readonly property real dot: height * Tokens.lockDotShare
-    readonly property bool fromBar: barTime.width > 0
+    readonly property bool fromBar: pose.travels && barTime.width > 0
     readonly property real barScale: fromBar ? barZero.tightBoundingRect.height / Math.max(1, clock.digitHeight) : 0.9
     readonly property real flight: fromBar ? cover.value : 1
     readonly property real clockScale: barScale + (1 - barScale) * flight
@@ -100,11 +101,12 @@ Item {
 
     Spring {
         id: cover
-        feel: Feels.cover
+        feel: face.pose.travels ? Feels.cover : Feels.fade
         value: face.startAt
         target: face.startAt
         onSettled: face.arrived()
     }
+    CoverPose { id: coverPose; progress: cover.value }
     Shake { id: wobble }
     Spring {
         id: clear
@@ -143,7 +145,7 @@ Item {
         required property real from
         property bool wanted: true
         property bool staysWhileOpening: false
-        readonly property bool present: wanted && (staysWhileOpening || !face.opening) && face.coverTarget >= from && face.coverValue >= from
+        readonly property bool present: wanted && (staysWhileOpening || !face.opening) && (!face.pose.travels || face.coverTarget >= from) && face.pose.at >= from
 
         opacity: fade.value
         transform: Translate { y: (1 - rise.value) * face.riseFrom }

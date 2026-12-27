@@ -19,6 +19,13 @@ Checks and measurements.
   turned while it moves: how many frames, what it passes, how often it says `settled`. A project of
   its own with a small `Mars` module: a stand-in `Tokens` and the few parts it looks at.
 
+## Lock veil
+
+- `lock/lockcheck.cpp` (run by `tools/check`): `LockScreen` and `LockFace` as they are, everything they
+  only draw or ask replaced by stand-ins (`Blank.qml` for the parts). It asks for the lock only once
+  the veil is whole, a locked face never has an opacity under 1, and a swipe given up leaves no veil.
+  A property the lock newly sets on a part has to be added to `Blank.qml`.
+
 ## Liquid
 
 - `liquidcheck.cpp`: the liquid's maths (src/motion/liquidmath.cpp, no Qt): untouched it stays
