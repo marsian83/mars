@@ -78,7 +78,8 @@ moment and ends where it was.
   `mars/.config/xdg-desktop-portal/hyprland-portals.conf` picks it for Settings and
   `mars/.local/share/xdg-desktop-portal/portals/mars.portal` names it.
 - Name: `org.freedesktop.impl.portal.desktop.mars` in the live profile (or with `--allow
-  portal`), queued behind an owner still running;
+  portal`), queued behind an owner still running. Core listens for the name before it asks, or an
+  owner leaving in between would go unheard;
   a dev or test core takes `org.mars.DevPortal` and never touches the live one.
 - The D-Bus activation file stays, now starting mars-core.service: xdg-desktop-portal is itself
   D-Bus activated and can come up at login before core owns the name. With the file, its first

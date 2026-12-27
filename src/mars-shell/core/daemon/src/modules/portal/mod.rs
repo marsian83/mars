@@ -51,6 +51,10 @@ impl Module for Portal {
                 } else {
                     (DEV_NAME, RequestNameFlags::DoNotQueue.into())
                 };
+            let mut acquired = DBusProxy::new(&conn)
+                .await?
+                .receive_name_acquired_with_args(&[(0, name)])
+                .await?;
             let owned = matches!(
                 conn.request_name_with_flags(name, flags).await,
                 Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner)
@@ -59,8 +63,6 @@ impl Module for Portal {
                 log::warn!("portal: {name} is someone else's: waiting for it");
             }
             ctx.state("portal", json!({"name": name, "owned": owned}));
-            let bus = DBusProxy::new(&conn).await?;
-            let mut acquired = bus.receive_name_acquired_with_args(&[(0, name)]).await?;
             loop {
                 let cmd = tokio::select! {
                     Some(_) = acquired.next() => {
