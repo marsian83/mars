@@ -41,16 +41,15 @@ struct ChannelStream {
     most_sent: usize,
 }
 
-pub(crate) async fn listen(node: NodeHandle) {
-    let listener = match bound(BLUETOOTH_PSM) {
-        Ok(listener) => listener,
-        Err(error) => {
-            log::warn!("no Bluetooth channel for pairing and links: {error}");
-            return;
-        }
-    };
+pub(crate) struct Listener(AsyncFd<OwnedFd>);
+
+pub(crate) fn listen() -> io::Result<Listener> {
+    bound(BLUETOOTH_PSM).map(Listener)
+}
+
+pub(crate) async fn serve(Listener(listener): &Listener, node: &NodeHandle) {
     loop {
-        let stream = match accepted(&listener).await {
+        let stream = match accepted(listener).await {
             Ok(stream) => stream,
             Err(error) => {
                 log::debug!("a Bluetooth channel couldn't be taken: {error}");

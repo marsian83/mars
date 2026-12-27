@@ -96,6 +96,14 @@ async fn send_out(node: NodeHandle, mut outgoing: mpsc::UnboundedReceiver<Outgoi
 }
 
 impl BluetoothRoute {
+    pub(crate) fn take_up(&self) {
+        self.bluetooth.take_up();
+    }
+
+    pub(crate) async fn let_go(&self) {
+        self.bluetooth.let_go().await;
+    }
+
     pub(crate) fn reachable(&self, device: &str) -> bool {
         self.bluetooth.reachable().borrow().contains(device)
     }

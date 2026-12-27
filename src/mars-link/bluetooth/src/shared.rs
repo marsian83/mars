@@ -33,6 +33,13 @@ pub struct Outgoing {
     pub body: Value,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Turn {
+    Ours,
+    Leaving,
+    Over,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct DeviceSeen {
     pub(crate) address: String,
@@ -255,6 +262,7 @@ pub(crate) struct Shared {
     reach: watch::Sender<BTreeSet<String>>,
     standings: watch::Sender<Standings>,
     ready: watch::Sender<BTreeSet<String>>,
+    turn: watch::Sender<Turn>,
     pub(crate) broadcasts: mpsc::Sender<(ReportKind, Vec<u8>)>,
     pub(crate) outgoing: mpsc::UnboundedSender<Outgoing>,
     pub(crate) passkeys: Notify,
@@ -288,6 +296,7 @@ impl Shared {
             reach: watch::Sender::new(BTreeSet::new()),
             standings: watch::Sender::new(Standings::default()),
             ready: watch::Sender::new(BTreeSet::new()),
+            turn: watch::Sender::new(Turn::Over),
             broadcasts,
             outgoing,
             passkeys: Notify::new(),
@@ -347,6 +356,38 @@ impl Shared {
         if let Err(error) = hub.saved.save(&self.state_path) {
             log::warn!("Bluetooth pairings were not saved: {error}");
         }
+    }
+
+    pub(crate) fn turn(&self) -> watch::Receiver<Turn> {
+        self.turn.subscribe()
+    }
+
+    pub(crate) fn has_turn(&self) -> bool {
+        *self.turn.borrow() == Turn::Ours
+    }
+
+    pub(crate) fn begin_turn(&self) {
+        self.turn.send_replace(Turn::Ours);
+    }
+
+    pub(crate) fn leave_turn(&self) {
+        self.turn.send_if_modified(|turn| {
+            let leaves = *turn == Turn::Ours;
+            if leaves {
+                *turn = Turn::Leaving;
+            }
+            leaves
+        });
+    }
+
+    pub(crate) fn turn_left(&self) {
+        self.turn.send_if_modified(|turn| {
+            let left = *turn == Turn::Leaving;
+            if left {
+                *turn = Turn::Over;
+            }
+            left
+        });
     }
 
     pub(crate) fn reachable(&self) -> watch::Receiver<BTreeSet<String>> {

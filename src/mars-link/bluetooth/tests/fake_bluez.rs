@@ -62,6 +62,8 @@ struct Seen {
     hushed: Vec<(String, String)>,
     classic_dropped: Vec<String>,
     tethered: bool,
+    holder: Option<String>,
+    refused: usize,
 }
 
 type Shared = Arc<Mutex<Seen>>;
@@ -82,6 +84,16 @@ impl Gatt {
         _options: HashMap<String, OwnedValue>,
     ) -> zbus::fdo::Result<()> {
         let sender = header.sender().expect("a sender").to_string();
+        {
+            let mut seen = seen(&self.0);
+            if seen.holder.is_some() {
+                seen.refused += 1;
+                return Err(zbus::fdo::Error::Failed(
+                    "Failed to create entry in database".into(),
+                ));
+            }
+            seen.holder = Some(sender.clone());
+        }
         let reply = connection
             .call_method(
                 Some(sender.as_str()),
@@ -94,6 +106,17 @@ impl Gatt {
         let objects: HashMap<OwnedObjectPath, Interfaces> = reply.body().deserialize()?;
         seen(&self.0).app = Some((sender, objects));
         Ok(())
+    }
+
+    fn unregister_application(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        _application: OwnedObjectPath,
+    ) {
+        let sender = header.sender().expect("a sender").to_string();
+        let mut seen = seen(&self.0);
+        assert_eq!(seen.holder, Some(sender));
+        seen.holder = None;
     }
 }
 
@@ -427,20 +450,58 @@ struct Rig {
     claim: String,
 }
 
+fn state_folder(of: &str) -> std::path::PathBuf {
+    let state = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("mars-link-bt-test-{of}-{}", std::process::id()));
+    std::fs::create_dir_all(&state).expect("a state folder");
+    state
+}
+
+struct Person {
+    name: String,
+    bluetooth: Bluetooth,
+    _outgoing: tokio::sync::mpsc::UnboundedReceiver<mars_link_bluetooth::Outgoing>,
+    state: std::path::PathBuf,
+}
+
+async fn person(address: &str, of: &str) -> Person {
+    let system = connect(address).await;
+    let name = system.unique_name().expect("a name").to_string();
+    let state = state_folder(of);
+    let options = Options {
+        state_path: state.join("bluetooth.json"),
+        presence: PRESENCE.into(),
+    };
+    let (bluetooth, outgoing) = Bluetooth::start(system, options).await.expect("started");
+    Person {
+        name,
+        bluetooth,
+        _outgoing: outgoing,
+        state,
+    }
+}
+
+async fn holds(shared: &Shared, person: &Person) {
+    until("the person in front is registered", || {
+        let registered = seen(shared).holder.as_ref() == Some(&person.name);
+        (registered && person.bluetooth.hello("tab", false).is_some()).then_some(())
+    })
+    .await;
+}
+
 async fn rig() -> Rig {
     let (bus, address) = private_bus();
     let shared = Shared::default();
     let bluez = fake_bluez(&address, &shared).await;
     let system = connect(&address).await;
     let app = system.unique_name().expect("a name").to_string();
-    let state = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("mars-link-bt-test-{}", std::process::id()));
-    std::fs::create_dir_all(&state).expect("a state folder");
+    let state = state_folder("one");
     let options = Options {
         state_path: state.join("bluetooth.json"),
         presence: PRESENCE.into(),
     };
     let (bluetooth, outgoing) = Bluetooth::start(system, options).await.expect("started");
+    bluetooth.take_up();
     let count = until("the app is registered", || {
         seen(&shared).app.as_ref().map(|(_, objects)| objects.len())
     })
@@ -743,4 +804,61 @@ async fn bluetooth_reports_reach_only_the_device_that_subscribed_and_claimed() {
     .await;
     assert!(rig.bluetooth.reachable().borrow().is_empty());
     std::fs::remove_dir_all(&rig.state).ok();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn only_the_person_in_front_is_registered_and_the_next_is_never_refused() {
+    let (_bus, address) = private_bus();
+    let shared = Shared::default();
+    let _bluez = fake_bluez(&address, &shared).await;
+    let alice = person(&address, "alice").await;
+    let bob = person(&address, "bob").await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(seen(&shared).holder, None);
+    assert_eq!(bob.bluetooth.hello("tab", false), None);
+
+    alice.bluetooth.take_up();
+    holds(&shared, &alice).await;
+    assert!(alice.bluetooth.on_packet("tab", PAIR, &json!({})));
+    until("the pairing agent and advert are on", || {
+        let seen = seen(&shared);
+        let agent = seen.agent.last().map(String::as_str) == Some("default");
+        let advert = seen.adverts.last() == Some(&vec![PRESENCE.to_owned()]);
+        (agent && advert).then_some(())
+    })
+    .await;
+    for _ in 0..3 {
+        alice.bluetooth.let_go().await;
+        {
+            let seen = seen(&shared);
+            assert_eq!(seen.holder, None);
+            assert_eq!(seen.agent.last().map(String::as_str), Some("unregister"));
+            assert_eq!(seen.adverts.last(), Some(&vec!["off".to_owned()]));
+        }
+        assert_eq!(alice.bluetooth.hello("tab", false), None);
+        bob.bluetooth.take_up();
+        holds(&shared, &bob).await;
+
+        bob.bluetooth.let_go().await;
+        assert_eq!(seen(&shared).holder, None);
+        alice.bluetooth.take_up();
+        holds(&shared, &alice).await;
+    }
+    assert_eq!(seen(&shared).refused, 0);
+    std::fs::remove_dir_all(&alice.state).ok();
+    std::fs::remove_dir_all(&bob.state).ok();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn letting_go_without_holding_anything_ends_at_once() {
+    let (_bus, address) = private_bus();
+    let alice = person(&address, "idle").await;
+    tokio::time::timeout(Duration::from_secs(1), alice.bluetooth.let_go())
+        .await
+        .expect("at once");
+    alice.bluetooth.take_up();
+    tokio::time::timeout(Duration::from_secs(1), alice.bluetooth.let_go())
+        .await
+        .expect("at once with no BlueZ running");
+    std::fs::remove_dir_all(&alice.state).ok();
 }

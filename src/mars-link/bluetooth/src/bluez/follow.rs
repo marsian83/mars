@@ -41,6 +41,7 @@ use crate::bluez::transports_of;
 use crate::gatt::ReportKind;
 use crate::shared::Hub;
 use crate::shared::Shared;
+use crate::shared::Turn;
 
 const CHECK_EVERY: Duration = Duration::from_secs(1);
 const REGISTER_AGAIN_AFTER: Duration = Duration::from_secs(30);
@@ -133,13 +134,29 @@ fn start_over(shared: &Shared, restarted: &Notify, why: &str) {
 
 async fn keep_in_step(system: &Connection, shared: &Shared, restarted: &Notify) {
     let mut doing = Doing::default();
-    sync(system, shared, &mut doing).await;
+    let mut turn = shared.turn();
+    turn.mark_changed();
     let mut tick = tokio::time::interval(CHECK_EVERY);
     loop {
         tokio::select! {
             () = restarted.notified() => {
                 doing = Doing::default();
                 sync(system, shared, &mut doing).await;
+            }
+            Ok(()) = turn.changed() => {
+                let now = *turn.borrow_and_update();
+                match now {
+                    Turn::Ours => {
+                        doing = Doing::default();
+                        sync(system, shared, &mut doing).await;
+                    }
+                    Turn::Leaving => {
+                        give_up(system, shared, &doing).await;
+                        doing = Doing::default();
+                        shared.turn_left();
+                    }
+                    Turn::Over => {}
+                }
             }
             () = shared.wake.notified() => reconcile(system, shared, &mut doing).await,
             _ = tick.tick() => {
@@ -316,7 +333,43 @@ async fn bluez_running(system: &Connection) -> bool {
     dbus.name_has_owner(name).await.unwrap_or(false)
 }
 
+async fn give_up(system: &Connection, shared: &Shared, doing: &Doing) {
+    let adapter = shared
+        .hub()
+        .adapter
+        .as_ref()
+        .map(|adapter| adapter.path.clone());
+    if let Some(adapter) = adapter
+        && bluez_running(system).await
+    {
+        if doing.agent
+            && let Err(error) = agent(system, false).await
+        {
+            log::warn!("the Bluetooth pairing agent stays on: {error}");
+        }
+        if doing.calling != Calling::Off
+            && let Err(error) = advert::call(system, &adapter, Calling::Off).await
+        {
+            log::warn!("Bluetooth advertising stays on: {error}");
+        }
+        if doing.tried_register.is_some() {
+            match app::unregister(system, &adapter).await {
+                Ok(()) => log::info!("the Bluetooth keyboard and mouse are given up"),
+                Err(error) => {
+                    log::error!("BlueZ kept the Bluetooth keyboard and mouse: {error}");
+                }
+            }
+        }
+    }
+    let mut hub = shared.hub();
+    hub.bluez_restarted();
+    shared.changed(&hub);
+}
+
 async fn sync(system: &Connection, shared: &Shared, doing: &mut Doing) {
+    if !shared.has_turn() {
+        return;
+    }
     if doing
         .tried_register
         .is_some_and(|at| at.elapsed() < REGISTER_AGAIN_AFTER)

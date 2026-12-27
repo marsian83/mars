@@ -10,6 +10,7 @@ pub mod state;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use std::time::Instant;
 
 use serde_json::Value;
@@ -31,6 +32,7 @@ use crate::routes::Told;
 pub use crate::shared::Outgoing;
 use crate::shared::Shared;
 pub use crate::shared::Standings;
+use crate::shared::Turn;
 
 pub const HELLO: &str = "mars.bluetooth";
 pub const STATE: &str = "mars.bluetooth.state";
@@ -38,6 +40,7 @@ pub const PAIR: &str = "mars.bluetooth.pair";
 pub const HERE: &str = "mars.pointer.here";
 pub const RECEIVED: &[&str] = &[STATE, PAIR];
 pub const SENT: &[&str] = &[HELLO, HERE];
+const LET_GO_LIMIT: Duration = Duration::from_secs(5);
 
 pub struct Options {
     pub state_path: PathBuf,
@@ -77,6 +80,19 @@ impl Bluetooth {
             system: Some(system),
         };
         Ok((bluetooth, channels.outgoing))
+    }
+
+    pub fn take_up(&self) {
+        self.shared.begin_turn();
+    }
+
+    pub async fn let_go(&self) {
+        let mut turn = self.shared.turn();
+        self.shared.leave_turn();
+        let left = turn.wait_for(|turn| *turn == Turn::Over);
+        if tokio::time::timeout(LET_GO_LIMIT, left).await.is_err() {
+            log::warn!("BlueZ took too long to give up the Bluetooth keyboard and mouse");
+        }
     }
 
     #[must_use]

@@ -95,6 +95,11 @@ Constraints found by testing the Bluetooth LE keyboard-and-mouse and edge-crossi
   Device1 changes pile up (RSSI from every device nearby, a bond being removed) never gets
   its reply, and the system connection, shared with systemd and the group unit, stops for
   good.
+  BlueZ takes one app with this database: a second one is refused, and bluetoothd (5.88) then
+  crashes when the adapter next goes away, at the next sleep. So nothing is registered,
+  advertised or answered until `Bluetooth::take_up`, and `let_go` takes it all back and returns
+  once BlueZ has let it go (5 s at most). `Turn` in `shared.rs` carries the two to the loop; the
+  daemon calls them (its CONTEXT, "The Bluetooth channel").
 - `port.rs`: `Port`, the sending side (sync, from the pointer thread): a report goes to the
   device's socket with `MSG_DONTWAIT`, or as a broadcast (the characteristic's `Value`
   changes, BlueZ notifies every subscriber), or nowhere (false: the crossing hands back).
@@ -294,7 +299,8 @@ Unit tests per pure file. `tests/fake_bluez.rs` runs a private `dbus-daemon` wit
 registered objects and handles, a wrong claim refused and the right one accepted, reports
 reaching only the sockets of the device that subscribed, a hung-up keyboard making it
 unreachable, a reconnect reaching the remembered mouse by broadcast, `mars.pointer.here` going
-out, the agent registered with the window, refusing a stranger's call, a wrong passkey and a
+out, the agent registered with the window, two people taking turns with none refused (the fake
+refuses a second app, as BlueZ does) and nothing of the first left on, refusing a stranger's call, a wrong passkey and a
 second confirmation, a claimed device untrusted until its sound is allowed (the stranger never
 touched) and its audio profiles disconnected when a transport appears while refused, and a
 forgotten device's bond removed. Nothing touches the real bluetoothd.

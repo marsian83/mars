@@ -26,6 +26,7 @@ use crate::bluez::BLUEZ;
 use crate::bluez::BluezError;
 use crate::bluez::DEVICE;
 use crate::bluez::GATT_MANAGER;
+use crate::bluez::tolerate_repeats;
 use crate::gatt;
 use crate::gatt::Content;
 use crate::gatt::ReportKind;
@@ -520,6 +521,20 @@ pub(crate) async fn register(system: &Connection, adapter: &str) -> zbus::Result
         )
         .await?;
     Ok(())
+}
+
+pub(crate) async fn unregister(system: &Connection, adapter: &str) -> zbus::Result<()> {
+    tolerate_repeats(
+        system
+            .call_method(
+                Some(BLUEZ),
+                adapter,
+                Some(GATT_MANAGER),
+                "UnregisterApplication",
+                &(object_path(APP_PATH),),
+            )
+            .await,
+    )
 }
 
 #[cfg(test)]

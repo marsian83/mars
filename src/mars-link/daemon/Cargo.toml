@@ -22,7 +22,7 @@ tokio = { workspace = true, features = ["process", "fs"] }
 wayland-client.workspace = true
 wayland-protocols = { workspace = true, features = ["staging"] }
 zbus.workspace = true
-rustix = { workspace = true, features = ["fs", "event"] }
+rustix = { workspace = true, features = ["fs", "event", "process"] }
 nix = { workspace = true, features = ["signal"] }
 thiserror.workspace = true
 nusb.workspace = true

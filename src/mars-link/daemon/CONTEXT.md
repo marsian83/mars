@@ -219,6 +219,15 @@ once, which could drop a reply still waiting for credits; dropping the stream cl
 security level is asked, so a device connects without Bluetooth pairing: the link's own
 handshake authenticates both ends. Each accepted channel goes to `NodeHandle::accept_bluetooth`.
 
+Several people can be signed in, each with their own daemon, and Bluetooth is only for the one
+whose desktop is in front (`desktop_in_front.rs`: logind's active session on `seat0`; a text
+console leaves it as it was, and logind unread counts as in front). The kernel gives the channel's
+number to one listener, so `bluetooth_turn.rs` uses it as the lock between them: listen first,
+trying again while another session has it, and only then `take_up` the keyboard and mouse; going
+behind, `let_go` first and stop listening last. BlueZ never sees two at once, which it can't
+take (`../bluetooth/CONTEXT.md`, `follow.rs`). Channels already open and links over the network
+stay. Without Bluetooth in the kernel there is no lock and no one to share with.
+
 ## Clipboard (`clipboard/`)
 
 Text and pictures, both ways, between the laptop and every linked device whose capabilities
