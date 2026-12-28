@@ -5,6 +5,7 @@
 #include "focus.hpp"
 #include "pointer.hpp"
 #include "reserve.hpp"
+#include "waiting.hpp"
 
 namespace mars_hyprskeleton {
 
@@ -92,8 +93,10 @@ void onCommitWindow(Desktop::View::CWindow* self, bool initial) {
 
 bool onReadStaticRules(Desktop::Rule::CWindowRuleApplicator* self, bool preRead) {
     const bool RECHECK = reinterpret_cast<ReadRulesFn>(g_readRulesHook->m_original)(self, preRead);
-    if (!preRead)
+    if (!preRead) {
         sendHome(self);
+        decideWaiting(self);
+    }
     return RECHECK;
 }
 
@@ -156,7 +159,6 @@ void setHooks(bool cards, bool claims) {
     if (claims) {
         setHook(g_commitWindowHook, true);
         setHook(g_predictSizeHook, true);
-        setHook(g_readRulesHook, true);
         setHook(g_scrollingNewTargetHook, true);
     }
     if (cards && claims)
@@ -172,7 +174,6 @@ void setHooks(bool cards, bool claims) {
         if (!placedAny()) {
             setHook(g_commitWindowHook, false);
             setHook(g_predictSizeHook, false);
-            setHook(g_readRulesHook, false);
             setHook(g_scrollingNewTargetHook, false);
         }
     });

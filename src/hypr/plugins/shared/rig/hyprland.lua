@@ -33,7 +33,7 @@ hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.46 * slow, bezier = "
 hl.animation({ leaf = "fade", enabled = true, speed = 3.03 * slow, bezier = "quick" })
 hl.animation({ leaf = "workspaces", enabled = true, speed = 2.6 * slow, bezier = "easeOutQuint", style = "slidefade 15%" })
 hl.window_rule({ name = "floaty", match = { class = "floaty" }, float = true, size = "400 300" })
-hl.window_rule({ name = "nomax", match = { class = ".*" }, suppress_event = "maximize fullscreen" })
+hl.window_rule({ name = "nomax", match = { class = ".*" }, suppress_event = os.getenv("RIG_FULLSCREEN") == "1" and "maximize" or "maximize fullscreen" })
 for path in (os.getenv("RIG_LUA") or ""):gmatch("[^:]+") do
     dofile(path)
 end

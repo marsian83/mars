@@ -1,6 +1,7 @@
 # Build:   make
 # Install: make install   (to $(DESTDIR)$(PREFIX)/lib/mars/plugins, PREFIX /usr unless given; safe while loaded)
 # Load:    hyprctl plugin load $MARS_PREFIX/lib/mars/plugins/mars-hyprskeleton.so
+# Rig test: make rig-test (private headless Hyprlands and a scripted keyboard: rig/waiting)
 # Rebuild after every Hyprland update; a stale build refuses to load (no crash).
 
 CXX      ?= g++
@@ -34,10 +35,16 @@ include ../shared/feels.mk
 mars-hyprskeleton.so: $(SRC) $(HDR) feels.hpp $(SHARED) Makefile $(wildcard $(HYPR_STAMP))
 	$(CXX) $(CXXFLAGS) $(SRC) -o $@ `pkg-config --cflags $(PKGS)`
 
+../mars-float/mars-float.so ../mars-copilot/rig/fake-keyboard.so:
+	$(MAKE) -C ../$(word 2,$(subst /, ,$@)) $(patsubst ../$(word 2,$(subst /, ,$@))/%,%,$@)
+
+rig-test: mars-hyprskeleton.so ../mars-float/mars-float.so ../mars-copilot/rig/fake-keyboard.so
+	./rig/waiting
+
 install: mars-hyprskeleton.so
 	install -C -Dm755 mars-hyprskeleton.so $(DEST)/mars-hyprskeleton.so
 
 clean:
 	rm -f mars-hyprskeleton.so feels.hpp $(HYPR_STAMP)
 
-.PHONY: all install clean
+.PHONY: all install clean rig-test

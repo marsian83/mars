@@ -19,6 +19,7 @@ struct SCard {
     Time::steady_tp              bornAt;
     std::optional<Time::steady_tp> leaveAt;
     PHLWINDOWREF                 handoff;
+    PHLWINDOWREF                 under;
     bool                         claimed = false;
     std::string                  letter;
     SP<Hyprgraphics::CCairoSurface> iconPixels;

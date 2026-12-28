@@ -235,6 +235,8 @@ void drawAroundWindow(const Event::SRenderStageEvent& e) {
     if (!W)
         return;
     for (const auto& c : g_cards) {
+        if (!c->claimed && c->under == W && e.stage == RENDER_PRE_WINDOW)
+            drawCardOnce(*g_scene, *c);
         if (!c->claimed || c->handoff.lock() != W)
             continue;
         if (e.stage == RENDER_PRE_WINDOW)

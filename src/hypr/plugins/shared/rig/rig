@@ -64,7 +64,7 @@ start() {
     : > "$RT/s2.log"
     env -i HOME="$HOME" PATH=/usr/bin XDG_RUNTIME_DIR="$RT" LD_PRELOAD="$SHIM" LIBSEAT_BACKEND=disabled-for-test \
         AQ_DRM_DEVICES=/nonexistent-drm HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_TARGET=1 LANG=C.UTF-8 \
-        RIG_SLOW="${RIG_SLOW:-1}" RIG_ANIM="${RIG_ANIM:-1}" RIG_MODE="${RIG_MODE:-1920x1080}" RIG_SCALE="${RIG_SCALE:-1}" RIG_LUA="$lua" \
+        RIG_SLOW="${RIG_SLOW:-1}" RIG_ANIM="${RIG_ANIM:-1}" RIG_MODE="${RIG_MODE:-1920x1080}" RIG_SCALE="${RIG_SCALE:-1}" RIG_FULLSCREEN="${RIG_FULLSCREEN:-0}" RIG_LUA="$lua" \
         setsid "${RIG_HYPRLAND:-/usr/bin/Hyprland}" --config "$HERE/hyprland.lua" > "$RT/hl.log" 2>&1 < /dev/null &
     echo $! > "$RT/hl.pid"
     for _ in $(seq 50); do command ls "$RT"/hypr/*/.socket2.sock >/dev/null 2>&1 && break; sleep 0.2; done

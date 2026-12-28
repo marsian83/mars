@@ -1,0 +1,319 @@
+#!/bin/bash
+# mars-hyprskeleton's rig test for windows that open while another one is in use (make rig-test builds
+# what it loads first): private headless Hyprlands (../../shared/rig) with a scripted keyboard
+# (mars-copilot's) and pointer. Seven run side by side, each with its own cases:
+#   rig/waiting            every group
+#   rig/waiting GROUP      one of: typing asking commands launchers floating screen tray (a minute)
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+RIG=$HERE/../../shared/rig/rig
+KEYBOARD=$HERE/../../mars-copilot/rig/fake-keyboard.so
+FLOAT=${MARS_FLOAT_SO:-$HERE/../../mars-float/mars-float.so}
+ENTER=28 LETTER=30 SUPER=125 CTRL=29
+
+if [ $# -eq 0 ]; then
+  out=$(mktemp -d)
+  for group in typing asking commands launchers floating screen tray; do "$0" "$group" > "$out/$group" 2>&1 & done
+  wait
+  cat "$out"/*
+  failures=$(cat "$out"/* | grep -c '^FAIL')
+  rm -r "$out"
+  exit $((failures > 0))
+fi
+
+GROUP=$1
+export RIG_RT=/tmp/mars-wait-$(id -u)-${GROUP:0:2}
+failures=0
+
+h() { "$RIG" h "$@"; }
+lua() {
+  local out
+  out=$(h eval "$1")
+  [ "$out" = ok ] || echo "eval: $out" >&2
+}
+key() { lua "local k = hl.plugin.mars_copilot_rig.key k($1, true, 1) k($1, false, 2)"; }
+shortcut() { lua "local k = hl.plugin.mars_copilot_rig.key k($1, true, 1) k($2, true, 2) k($2, false, 3) k($1, false, 4)"; }
+type_for() { for _ in $(seq "$1"); do key $LETTER; sleep 0.1; done; }
+pointer() { printf "$1" | "$RIG" pointer 1920 1080; }
+class_with_keyboard() { h -j activewindow | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("class", "none"))'; }
+address() { h -j clients | python3 -I -c 'import json, sys; print(next((c["address"] for c in json.load(sys.stdin) if c["class"] == sys.argv[1]), ""))' "$1"; }
+state() { h -j clients | python3 -I -c 'import json, sys; print(next((c[sys.argv[2]] for c in json.load(sys.stdin) if c["class"] == sys.argv[1]), ""))' "$1" "$2"; }
+opens() { touch "$RIG_RT/open-$1"; wait_for "$1"; }
+wait_for() { for _ in $(seq 60); do [ -n "$(address "$1")" ] && { sleep 0.3; return; }; sleep 0.1; done; echo "FAIL $1 never opened"; }
+focus() { lua "hl.dispatch(hl.dsp.focus({ window = 'class:^$1\$' }))"; sleep 0.1; }
+cards() {
+  lua "local f = io.open('$RIG_RT/cards', 'w') f:write(hl.plugin.mars_hyprskeleton.list()) f:close()"
+  grep -c . "$RIG_RT/cards"
+}
+slow_app() {
+  local class=$1
+  shift
+  rm -f "$RIG_RT/open-$class"
+  env -i HOME="$HOME" PATH=/usr/bin XDG_RUNTIME_DIR="$RIG_RT" WAYLAND_DISPLAY=wayland-1 LANG=C.UTF-8 \
+    setsid sh -c 'until [ -e "$XDG_RUNTIME_DIR/open-$0" ]; do sleep 0.05; done; exec foot --app-id "$0" "$@" sleep 1000' "$class" "$@" > /dev/null 2>&1 < /dev/null &
+  echo $! >> "$RIG_RT/clients.pids"
+}
+terminal() {
+  env -i HOME="$HOME" PATH=/usr/bin XDG_RUNTIME_DIR="$RIG_RT" WAYLAND_DISPLAY=wayland-1 LANG=C.UTF-8 \
+    setsid foot --app-id "$1" sh -c "$2" > /dev/null 2>&1 < /dev/null &
+  echo $! >> "$RIG_RT/clients.pids"
+  wait_for "$1"
+  focus "$1"
+  sleep 0.5
+}
+check() {
+  if [ "$2" = "$3" ]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: got '$2', wanted '$3'"
+    failures=$((failures + 1))
+  fi
+}
+said_urgent() { grep -c "urgent>>$(address "$1" | cut -c3-)" "$("$RIG" dir)/s2.log"; }
+close() { for class in "$@"; do lua "hl.dispatch(hl.dsp.window.close({ window = 'class:^$class\$' }))"; done; sleep 0.4; }
+
+typing() {
+  slow_app slow
+  type_for 13
+  opens slow
+  check "typed on in the window in use: it keeps the keyboard" "$(class_with_keyboard)" used
+  check "  and the new window asks to be looked at" "$(said_urgent slow)" 1
+  focus slow
+  check "  going to it gives it the keyboard" "$(class_with_keyboard)" slow
+  close slow; focus used
+
+  slow_app waited
+  sleep 1.2
+  opens waited
+  check "waited for it: it takes the keyboard" "$(class_with_keyboard)" waited
+  close waited; focus used
+
+  slow_app quick
+  type_for 3
+  opens quick
+  check "opened within a second while typing: it takes the keyboard" "$(class_with_keyboard)" quick
+  close quick; focus used
+
+  slow_app clicked
+  pointer 'a 400 500\ns 300\nd\ns 30\nu\n'
+  opens clicked
+  check "clicked in the window in use: it keeps the keyboard" "$(class_with_keyboard)" used
+  close clicked
+}
+
+asking() {
+  slow_app asked
+  type_for 13
+  key $ENTER
+  opens asked
+  check "Enter in a chat is not asking for the app that is still starting" "$(class_with_keyboard)" used
+  close asked; focus used
+
+  slow_app shortcut
+  type_for 13
+  shortcut $SUPER $LETTER
+  opens shortcut
+  check "a Super shortcut after the typing: what opens takes the keyboard" "$(class_with_keyboard)" shortcut
+  close shortcut; focus used
+
+  lua 'hl.window_rule({ name = "always", match = { class = "^always$" }, no_initial_focus = false })'
+  slow_app always
+  type_for 13
+  opens always
+  check "a window rule that says so keeps the keyboard going to its app" "$(class_with_keyboard)" always
+  close always
+}
+
+commands() {
+  local later='read -r _; sleep 3; foot --app-id "$0" sleep 1000; exit'
+
+  pointer 'a 400 500\ns 60\n'
+  terminal shell1 "${later/\$0/left}"
+  type_for 2
+  key $ENTER
+  sleep 0.3
+  focus used
+  pointer 'a 400 500\ns 300\nd\ns 30\nu\n'
+  wait_for left
+  check "a command that starts its app late, clicked elsewhere meanwhile: that window keeps the keyboard" "$(class_with_keyboard)" used
+  check "  and the new window asks to be looked at" "$(said_urgent left)" 1
+  close left shell1; focus used
+
+  terminal shell2 "${later/\$0/typed}"
+  type_for 2
+  key $ENTER
+  focus used
+  type_for 12
+  wait_for typed
+  check "  typed elsewhere meanwhile: the same" "$(class_with_keyboard)" used
+  close typed shell2; focus used
+
+  terminal shell3 "${later/\$0/awaited}"
+  type_for 2
+  key $ENTER
+  wait_for awaited
+  check "  nothing touched: it takes the keyboard" "$(class_with_keyboard)" awaited
+  close awaited shell3; focus used
+
+  terminal shell4 'stty raw; head -c 1 > /dev/null; foot --app-id keyed sleep 1000; exit'
+  sleep 0.3
+  key $LETTER
+  wait_for keyed
+  check "opened by a plain key in a terminal: it takes the keyboard" "$(class_with_keyboard)" keyed
+  close keyed shell4
+}
+
+click_in() { pointer "a $(state "$1" at | tr -d '[],' | awk '{print $1 + 200, $2 + 200}')\ns 300\nd\ns 30\nu\n"; }
+
+launchers() {
+  local start='stty raw; head -c 1 > /dev/null; foot --app-id "$0" sleep 1000 & sleep 3; foot --app-id "game-$0" sleep 1000; exit'
+
+  pointer 'a 400 500\ns 60\n'
+  terminal shell1 'read -r _; sleep 4; foot --app-id back sleep 1000; exit'
+  key $ENTER
+  focus used
+  type_for 13
+  focus shell1
+  wait_for back
+  check "a command that starts its app late, come back to its terminal: it takes the keyboard" "$(class_with_keyboard)" back
+  close back shell1; focus used
+
+  terminal shell2 "${start//\$0/clicked}"
+  key $LETTER
+  wait_for clicked
+  click_in clicked
+  wait_for game-clicked
+  check "a game started by a click in its launcher, both from one app: it takes the keyboard" "$(class_with_keyboard)" game-clicked
+  close game-clicked clicked shell2; focus used
+
+  terminal shell3 "${start//\$0/written}"
+  key $LETTER
+  wait_for written
+  type_for 12
+  wait_for game-written
+  check "  typing there instead: it keeps the keyboard" "$(class_with_keyboard)" written
+  close game-written written shell3
+}
+
+floating() {
+  lua 'hl.window_rule({ name = "mars-floating-layout", match = { class = ".*" }, float = true })'
+  lua 'hl.config({ plugin = { mars_float = { workspaces = "*" } } })'
+  sleep 0.5
+  lua "hl.dispatch(hl.dsp.window.resize({ x = 1200, y = 800, window = 'class:^used\$' }))"
+  lua "hl.dispatch(hl.dsp.window.move({ x = 360, y = 140, window = 'class:^used\$' }))"
+  sleep 0.3
+  slow_app behind
+  type_for 13
+  opens behind
+  check "Floating: the window in use keeps the keyboard" "$(class_with_keyboard)" used
+  pointer 'a 960 540\ns 60\nd\ns 30\nu\ns 60\n'
+  check "  and stays in front where they overlap" "$(class_with_keyboard)" used
+  [ -n "${SHOTS:-}" ] && "$RIG" shot "$SHOTS/behind.png"
+  focus behind
+  pointer 'a 962 542\ns 60\nd\ns 30\nu\ns 60\n'
+  check "  going to the new one brings it to the front" "$(class_with_keyboard)" behind
+  close behind; focus used
+
+  "$RIG" client reading > /dev/null
+  wait_for reading
+  lua "hl.dispatch(hl.dsp.window.move({ x = 500, y = 300, window = 'class:^reading\$' }))"
+  slow_app later
+  focus used
+  type_for 13
+  focus reading
+  opens later
+  check "Floating: gone on to another window by a key: that one keeps the keyboard" "$(class_with_keyboard)" reading
+  pointer 'a 620 400\ns 60\nd\ns 30\nu\ns 60\n'
+  check "  and stays in front" "$(class_with_keyboard)" reading
+  close later reading; focus used
+
+  lua "hl.dispatch(hl.dsp.window.fullscreen({ mode = 'maximized', window = 'class:^used\$' }))"
+  sleep 0.4
+  slow_app covered
+  type_for 13
+  opens covered
+  check "Floating, maximized: it keeps the keyboard" "$(class_with_keyboard)" used
+  check "  and stays maximized" "$(state used fullscreen)" 1
+  [ -n "${SHOTS:-}" ] && "$RIG" shot "$SHOTS/covered.png"
+  pointer 'a 960 540\ns 60\nd\ns 30\nu\ns 60\n'
+  check "  and in front" "$(class_with_keyboard)" used
+  close covered
+
+  "$RIG" client small > /dev/null
+  wait_for small
+  lua "hl.dispatch(hl.dsp.window.resize({ x = 400, y = 300, window = 'class:^small\$' }))"
+  lua "hl.dispatch(hl.dsp.window.move({ x = 1400, y = 700, window = 'class:^small\$' }))"
+  pointer 'a 300 900\ns 60\na 304 904\ns 200\n'
+  check "Floating, maximized: pointed at beside a small window" "$(class_with_keyboard)" used
+  slow_app beneath
+  type_for 13
+  opens beneath
+  pointer 'a 1600 850\ns 60\nd\ns 30\nu\ns 60\n'
+  check "  the small window still gets the click where it shows" "$(class_with_keyboard)" small
+  close beneath small; focus used
+
+  lua "hl.dispatch(hl.dsp.window.fullscreen({ mode = 'maximized', window = 'class:^used\$' }))"
+  sleep 0.4
+  h eval 'hl.plugin.mars_hyprskeleton.reserve("card1", nil, nil, "Slow", false, "carded", nil, 150) hl.plugin.mars_hyprskeleton.claim_next("card1", "^carded$")' > /dev/null
+  slow_app carded
+  sleep 0.6
+  check "a launch card takes the keyboard" "$(class_with_keyboard)" none
+  [ -n "${SHOTS:-}" ] && "$RIG" shot "$SHOTS/card-front.png"
+  pointer 'a 380 200\ns 60\nd\ns 30\nu\ns 60\n'
+  check "  a click in the window beside it gives it back" "$(class_with_keyboard)" used
+  type_for 3
+  [ -n "${SHOTS:-}" ] && "$RIG" shot "$SHOTS/card-behind.png"
+  pointer 'a 960 540\ns 60\nd\ns 30\nu\ns 60\n'
+  check "  the card is behind that window now" "$(class_with_keyboard)" used
+  opens carded
+  check "  and so is the app when it comes" "$(class_with_keyboard)" used
+  check "  with its card gone" "$(cards)" 0
+  close carded
+}
+
+screen() {
+  slow_app game --fullscreen
+  type_for 13
+  opens game
+  check "a game that starts full screen waits too" "$(class_with_keyboard)" used
+  check "  without filling the screen" "$(state game fullscreen)" 0
+  focus game
+  sleep 0.3
+  check "  and fills it once you go to it" "$(state game fullscreen)" 2
+  close game; focus used
+
+  slow_app plain --fullscreen
+  sleep 1.2
+  opens plain
+  check "waited for a game: full screen at once" "$(state plain fullscreen)" 2
+  close plain; focus used
+
+  slow_app gone
+  type_for 13
+  opens gone
+  h plugin unload "$HERE/../mars-hyprskeleton.so" > /dev/null
+  focus gone
+  check "unloaded with a window waiting: it still takes the keyboard" "$(class_with_keyboard)" gone
+}
+
+tray() {
+  env -i HOME="$HOME" PATH=/usr/bin XDG_RUNTIME_DIR="$RIG_RT" WAYLAND_DISPLAY=wayland-1 LANG=C.UTF-8 \
+    setsid foot --server="$RIG_RT/tray" > /dev/null 2>&1 < /dev/null &
+  echo $! >> "$RIG_RT/clients.pids"
+  sleep 61
+  type_for 13
+  key $ENTER
+  env -i PATH=/usr/bin XDG_RUNTIME_DIR="$RIG_RT" setsid footclient --server-socket="$RIG_RT/tray" --app-id trayed sleep 1000 > /dev/null 2>&1 < /dev/null &
+  wait_for trayed
+  check "an app that was running all along, asked for with Enter: it takes the keyboard" "$(class_with_keyboard)" trayed
+}
+
+plugins=(mars-hyprskeleton "$KEYBOARD")
+[ "$GROUP" = floating ] && plugins+=("$FLOAT")
+[ "$GROUP" = screen ] && export RIG_FULLSCREEN=1
+RIG_ANIM=${RIG_ANIM:-0} "$RIG" start "${plugins[@]}" > /dev/null || exit 1
+trap '"$RIG" stop' EXIT
+"$RIG" client used > /dev/null
+wait_for used
+"$GROUP"
+exit $((failures > 0))

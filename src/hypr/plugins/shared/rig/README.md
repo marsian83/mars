@@ -22,6 +22,7 @@ make -C ../../mars-swipe                       # build the plugin(s) first
   test window rules, say; `mars-hyprskeleton/rig.lua`).
 - `RIG_SLOW=20 ./rig start ...` slows Hyprland's own animations 20x (a plugin's own clocks keep real time).
 - `RIG_ANIM=0` turns animations off; `RIG_MODE=2880x1800 RIG_SCALE=1.6` sets HEADLESS-1.
+- `RIG_FULLSCREEN=1` lets an app fill the screen by itself; without it such a request is ignored.
 - Logs: `$(./rig dir)/hl.log` (Hyprland, debug on) and `$(./rig dir)/s2.log` (socket2 events, timestamped).
 - Two rigs at once: give each its own `RIG_RT`.
 - `RIG_HYPRLAND=PATH` runs another Hyprland than `/usr/bin/Hyprland`.

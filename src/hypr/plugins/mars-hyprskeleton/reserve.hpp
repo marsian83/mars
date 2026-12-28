@@ -83,6 +83,7 @@ struct SLaunch {
 
 struct SReservation {
     std::string               token;
+    Time::steady_tp           askedAt = Time::steadyNow();
     SLaunch                   launch;
     SP<CPlaceholder>          target;
     WP<SCard>                 card;
@@ -135,6 +136,7 @@ void drop(const std::string& token, bool relayout);
 bool isDwindle(const Layout::ITiledAlgorithm* algo);
 bool isDwindle(const SP<Layout::CSpace>& space);
 PHLWORKSPACE predictedWorkspace();
+PHLWINDOW windowOf(const Desktop::Rule::CWindowRuleApplicator* rules);
 bool launchedBy(const SReservation& r, SNewWindow& w);
 std::expected<SPlace, std::string> placeFor(const SLaunch& launch);
 void show(const std::string& token, const SPlace& place, bool delayed);

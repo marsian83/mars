@@ -48,8 +48,45 @@ windows, as the window it waits for will open on top. Once that window opens, th
 right below it and its border right above, so the two crossfade as one wherever the window is in
 the stack.
 
+Press or type in a window while a card is up and the card steps behind that window, over the rest:
+what it waits for will open there too (next section). Clicking the part that still shows brings it
+back in front.
+
 Hyprland draws a workspace that a maximized window covers with a function of its own
 (`renderWorkspaceWindowsFullscreen`), so both render functions are hooked.
+
+## A window that opens after you moved on
+
+A window that opens takes the keyboard only if nobody has gone on to something else since it was
+asked for. If you have pressed or typed in another window meanwhile, it opens without the keyboard:
+on a floating workspace behind the window in use, on a tiled one in its normal slot. It is
+announced once as `urgent` on Hyprland's event socket, which the dock shows as a mark on its app,
+and its own request for the focus is refused until you go to it or ask
+for something outside the windows. A window that wants the whole
+screen gets it when you go to it, not before.
+
+- **When it was asked for:** the moment its card was reserved. Without a card: the later of its
+  process's start and the last press or key outside every window (a Super shortcut, the bar, the
+  dock, the launcher). A process started from a window, as a command in a terminal is, counts from the
+  last key or press in that window if that was earlier: `sleep 5; app` starts its app long after it
+  was asked for. Windows that share a process (several terminals of one instance) can't be told
+  apart there, so the last touch of any of them counts. If you last clicked in another window that
+  came from the same one (a game's own launcher), the click may be what started it, so its own start
+  counts again. For a process that already has a window you used, or has run for over a minute
+  (an app that lives in the tray, a terminal's server), also the last press, Enter, Escape, Ctrl or
+  Alt shortcut inside a window.
+- **Going on to something else:** a press in a window after that, or a key typed more than a second
+  after it, so an app that opens at once gets the keyboard even while the last word is being
+  finished. Modifiers and media keys don't count, nor does typing in the launcher or the lock
+  screen.
+- **Always gets the keyboard:** a window of the process in use, one started from the window you came
+  back to, one that names its window as its parent, one that
+  opens when nothing has the focus or the window you used is gone, and one whose window rule sets
+  `no_initial_focus` itself (`false` for the file pickers, which open from another process).
+- Rules can't express this: they know nothing about time. So the plugin hooks
+  `readStaticRules`, the last step before Hyprland decides who gets the focus.
+
+`rig/waiting` (`make rig-test`) plays all of it in private headless Hyprlands.
 
 ## Focus and the pointer
 
@@ -92,5 +129,6 @@ Events on Hyprland's event socket, `hyprskeleton>>`: `reserved`, `moved`, `misma
 
 ## Cost
 
-With no card nothing runs: the render, commit, rule, new-column and pointer hooks are on only while a card
-or a reservation exists, and the frame listener only while a card moves.
+With no card the render, commit, new-column and pointer hooks are off, and the frame listener is on
+only while a card moves. The rule hook is always on and runs when a new window's rules are read; the key and button
+listeners are too, and note a time and a window. Nothing runs on a timer.

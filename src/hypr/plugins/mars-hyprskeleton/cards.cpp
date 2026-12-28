@@ -204,7 +204,7 @@ void afterFrame() {
     if (!any)
         g_tidy = g_pEventLoopManager->doLaterLock([] {
             const auto NOW = Time::steadyNow();
-            if (std::ranges::none_of(g_cards, [&](const auto& c) { return animating(*c, NOW) || c->settledFrameOwed; }))
+            if (std::ranges::none_of(g_cards, [&](const auto& c) { return animating(*c, NOW) || c->settledFrameOwed || c->under; }))
                 g_stageListener.reset();
             if (g_cards.empty()) {
                 setHook(g_renderWindowsHook, false);
@@ -216,7 +216,6 @@ void afterFrame() {
             if (!placedAny()) {
                 setHook(g_commitWindowHook, false);
                 setHook(g_predictSizeHook, false);
-                setHook(g_readRulesHook, false);
                 setHook(g_scrollingNewTargetHook, false);
             }
         });

@@ -3,10 +3,12 @@
 #include "cards.hpp"
 #include "focus.hpp"
 #include "hooks.hpp"
+#include "in_use.hpp"
 #include "lua.hpp"
 #include "pointer.hpp"
 #include "reserve.hpp"
 #include "scroll.hpp"
+#include "waiting.hpp"
 #include "mars_hypr/hooks.hpp"
 #include "mars_hypr/motion.hpp"
 #include "mars_hypr/version.hpp"
@@ -61,6 +63,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     g_windowAtHook = mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", "windowAt", "Desktop::CViewHitTester::windowAt(", rc<void*>(&onWindowAt));
     if (!g_updateTiledAlgoHook->hook())
         throw std::runtime_error("[mars-hyprskeleton] could not hook updateTiledAlgo");
+    setHook(g_readRulesHook, true);
 
     HyprlandAPI::addLuaFunction(PHANDLE, "mars_hyprskeleton", "reserve", luaReserve);
     HyprlandAPI::addLuaFunction(PHANDLE, "mars_hyprskeleton", "claim_next", luaClaimNext);
@@ -70,6 +73,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     g_openEarlyListener        = Event::bus()->m_events.window.openEarly.listen([](PHLWINDOW w) { onOpenEarly(w); });
     g_workspaceRemovedListener = Event::bus()->m_events.workspace.removed.listen([](PHLWORKSPACEREF) { onWorkspaceRemoved(); });
+    watchHands();
+    watchArrivals();
 
     return {"mars-hyprskeleton", "reserves a layout slot for a window that is about to open", "marsian", "0.2"};
 }
@@ -77,6 +82,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 APICALL EXPORT void PLUGIN_EXIT() {
     g_openEarlyListener.reset();
     g_workspaceRemovedListener.reset();
+    forgetHands();
+    forgetArrivals();
     for (auto* hook : {g_updateTiledAlgoHook, g_renderWindowsHook, g_renderCoveredHook, g_commitWindowHook, g_predictSizeHook, g_setGradientHook, g_borderDrawHook, g_closeWindowHook, g_readRulesHook, g_scrollingNewTargetHook, g_windowAtHook})
         if (hook)
             HyprlandAPI::removeFunctionHook(PHANDLE, hook);

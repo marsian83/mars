@@ -1,6 +1,7 @@
 #include "pointer.hpp"
 #include "focus.hpp"
 #include "hooks.hpp"
+#include "in_use.hpp"
 #include "mars_hypr/above_windows.hpp"
 
 #include <hyprland/src/managers/SeatManager.hpp>
@@ -24,12 +25,20 @@ SP<SCard> cardAt(const Vector2D& pos) {
     return nullptr;
 }
 
+bool isOver(const PHLWINDOW& w, const SCard& card) {
+    const auto UNDER = card.under.lock();
+    if (!UNDER)
+        return false;
+    const auto& WINDOWS = Desktop::windowState()->windows();
+    return std::ranges::find(WINDOWS, w) >= std::ranges::find(WINDOWS, UNDER);
+}
+
 PHLWINDOW onWindowAt(const Desktop::CViewHitTester* self, const Vector2D& pos, uint16_t properties, PHLWINDOW ignoreWindow) {
     const auto W = reinterpret_cast<WindowAtFn>(g_windowAtHook->m_original)(self, pos, properties, ignoreWindow);
     if (!W || !(properties & Desktop::View::ALLOW_FLOATING) || (W->m_state & Desktop::View::WINDOW_STATE_PINNED) || W->priorityFocus())
         return W;
     const auto CARD = cardAt(pos);
-    return CARD && CARD->workspace.lock() == W->m_workspace ? nullptr : W;
+    return CARD && CARD->workspace.lock() == W->m_workspace && !isOver(W, *CARD) ? nullptr : W;
 }
 
 SP<SCard> cardUnderPointer(const Vector2D& pos) {
@@ -75,6 +84,8 @@ void focusCard(const SP<SCard>& card) {
         return;
     if (const auto MON = card->workspace->m_monitor.lock(); MON != Desktop::focusState()->monitor())
         Desktop::focusState()->rawMonitorFocus(MON);
+    card->under.reset();
+    forgetUse();
     holdFocus(card, false);
 }
 

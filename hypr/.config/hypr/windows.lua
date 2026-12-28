@@ -96,6 +96,8 @@ hl.window_rule({
     match = { class = "^com\\.marslinux\\.picker$", initial_title = "^File Picker$" },
     float = true, center = true, border_size = 0, rounding = 0, no_shadow = true,
     dim_around = true, animation = "popin 100%", opacity = "1 override 1 override",
+    -- the app in use asked for it, so it never waits behind that app (mars-hyprskeleton)
+    no_initial_focus = false,
 })
 
 -- Settings: its own process, closed = gone; it sizes itself to fit the output.
@@ -117,7 +119,7 @@ hl.window_rule({ match = { class = "steam", title = "Friends List" }, size = { 4
 hl.window_rule({ match = { tag = "floating-window" }, float = true, center = true, size = { 800, 600 } })
 
 hl.window_rule({ match = { class = "org.pulseaudio.pavucontrol" }, tag = "+floating-window" })
-hl.window_rule({ match = { class = "^xdg-desktop-portal-gtk$" }, tag = "+floating-window" })
+hl.window_rule({ match = { class = "^xdg-desktop-portal-gtk$" }, tag = "+floating-window", no_initial_focus = false })
 
 -- mars-shell's own app windows draw their glass themselves, so the text stays solid
 hl.window_rule({ match = { class = "^com\\.marslinux\\..*$" }, opacity = "1 override 1 override" })

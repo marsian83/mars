@@ -29,6 +29,8 @@ How it behaves:
 - **Left alone.** Dialogs, windows with a parent, fixed-size windows and apps with their
   own float, size, move or center rule open where they ask to. The app chooses its size, the
   first window on an empty workspace too: it is never given a tile's.
+- **Going to a window brings it to the front**, whichever way it was reached: a click, a key, the
+  dock, alt-tab. Pointing at it does not.
 - **Over a maximized or fullscreen window.** A window opened or used after it sits over it.
   Clicking the maximized or fullscreen window, or going to it by a key, the dock or alt-tab,
   puts it back in front of them; its own dialogs stay over it, and so does a window that dims

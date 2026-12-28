@@ -34,6 +34,10 @@ namespace mars_float {
             return w->m_ruleApplicator->dimAround().valueOrDefault();
         }
 
+        bool stacks(const PHLWINDOW& w) {
+            return w->isFloating() && modeOf(w->m_workspace) == eMode::FLOATING;
+        }
+
         bool stacksWith(const PHLWINDOW& w, const PHLWINDOW& filled) {
             const auto GROUP = filled->grouping().group();
             return w->mapped() && w->m_workspace == filled->m_workspace && !isPinned(w) && !isOverrideRedirect(w) && !(GROUP && GROUP->has(w));
@@ -79,14 +83,18 @@ namespace mars_float {
     }
 
     void bringForward(const PHLWINDOW& w) {
-        if (Desktop::focusState()->window() == w && filledOn(w->m_workspace) == w)
+        if (Desktop::focusState()->window() == w && stacks(w))
             Desktop::windowState()->raise(w);
         restack(w);
     }
 
     void stackFocused(const PHLWINDOW& w, Desktop::eFocusReason reason) {
-        if (w && filledOn(w->m_workspace))
-            later(w, std::ranges::contains(WENT_TO, reason) ? eLater::BROUGHT_FORWARD : eLater::RESTACK);
+        if (!w)
+            return;
+        if (std::ranges::contains(WENT_TO, reason) && stacks(w))
+            later(w, eLater::BROUGHT_FORWARD);
+        else if (filledOn(w->m_workspace))
+            later(w, eLater::RESTACK);
     }
 
     void stackPressed(const Vector2D& pos) {

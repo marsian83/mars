@@ -4,7 +4,9 @@
 #include "draw.hpp"
 #include "focus.hpp"
 #include "hooks.hpp"
+#include "in_use.hpp"
 #include "scroll.hpp"
+#include "waiting.hpp"
 
 namespace mars_hyprskeleton {
 
@@ -222,7 +224,9 @@ void show(const std::string& token, const SPlace& place, bool delayed) {
     card->bornAt = Time::steadyNow();
     if (LAUNCH.from)
         growFrom(*card, *LAUNCH.from);
-    if (WS == predictedWorkspace() && FOCUS_STAYED)
+    if (const auto USED = windowUsedSince(r->askedAt))
+        putCardBehind(*card, USED);
+    else if (WS == predictedWorkspace() && FOCUS_STAYED)
         holdFocus(card);
     ensureStageListener();
 }
