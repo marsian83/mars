@@ -86,6 +86,7 @@ pub struct State {
     pub together: TogetherRow,
     pub transfers: Vec<TransferRow>,
     pub refuse_look: Option<String>,
+    pub rings: Vec<(String, bool)>,
 }
 
 struct LinkIface {
@@ -296,6 +297,31 @@ impl LinkIface {
             .iter()
             .any(|row| row.0 == device && !row.2.is_empty())
     }
+
+    async fn ring(
+        &self,
+        device: &str,
+        on: bool,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> bool {
+        let rung = {
+            let mut state = self.state.lock().unwrap();
+            state.calls.push(format!("Ring {device} {on}"));
+            let row = state.rings.iter_mut().find(|(key, _)| key == device);
+            row.map(|(_, ringing)| *ringing = on).is_some()
+        };
+        if rung {
+            Self::rings_changed(&emitter).await.unwrap();
+        }
+        rung
+    }
+
+    fn rings(&self) -> Vec<(String, bool)> {
+        self.state.lock().unwrap().rings.clone()
+    }
+
+    #[zbus(signal)]
+    async fn rings_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     fn look_now(&self) -> fdo::Result<()> {
         let mut state = self.state.lock().unwrap();

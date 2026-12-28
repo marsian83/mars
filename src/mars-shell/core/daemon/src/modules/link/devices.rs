@@ -40,11 +40,41 @@ impl Link {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Ring {
+    #[default]
+    Unable,
+    Ready,
+    Ringing,
+}
+
+impl Ring {
+    #[must_use]
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Ring::Unable => "",
+            Ring::Ready => "ready",
+            Ring::Ringing => "ringing",
+        }
+    }
+}
+
+pub(super) fn show_rings(devices: &mut [Device], rings: &[(String, bool)]) {
+    for device in devices {
+        device.ring = match rings.iter().find(|(key, _)| *key == device.key) {
+            None => Ring::Unable,
+            Some((_, false)) => Ring::Ready,
+            Some((_, true)) => Ring::Ringing,
+        };
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Device {
     pub key: String,
     pub name: String,
     pub look: Look,
+    ring: Ring,
     link: Link,
     opens_links: bool,
     shows_notifications: bool,
@@ -63,6 +93,7 @@ impl Device {
             key,
             name,
             look: Look::Idle,
+            ring: Ring::Unable,
             link: Link::named(&link),
             opens_links,
             shows_notifications,
@@ -80,6 +111,7 @@ impl Device {
             "name": self.name,
             "link": self.link.as_str(),
             "look": self.look.as_str(),
+            "ring": self.ring.as_str(),
             "opens_links": self.opens_links,
             "notifications": self.shows_notifications,
             "seen": self.last_linked,
@@ -123,10 +155,10 @@ mod tests {
         assert_eq!(
             shown,
             vec![
-                json!({"key": "a", "name": "phone", "link": "cable", "look": "", "opens_links": true, "notifications": false, "seen": LINKED_AT}),
-                json!({"key": "b", "name": "Phone", "link": "wifi", "look": "", "opens_links": true, "notifications": false, "seen": LINKED_AT}),
-                json!({"key": "c", "name": "Pad", "link": "wifi_direct", "look": "", "opens_links": true, "notifications": false, "seen": LINKED_AT}),
-                json!({"key": "d", "name": "Tablet", "link": "", "look": "", "opens_links": true, "notifications": false, "seen": null}),
+                json!({"key": "a", "name": "phone", "link": "cable", "look": "", "ring": "", "opens_links": true, "notifications": false, "seen": LINKED_AT}),
+                json!({"key": "b", "name": "Phone", "link": "wifi", "look": "", "ring": "", "opens_links": true, "notifications": false, "seen": LINKED_AT}),
+                json!({"key": "c", "name": "Pad", "link": "wifi_direct", "look": "", "ring": "", "opens_links": true, "notifications": false, "seen": LINKED_AT}),
+                json!({"key": "d", "name": "Tablet", "link": "", "look": "", "ring": "", "opens_links": true, "notifications": false, "seen": null}),
             ]
         );
     }
@@ -145,8 +177,20 @@ mod tests {
         let devices = listed(vec![row("a", "  ", "radio")]);
         assert_eq!(
             devices[0].json(),
-            json!({"key": "a", "name": UNNAMED, "link": "wifi", "look": "", "opens_links": true, "notifications": false, "seen": LINKED_AT})
+            json!({"key": "a", "name": UNNAMED, "link": "wifi", "look": "", "ring": "", "opens_links": true, "notifications": false, "seen": LINKED_AT})
         );
+    }
+
+    #[test]
+    fn a_device_can_ring_only_when_the_service_lists_it() {
+        let mut devices = listed(vec![
+            row("a", "A", "wifi"),
+            row("b", "B", "wifi"),
+            row("c", "C", ""),
+        ]);
+        show_rings(&mut devices, &[("a".into(), true), ("b".into(), false)]);
+        let rings: Vec<Value> = devices.iter().map(|d| d.json()["ring"].clone()).collect();
+        assert_eq!(rings, ["ready", "ringing", ""]);
     }
 
     #[test]

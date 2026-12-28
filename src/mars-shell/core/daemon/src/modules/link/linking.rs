@@ -13,6 +13,7 @@ use super::reach::{self, Reach};
 use super::service::{Heard, Said, Service};
 use super::setup::{Setup, SetupStatus};
 use super::sound::{self, Sound};
+use super::switches;
 use crate::mailbox::{Cmd, CmdError, Reply};
 use crate::module::Ctx;
 use crate::util::bus_call::CallError;
@@ -65,6 +66,10 @@ pub(super) enum Came {
         answer: Result<(), CmdError>,
         reply: Reply,
     },
+    Rings {
+        asked: u64,
+        rings: Result<Vec<(String, bool)>, CallError>,
+    },
     Sound {
         asked: u64,
         sound: Result<Sound, CallError>,
@@ -103,6 +108,9 @@ pub(super) struct Linking {
     devices: Vec<Device>,
     devices_read: bool,
     looks: Looks,
+    rings: Vec<(String, bool)>,
+    rings_asked: u64,
+    rings_shown: u64,
     pairing: Pairing,
     closing_after_pairing: Option<JoinHandle<()>>,
     setup: Option<Setup>,
@@ -138,6 +146,9 @@ impl Linking {
             devices: Vec::new(),
             devices_read: false,
             looks: Looks::default(),
+            rings: Vec::new(),
+            rings_asked: 0,
+            rings_shown: 0,
             pairing: Pairing::Closed,
             closing_after_pairing: None,
             setup: None,
@@ -202,6 +213,29 @@ impl Linking {
         });
     }
 
+    fn ask_rings(&mut self) {
+        self.rings_asked += 1;
+        let (service, came, asked) = (self.service.clone(), self.came.clone(), self.rings_asked);
+        self.ctx.spawn(async move {
+            let rings = service.rings().await;
+            send_if_listening(&came, Came::Rings { asked, rings });
+        });
+    }
+
+    fn rings_came(&mut self, asked: u64, rings: Result<Vec<(String, bool)>, CallError>) {
+        if asked <= self.rings_shown || self.owner.is_none() {
+            return;
+        }
+        match rings {
+            Ok(rings) => {
+                self.rings_shown = asked;
+                self.rings = rings;
+                self.show_looks();
+            }
+            Err(error) => log::info!("link: reading what can ring: {error}"),
+        }
+    }
+
     fn close_pairing(&mut self) {
         self.generation += 1;
         self.pairing = Pairing::Closed;
@@ -212,6 +246,8 @@ impl Linking {
         self.devices.clear();
         self.devices_read = false;
         self.looks.clear();
+        self.rings.clear();
+        self.rings_shown = self.rings_asked;
         self.sound = Sound::default();
         self.sound_shown = self.sound_asked;
         self.setup = None;
@@ -224,6 +260,7 @@ impl Linking {
         self.reach.devices_changed(&self.devices);
         if self.owner.is_some() {
             self.ask_devices();
+            self.ask_rings();
             self.ask_setup();
             self.ask_group();
             self.ask_preferences(Reply::none());
@@ -240,7 +277,11 @@ impl Linking {
             Heard::Said { .. } => return,
         };
         match said {
-            Said::DevicesChanged => self.ask_devices(),
+            Said::DevicesChanged => {
+                self.ask_devices();
+                self.ask_rings();
+            }
+            Said::RingsChanged => self.ask_rings(),
             Said::SoundChanged => self.ask_sound(),
             Said::TransferChanged(row) => self.reach.transfer_changed(row),
             Said::DeviceInfoChanged => self.reach.info_changed(),
@@ -316,6 +357,7 @@ impl Linking {
                 Ok(device) => self.ping(device, cmd.reply),
                 Err(error) => cmd.reply.err(error),
             },
+            "link.ring" => self.ring(&cmd.args, cmd.reply),
             "link.look" => match self.looked_for(&cmd.args) {
                 Ok(keys) => self.look(keys, cmd.reply),
                 Err(error) => cmd.reply.err(error),
@@ -480,6 +522,28 @@ impl Linking {
         });
     }
 
+    fn ring(&self, args: &Value, reply: Reply) {
+        let asked = self
+            .device_named_in(args)
+            .and_then(|device| Ok((device, switches::on(args)?)));
+        let (device, on) = match asked {
+            Ok(asked) => asked,
+            Err(error) => return reply.err(error),
+        };
+        let service = self.service.clone();
+        self.ctx.spawn(async move {
+            let answer = match service.ring(&device.key, on).await {
+                Ok(true) => Ok(json!({})),
+                Ok(false) => Err(CmdError::new(
+                    "failed",
+                    format!("{} isn't connected", device.name),
+                )),
+                Err(error) => Err(refused(&error)),
+            };
+            reply.send(answer);
+        });
+    }
+
     fn ping(&self, device: Device, reply: Reply) {
         let service = self.service.clone();
         self.ctx.spawn(async move {
@@ -580,6 +644,7 @@ impl Linking {
                     self.publish();
                 }
             }
+            Came::Rings { asked, rings } => self.rings_came(asked, rings),
             Came::Sound { asked, sound } => self.sound_came(asked, sound),
             Came::Looked(looked) => self.looked(looked),
             Came::LookRanOut { key, number } => self.look_ran_out(&key, number),
@@ -670,6 +735,7 @@ impl Linking {
 
     fn show_looks(&mut self) {
         self.looks.show_on(&mut self.devices);
+        devices::show_rings(&mut self.devices, &self.rings);
         self.reach.devices_changed(&self.devices);
         self.publish();
     }

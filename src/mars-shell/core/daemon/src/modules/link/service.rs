@@ -144,6 +144,14 @@ impl Service {
         self.call("Ping", &(id,), ANSWER_LIMIT).await
     }
 
+    pub async fn ring(&self, id: &str, on: bool) -> Result<bool, CallError> {
+        self.call("Ring", &(id, on), ANSWER_LIMIT).await
+    }
+
+    pub async fn rings(&self) -> Result<Vec<(String, bool)>, CallError> {
+        self.call("Rings", &(), ANSWER_LIMIT).await
+    }
+
     pub async fn look_now(&self) -> Result<(), CallError> {
         self.call("LookNow", &(), ANSWER_LIMIT).await
     }
@@ -283,6 +291,7 @@ pub enum Said {
     SetupChanged(SetupStatus),
     GroupStateChanged,
     PreferencesChanged,
+    RingsChanged,
     Other,
 }
 
@@ -328,6 +337,7 @@ fn said(message: &Message) -> Heard {
         "CamerasChanged" => Said::CamerasChanged,
         "GroupStateChanged" => Said::GroupStateChanged,
         "PreferencesChanged" => Said::PreferencesChanged,
+        "RingsChanged" => Said::RingsChanged,
         "PointersChanged" => Said::PointersChanged,
         "DisplaysChanged" => Said::DisplaysChanged,
         "FacesChanged" => Said::FacesChanged,

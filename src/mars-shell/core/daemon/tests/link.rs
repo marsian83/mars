@@ -445,6 +445,36 @@ fn a_look_without_a_key_looks_for_every_device_that_is_away_at_once() {
 }
 
 #[test]
+fn a_device_that_can_ring_is_rung_and_stopped() {
+    let bus = Bus::start(BusKind::Session);
+    let rt = runtime();
+    let state = State {
+        rings: vec![("phone-key".into(), false)],
+        ..three_devices()
+    };
+    let fake = rt.block_on(Fake::start(&bus.address, state));
+    let core = link_core(&bus);
+    let ring = |key: &str| {
+        let devices = link(&core)["devices"].as_array().cloned()?;
+        let device = devices.into_iter().find(|device| device["key"] == key)?;
+        Some(device["ring"].clone())
+    };
+    eventually(LONG_WAIT, || ring("phone-key") == Some(json!("ready")));
+    assert_eq!(ring("tablet-key"), Some(json!("")));
+    let mut ui = core.client(Role::Ui);
+    ui.call("link.ring", json!({"key": "phone-key", "on": true}))
+        .unwrap()
+        .unwrap();
+    eventually(LONG_WAIT, || ring("phone-key") == Some(json!("ringing")));
+    assert_eq!(fake.calls(), ["Ring phone-key true"]);
+    let refused = ui
+        .call("link.ring", json!({"key": "tablet-key", "on": true}))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(refused.code, "failed");
+}
+
+#[test]
 fn an_observing_core_changes_nothing() {
     let bus = Bus::start(BusKind::Session);
     let rt = runtime();

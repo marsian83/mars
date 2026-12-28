@@ -1234,6 +1234,7 @@ Glyphs are sent as Nerd Font code points.
   `link.look`: "looking" from the command until the device is linked or `LOOK_LIMIT` (20 s)
   after mars-link took the call, then "not_found" until the device is linked or another look
   for it starts; "" otherwise, and always "" on a linked device. Kept in core's memory only.
+  `ring`: see `link.ring`.
   `opens_links`: a link the device shares opens here at once (the default); false, it waits in
   a notification with Open (kept by mars-link, the device's `SetOpensLinks`). `notifications`:
   the device's notifications show here (the default; `SetShowsNotifications`). `seen`: when it
@@ -1307,6 +1308,10 @@ Glyphs are sent as Nerd Font code points.
     for a folder it can't write to.
   - `link.ping {key}`: sends the device a ping (it shows a notification); `failed` "NAME isn't
     connected" when it can't be reached.
+  - `link.ring {key, on: b}`: makes the device ring, or stops it (the service's `Ring`). `{}`
+    once the packet was sent; `failed` with the service's words when the device isn't linked or
+    its app can't ring. What it does is read back: `devices[].ring` is "" (not linked, or its app
+    can't ring), "ready" or "ringing", as the device says.
   - `link.look {key?}`: looks for the paired devices out of reach now (the service's
     `LookNow()`, which skips the announce and direct-group backoffs for every unlinked device),
     and shows `look` "looking" on the device named, or on every unlinked one without `key`. `{}` once the service took the call;
