@@ -26,7 +26,9 @@ const PLACE_EVENTS: &[&str] = &[
     "monitoraddedv2",
     "monitorremovedv2",
 ];
-const WINDOW_EVENTS: &[&str] = &["openwindow", "movewindowv2", "activewindowv2"];
+const FOCUSED: &str = "activewindowv2";
+const ASKS_FOR_ATTENTION: &str = "urgent";
+const WINDOW_EVENTS: &[&str] = &["openwindow", "movewindowv2"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum DockEvent {
@@ -35,6 +37,8 @@ pub(super) enum DockEvent {
     PlaceChanged,
     WindowsChanged,
     Closed(String),
+    Focused(String),
+    Waiting(String),
     Titled { address: String, title: String },
     Minimized { address: String, minimized: bool },
 }
@@ -45,6 +49,8 @@ pub(super) fn event_of(line: &str) -> Option<DockEvent> {
     match name {
         PLUGIN_EVENT => minimized_event(data),
         CLOSED => address_of_hex(data).map(DockEvent::Closed),
+        FOCUSED => Some(address_of_hex(data).map_or(DockEvent::WindowsChanged, DockEvent::Focused)),
+        ASKS_FOR_ATTENTION => address_of_hex(data).map(DockEvent::Waiting),
         RELOADED => Some(DockEvent::Reloaded),
         TITLED => titled_event(data),
         _ if PLACE_EVENTS.contains(&name) => Some(DockEvent::PlaceChanged),
@@ -145,7 +151,15 @@ mod tests {
         );
         assert_eq!(
             event_of("activewindowv2>>55d0c1a0"),
+            Some(DockEvent::Focused("0x55d0c1a0".into()))
+        );
+        assert_eq!(
+            event_of("activewindowv2>>"),
             Some(DockEvent::WindowsChanged)
+        );
+        assert_eq!(
+            event_of("urgent>>55d0c1a0"),
+            Some(DockEvent::Waiting("0x55d0c1a0".into()))
         );
         assert_eq!(event_of("submap>>resize"), None);
     }

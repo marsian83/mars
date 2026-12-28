@@ -82,6 +82,7 @@ mod tests {
             title: String::new(),
             minimized: false,
             focused: false,
+            waiting: false,
             stable_id: String::new(),
             w: 800.0,
             h: 600.0,

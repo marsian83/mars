@@ -12,6 +12,7 @@ mod pins;
 mod published;
 mod steam_games;
 
+use std::collections::HashSet;
 use std::future;
 use std::io;
 use std::mem;
@@ -156,6 +157,7 @@ impl Changes {
 struct Row {
     floating: FloatingWorkspaces,
     minimized: Minimized,
+    waiting: HashSet<String>,
     pins: Pins,
     arrivals: Arrivals,
     steam_games: SteamGames,
@@ -171,6 +173,7 @@ impl Row {
         Row {
             floating: FloatingWorkspaces::default(),
             minimized: Minimized::default(),
+            waiting: HashSet::new(),
             pins,
             arrivals: Arrivals::default(),
             steam_games: SteamGames::default(),
@@ -190,6 +193,15 @@ impl Row {
             DockEvent::Titled { address, title } => self.retitled(&address, title),
             DockEvent::Closed(address) => {
                 self.minimized.set(&address, false);
+                self.waiting.remove(&address);
+                Changes::WINDOWS
+            }
+            DockEvent::Focused(address) => {
+                self.waiting.remove(&address);
+                Changes::WINDOWS
+            }
+            DockEvent::Waiting(address) => {
+                self.waiting.insert(address);
                 Changes::WINDOWS
             }
             DockEvent::Minimized { address, minimized } => {
@@ -251,6 +263,7 @@ impl Row {
                 window.minimized = true;
                 window.focused = false;
             }
+            window.waiting = self.waiting.contains(&window.address);
         }
         windows.retain(DeskWindow::has_a_place_in_the_dock);
         let apps = tokio::task::spawn_blocking(desktop::installed_apps)
@@ -298,6 +311,19 @@ mod tests {
         assert!(Changes::PLACE.worth_reading(false));
         assert!(Changes::PLUGIN.worth_reading(false));
         assert!(!Changes::NONE.worth_publishing(true));
+    }
+
+    #[test]
+    fn a_window_waits_until_it_has_the_focus_or_closes() {
+        let mut row = Row::new(Pins::default());
+        let address = || "0x55d0c1a0".to_string();
+        for over in [DockEvent::Focused(address()), DockEvent::Closed(address())] {
+            row.hear(DockEvent::Waiting(address()));
+            row.hear(DockEvent::Focused("0x1".into()));
+            assert!(row.waiting.contains(&address()));
+            row.hear(over);
+            assert!(row.waiting.is_empty());
+        }
     }
 
     #[test]

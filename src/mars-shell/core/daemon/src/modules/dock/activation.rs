@@ -47,6 +47,7 @@ mod tests {
             title: String::new(),
             minimized,
             focused: !minimized && focus_order == 0,
+            waiting: false,
             stable_id: String::new(),
             w: 800.0,
             h: 600.0,

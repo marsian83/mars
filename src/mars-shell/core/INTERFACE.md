@@ -3504,14 +3504,16 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   `hl.plugin.mars_float.minimized()` and the option on connect, on `configreloaded` and when
   `windows` or `hypr.plugins` changes. No plugin: nothing floats, nothing is minimized.
 - State `dock {shown: b, apps: [{id, name, icon, pinned: b, windows: [{address, title,
-  minimized: b, focused: b, stable_id, w: f, h: f}]}], pinned: [id]}`. `shown`: the focused monitor's active
+  minimized: b, focused: b, waiting?: true, stable_id, w: f, h: f}]}], pinned: [id]}`. `shown`: the focused monitor's active
   workspace floats. `apps`: the pinned ones in settings.toml's order (those installed), then the
   others with a window on that workspace, in the order they arrived there. `id` is the desktop
   id without `.desktop` (a window no entry claims: its class, `name` the class, `icon` ""; a
   Proton game with no shortcut: its class, `name` and `icon` (a path) from Steam's library);
   `icon` the entry's Icon. `pinned`: the kept apps in
   settings.toml's order, installed or not, told also while not `shown`, by the same `id`. `windows`: that app's mapped windows on the workspace, minimized ones
-  included, oldest first (the shell's file picker only while minimized); `w`/`h` their size in layout px. While not `shown` the apps stay as
+  included, oldest first (the shell's file picker only while minimized); `w`/`h` their size in layout px;
+  `waiting`, only while true: it asked to be looked at (`urgent>>ADDR`: it opened behind the window in use, or its app
+  was refused the focus) and has not had the focus since. While not `shown` the apps stay as
   last published.
 - Pins: settings.toml `[dock] pinned = [id]`; absent is `["com.marslinux.files", "zen",
   "com.mitchellh.ghostty", "com.marslinux.store", "com.marslinux.settings"]`.

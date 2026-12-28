@@ -11,6 +11,11 @@ The dock's half in core (INTERFACE 3.1y2). The plugin's side: `src/hypr/plugins/
   and judging by the line made an unpinned app drop out of the row and come back last.
   The plugin's list (oldest first, kept current from the lines) only says which one was
   minimized last.
+- `waiting` comes from Hyprland's `urgent>>ADDRESS`: mars-hyprskeleton posts it for a window that
+  opened behind the one in use, and Hyprland for any app that asks for attention. Nothing in
+  `j/clients` says it, so core keeps the addresses until the window gets the focus or closes, and
+  forgets them when it restarts. With `focus_on_activate` the `urgent` line is followed by the
+  focus, so an app that may come forward is never left marked.
 - Hyprland posts most events twice (`workspace` and `workspacev2`...); only the v2 line (or the
   only one) is heard. `windowtitlev2` carries the title, so a title change edits the row in
   place without reading Hyprland again; window moves and resizes post nothing.

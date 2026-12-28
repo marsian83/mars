@@ -1,3 +1,5 @@
+use std::ops::Not;
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -35,6 +37,8 @@ pub(crate) struct DeskWindow {
     pub title: String,
     pub minimized: bool,
     pub focused: bool,
+    #[serde(skip_serializing_if = "Not::not")]
+    pub waiting: bool,
     pub stable_id: String,
     pub w: f64,
     pub h: f64,
@@ -87,6 +91,7 @@ impl DeskWindow {
                 .to_string(),
             minimized,
             focused: !minimized && focus_order == LATEST_FOCUS,
+            waiting: false,
             stable_id: stable_id(client.get("stableId")),
             w: py::number(client.pointer("/size/0"), 0.0),
             h: py::number(client.pointer("/size/1"), 0.0),

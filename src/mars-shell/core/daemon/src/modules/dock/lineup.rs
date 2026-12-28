@@ -121,6 +121,7 @@ mod tests {
             title: String::new(),
             minimized: false,
             focused: false,
+            waiting: false,
             stable_id: String::new(),
             w: 800.0,
             h: 600.0,
@@ -257,6 +258,19 @@ mod tests {
         let row = lineup(desk(both(), 1), &mut arrivals);
         let order: Vec<&str> = row.iter().skip(2).map(|app| app.id.as_str()).collect();
         assert_eq!(order, ["mpv", "com.mitchellh.ghostty"]);
+    }
+
+    #[test]
+    fn a_window_says_it_is_waiting_only_while_it_is() {
+        let told = |waiting| {
+            let window = DeskWindow {
+                waiting,
+                ..window("0x1", "mpv")
+            };
+            serde_json::to_value(window).unwrap()["waiting"].clone()
+        };
+        assert_eq!(told(true), true);
+        assert!(told(false).is_null());
     }
 
     #[test]
