@@ -48,7 +48,8 @@ memory to be shown later.
   upper-case PIN (a location pin or a pinned message is not a code). A number after a point
   or comma is not one (28.6129, 1,250). "123 456" and "123-456" are one code. Amounts (₹, Rs,
   INR, $, €, £ before it) and years (19xx, 20xx) are not codes. A code has 4 to 8 digits. The
-  Copy button carries the newest line's code.
+  Copy button carries the newest line's code, a mail's from its whole text (`code_in_a_mail`, with fewer
+  words, as a mail has many numbers): core offers it to Zen by that button's key.
 
 ## Voice messages
 

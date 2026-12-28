@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use anyhow::bail;
 
-use super::{Note, Notes, one_time_code, reply};
+use super::{Note, Notes, code_in_a_mail, one_time_code, reply};
 use crate::bus::{Backend, Reply};
 
 #[derive(Default)]
@@ -70,6 +70,7 @@ fn notes_of(chats: &[(&str, u32)]) -> Notes {
             title: String::new(),
             picture: None,
             lines: vec!["a made-up line".into()],
+            code: None,
         };
         notes
             .by_chat
@@ -137,4 +138,25 @@ fn a_code_is_found_only_where_the_words_say_it_is_one() {
     );
     assert_eq!(one_time_code("Your PIN is 4821").as_deref(), Some("4821"));
     assert_eq!(one_time_code("code: total 1,25000.50 due"), None);
+}
+
+#[test]
+fn a_mails_code_is_found_below_the_words_about_it() {
+    let found = |subject, text| code_in_a_mail(subject, text);
+    let below = "Hi,\n\nEnter this verification code to continue:\n\n  482 913\n\nIt works for 10 minutes.\n94105 San Francisco";
+    assert_eq!(found("Your account", below).as_deref(), Some("482913"));
+    assert_eq!(found("Your code is 5521", "Hello").as_deref(), Some("5521"));
+    assert_eq!(found("Code", "2026\n\n714253").as_deref(), Some("714253"));
+}
+
+#[test]
+fn a_mail_about_something_else_has_no_code() {
+    let letter = "Log in to see order 48213.\n\n94105";
+    assert_eq!(code_in_a_mail("Your order", letter), None);
+    let offer = "Use code SPRING today.\n\nPay $4500 or less";
+    assert_eq!(code_in_a_mail("An offer", offer), None);
+    let news = "New code of conduct\n\none\ntwo\nthree\n4821\n\nPromo code 2500\n1800 555 0199";
+    assert_eq!(code_in_a_mail("News", news), None);
+    let phone = "Your code is on its way. Call\n1800 555 0199";
+    assert_eq!(code_in_a_mail("Hello", phone), None);
 }

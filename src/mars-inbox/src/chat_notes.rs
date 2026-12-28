@@ -28,7 +28,53 @@ const CODE_WORDS: [&str; 12] = [
     "sign in",
     "sign-in",
 ];
+const NAMES_OF_A_CODE: [&str; 6] = ["code", "otp", "passcode", "one-time", "one time", "2fa"];
+const OTHER_CODES: [&str; 14] = [
+    "zip", "postal", "promo", "coupon", "discount", "voucher", "referral", "tracking", "order",
+    "qr", "source", "area", "country", "gift",
+];
+const LINES_TO_ITS_CODE: usize = 3;
+const LONGEST_CODE_LINE: usize = 200;
 const MONEY_MARKS: [&str; 7] = ["₹", "rs", "rs.", "inr", "$", "€", "£"];
+
+/// A mail made of HTML often has its code on a line of its own, below the words about it.
+pub(crate) fn code_in_a_mail(subject: &str, text: &str) -> Option<String> {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let in_its_words = |line: &str| names_a_code(line).then(|| first_code_number(line))?;
+    let is_announced = |at: usize| {
+        names_a_code(subject)
+            || lines[at.saturating_sub(LINES_TO_ITS_CODE)..at]
+                .iter()
+                .any(|line| names_a_code(line))
+    };
+    in_its_words(subject)
+        .or_else(|| {
+            lines
+                .iter()
+                .enumerate()
+                .find_map(|(at, line)| number_alone(line).filter(|_| is_announced(at)))
+        })
+        .or_else(|| lines.iter().find_map(|line| in_its_words(line)))
+}
+
+fn number_alone(line: &str) -> Option<String> {
+    let digits = line.chars().filter(char::is_ascii_digit).count();
+    let is_number = line
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, ' ' | '-'));
+    first_code_number(line).filter(|code| is_number && code.len() == digits)
+}
+
+fn names_a_code(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    text.chars().count() <= LONGEST_CODE_LINE
+        && (is_pin_word(text) || has_word_of(&NAMES_OF_A_CODE, &lower))
+        && !has_word_of(&OTHER_CODES, &lower)
+}
 
 pub(crate) fn one_time_code(text: &str) -> Option<String> {
     if !says_code(text) {
@@ -38,7 +84,7 @@ pub(crate) fn one_time_code(text: &str) -> Option<String> {
 }
 
 fn says_code(text: &str) -> bool {
-    is_pin_word(text) || has_code_word(&text.to_lowercase())
+    is_pin_word(text) || has_word_of(&CODE_WORDS, &text.to_lowercase())
 }
 
 fn is_pin_word(text: &str) -> bool {
@@ -54,8 +100,8 @@ fn is_pin_word(text: &str) -> bool {
     })
 }
 
-fn has_code_word(lower: &str) -> bool {
-    CODE_WORDS.iter().any(|word| {
+fn has_word_of(words: &[&str], lower: &str) -> bool {
+    words.iter().any(|word| {
         lower.match_indices(word).any(|(at, _)| {
             let before = lower[..at].chars().next_back();
             let after = lower[at + word.len()..].chars().next();
@@ -130,11 +176,17 @@ fn is_amount_or_year(chars: &[char], start: usize, digits: &str) -> bool {
     money || year
 }
 
+pub(crate) struct Line {
+    pub(crate) text: String,
+    pub(crate) code: Option<String>,
+}
+
 struct Note {
     id: u32,
     title: String,
     picture: Option<PathBuf>,
     lines: Vec<String>,
+    code: Option<String>,
 }
 
 pub(crate) struct Notes {
@@ -155,6 +207,18 @@ impl Notes {
     }
 
     pub(crate) async fn show(&self, chat: &str, title: &str, line: String, picture: Option<&Path>) {
+        let code = one_time_code(&line);
+        self.show_line(chat, title, Line { text: line, code }, picture)
+            .await;
+    }
+
+    pub(crate) async fn show_line(
+        &self,
+        chat: &str,
+        title: &str,
+        line: Line,
+        picture: Option<&Path>,
+    ) {
         {
             let mut notes = lock(&self.by_chat);
             let note = notes.entry(chat.to_string()).or_insert(Note {
@@ -162,10 +226,12 @@ impl Notes {
                 title: String::new(),
                 picture: None,
                 lines: Vec::new(),
+                code: None,
             });
             note.title = title.to_string();
             note.picture = picture.map(Path::to_path_buf);
-            note.lines.push(line);
+            note.lines.push(line.text);
+            note.code = line.code;
             if note.lines.len() > LINES {
                 let extra = note.lines.len() - LINES;
                 note.lines.drain(..extra);
@@ -185,14 +251,17 @@ impl Notes {
     async fn post(&self, chat: &str, reply_error: Option<&str>) {
         let turn = Arc::clone(lock(&self.posting).entry(chat.to_string()).or_default());
         let _turn = turn.lock().await;
-        let Some((replaces, title, picture, body)) = lock(&self.by_chat).get(chat).map(|note| {
-            (
-                note.id,
-                note.title.clone(),
-                note.picture.clone(),
-                note.lines.join("\n"),
-            )
-        }) else {
+        let Some((replaces, title, picture, body, code)) =
+            lock(&self.by_chat).get(chat).map(|note| {
+                (
+                    note.id,
+                    note.title.clone(),
+                    note.picture.clone(),
+                    note.lines.join("\n"),
+                    note.code.clone(),
+                )
+            })
+        else {
             return;
         };
         let reply = if notify::replies_inline().await {
@@ -205,7 +274,7 @@ impl Notes {
             (reply.into(), "Reply".into()),
             (MARK_READ.into(), "Mark as read".into()),
         ];
-        if let Some(code) = body.lines().last().and_then(one_time_code) {
+        if let Some(code) = code {
             actions.insert(1, (format!("{COPY}{code}"), format!("Copy {code}")));
         }
         let sent = notify::send(Notification {
