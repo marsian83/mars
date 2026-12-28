@@ -357,6 +357,21 @@ fn a_failure_pause_and_a_stray_capture_need_ticks_until_they_end() {
 }
 
 #[test]
+fn a_failed_report_keeps_the_pointer_home_for_the_pause() {
+    let mut run = Run::visiting();
+    run.fake.with(|heard| heard.broken = true);
+    run.captured(Event::Motion { dx: 40.0, dy: 0.0 });
+    assert_eq!(run.driver.holder(), None);
+    assert_eq!(run.fake.released(), 1);
+    assert_eq!(run.fake.last_armed(), Some(vec![]));
+    run.wait(FIRST_REARM_PAUSE / 2, false);
+    assert_eq!(run.fake.last_armed(), Some(vec![]));
+    run.fake.with(|heard| heard.broken = false);
+    run.wait(FIRST_REARM_PAUSE / 2 + TICK, false);
+    assert_eq!(run.fake.last_armed(), Some(vec![TABLET.to_owned()]));
+}
+
+#[test]
 fn a_reader_that_ends_or_a_failed_capture_hands_back() {
     for failure in [
         Input::Read {

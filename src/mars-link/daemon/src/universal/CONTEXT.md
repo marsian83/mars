@@ -97,9 +97,9 @@ arriving. In order of escalation:
    reader silent 1 s, link lost / not listening / unplaced, a failed send.
 2. `MARS_LINK_CAPTURE_LIMIT=SECONDS`: each crossing hands back after that long (`Why::Limit`),
    and a separate guard thread stops the daemon at limit + 2 s if the loop didn't.
-3. Reader silent 1 s or ended while armed, or the portal failing: hand back, close the session,
-   arm again after 5 s (doubling to 5 min; reset by a manual hand-back, or by an arm
-   that stayed up 30 s).
+3. Reader silent 1 s or ended while armed, a report that did not reach the device, or the portal
+   failing: hand back, close the session, arm again after 5 s (doubling to 5 min; reset by a
+   manual hand-back, or by an arm that stayed up 30 s).
 4. Stray capture: input arriving while no device holds the pointer (the `Activated` signal
    lost, a release ignored). Kept up for 400 ms → release; 1.5 s → close the session; 2.5 s →
    stop the daemon. A gap of 250 ms resets it, so the few events after a normal hand-back
@@ -148,8 +148,9 @@ kept), a phone with sharing off as a wall, safety nets on the second device, the
 off bringing the pointer home from the phone, the visit-limit guard not restarted by a hop, a
 displaying tablet armed with its output only while shared,
 keyboard only while visiting, each hand-back, reader silence with and without a visit, an old
-session's end ignored, the stray escalation, a short burst not counted, the visit limit, late
-input, the backlog, motion merging, the pause reset after a healthy arm, and the real `drive`
+session's end ignored, the stray escalation, a short burst not counted, the visit limit, a failed
+report keeping the pointer home for the pause (a device gone from USB counts as ready for a moment
+longer, and each push sent the pointer onto it again), late input, the backlog, motion merging, the pause reset after a healthy arm, and the real `drive`
 loop on a thread releasing a stalled reader within ~1 s. `portal.rs` tests finding the crossed
 barrier, activation ids out of order, the release id, the re-arm wait, skipping a barrier
 Hyprland would refuse and asking again once; `reader.rs` the scroll frames; `hid.rs` the ports

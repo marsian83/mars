@@ -346,11 +346,11 @@ impl<S: Sink, C: Capture> Driver<S, C> {
 
     fn feed(&mut self, now: Instant, event: Event) {
         for visited in self.pilot.handle(now, event) {
-            self.visited(visited);
+            self.visited(now, visited);
         }
     }
 
-    fn visited(&mut self, visited: Visited) {
+    fn visited(&mut self, now: Instant, visited: Visited) {
         match visited {
             Visited::Arrived(device) => {
                 log::info!("the pointer went onto {device}");
@@ -378,12 +378,19 @@ impl<S: Sink, C: Capture> Driver<S, C> {
                 if matches!(why, Why::PushedBack | Why::EscapeHeld) {
                     self.pause = FIRST_REARM_PAUSE;
                 }
+                if why == Why::SendFailed {
+                    self.pause_sharing(now, "a report did not reach the device");
+                }
             }
         }
     }
 
     fn fail(&mut self, now: Instant, why: &str) {
         self.feed(now, Event::Stop);
+        self.pause_sharing(now, why);
+    }
+
+    fn pause_sharing(&mut self, now: Instant, why: &str) {
         log::warn!(
             "pointer sharing paused for {} s: {why}",
             self.pause.as_secs()
@@ -409,7 +416,7 @@ impl<S: Sink, C: Capture> Driver<S, C> {
         if targets != self.wanted {
             self.pilot.capture().arm(targets.clone());
             for visited in self.pilot.set_reachable(now, targets.devices()) {
-                self.visited(visited);
+                self.visited(now, visited);
             }
             self.wanted = targets;
             if self.wanted.is_empty() {
