@@ -125,6 +125,6 @@ Core keeps the environment it started with, and D-Bus can start it at any moment
 `mars-core.service` and `xdg-desktop-portal.service` (a drop-in) have an `ExecCondition` that
 refuses a start while `graphical-session.target` is down: one asked for during a logout would
 otherwise stay into the next login with the dead Hyprland's signature. A refused start
-still counts toward `StartLimitBurst`, so `mars-first-login.service`, which runs before each session,
-clears the count. `Requisite=` is no substitute: its check job replaces the
+still counts toward the portal's `StartLimitBurst`, so `mars-first-login.service`, which runs before
+each session, clears the count (`mars-core.service` has no limit). `Requisite=` is no substitute: its check job replaces the
 target's queued stop, so one D-Bus call would cancel the logout. `tests/session/run` checks all of this.

@@ -667,7 +667,7 @@ systemctl --user daemon-reload
 systemctl --user enable mars-first-login.service
 # The shell is mars-core.service + mars-ui.service (src/mars-shell). They are enabled here
 # and started at the end of the run, once the build has installed them. reset-failed: after a
-# fix, start them again even if they gave up earlier.
+# fix, the pauses between restarts are short again.
 systemctl --user reset-failed mars-core.service mars-ui.service 2>/dev/null
 systemctl --user enable mars-core.service mars-ui.service
 systemctl --user enable --now mars-cleanup.timer

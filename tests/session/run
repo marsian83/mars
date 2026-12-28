@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # What a logout does to mars-core and the desktop portal (src/mars-shell/core/README.md): a start
 # asked for while the session goes down is refused, it doesn't cancel the logout, and the next
-# login starts both with its own environment, however many starts were refused.
+# login starts both with its own environment, however many starts were refused. And a mars-core or
+# mars-ui that keeps crashing is always started again.
 # Runs the repo's real units, their programs replaced by `sleep`, in a systemd user manager of
 # its own: it sees only the units in the scratch folder, never yours, and it can't reach your
 # D-Bus, where a second manager takes systemd's name and every app launch hangs. Takes about five seconds.
@@ -43,6 +44,13 @@ done
 cp -r "$units/xdg-desktop-portal.service.d" "$u"
 printf '[Service]\nType=exec\nWatchdogSec=0\nExecStart=\nExecStart=/usr/bin/sleep infinity\n' >"$u/mars-core.service.d/test.conf"
 printf '[Service]\nExecStart=\nExecStart=/usr/bin/true\n' >"$u/mars-first-login.service.d/test.conf"
+crashes=8
+for unit in mars-core mars-ui; do
+  sed 's|@MARS_PREFIX@|/usr|g' "$units/$unit.service.in" >"$u/$unit-crashing.service"
+  mkdir "$u/$unit-crashing.service.d"
+  printf '[Service]\nType=exec\nWatchdogSec=0\nRestartSec=20ms\nRestartMaxDelaySec=100ms\nExecStart=\nExecStart=/usr/bin/false\n' \
+    >"$u/$unit-crashing.service.d/test.conf"
+done
 cat >"$u/xdg-desktop-portal.service" <<'UNIT'
 [Unit]
 PartOf=graphical-session.target
@@ -84,11 +92,15 @@ ln -s ../mars-first-login.service "$u/graphical-session-pre.target.wants"
 isolated=(env -i PATH=/usr/bin HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/runtime" SYSTEMD_UNIT_PATH="$u")
 ctl() { "${isolated[@]}" systemctl --user "$@"; }
 state() { ctl is-active "$1" 2>/dev/null; }
-session_of() { # UNIT: the TEST_SESSION its process runs with
-  local pid
-  pid=$(ctl show "$1" -p MainPID --value)
-  [ "${pid:-0}" != 0 ] || { echo none; return; }
-  tr '\0' '\n' <"/proc/$pid/environ" | sed -n 's/^TEST_SESSION=//p'
+session_of() { # UNIT: the TEST_SESSION its process runs with; a process forked but not yet its program has none
+  local pid name i
+  for ((i = 0; i < 50; i++)); do
+    pid=$(ctl show "$1" -p MainPID --value)
+    [ "${pid:-0}" != 0 ] || { echo none; return; }
+    name=$(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ" | sed -n 's/^TEST_SESSION=//p')
+    [ -z "$name" ] || { echo "$name"; return; }
+    sleep 0.1
+  done
 }
 wait_for() { # UNIT STATE: up to 10 s
   local i
@@ -131,10 +143,22 @@ for unit in $both; do is "$unit isn't started by the logout" none "$(session_of 
 
 for unit in $both; do
   for _ in 1 2 3 4 5 6; do ctl start "$unit" 2>/dev/null; done
-  is "$unit: refused starts reach the limit" start-limit-hit "$(ctl show "$unit" -p Result --value)"
+  is "$unit: none of many refused starts brings it back" none "$(session_of "$unit")"
 done
+is "refused starts reach the portal's limit" start-limit-hit "$(ctl show xdg-desktop-portal.service -p Result --value)"
 
 login second
 for unit in $both; do is "$unit starts with the next session" second "$(session_of "$unit")"; done
+
+ctl set-environment WAYLAND_DISPLAY=none
+for unit in mars-core-crashing mars-ui-crashing; do
+  ctl start "$unit.service" 2>/dev/null
+  restarts=0
+  for ((i = 0; i < 50 && restarts < crashes; i++)); do
+    sleep 0.1
+    restarts=$(ctl show "$unit.service" -p NRestarts --value)
+  done
+  is "$unit: started again after $crashes crashes in a row" yes "$([ "$restarts" -ge "$crashes" ] && echo yes || echo "no, $restarts")"
+done
 [ "$failed" = 0 ] || { echo "── the manager's log"; tail -60 "$tmp/log"; }
 exit "$failed"

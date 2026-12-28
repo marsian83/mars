@@ -1,14 +1,16 @@
 # mars-shell's ui (src/mars-shell/ui): the bar and every panel, drawn from what mars-core
 # publishes. Restarted if it crashes; core keeps the state, so a restart loses no more
-# than a panel that was open.
+# than a panel that was open. It never stays down: it is the lock screen, and while the screen is
+# locked nothing else could start it again. The pauses grow from 1 s to 10 s and no further,
+# because systemd counts the restarts of the whole session, however far apart; a start
+# (mars-screen-lock) ends a pause at once.
 [Unit]
 Description=mars-shell: the bar and the panels (mars-ui)
 Wants=mars-core.service
 After=graphical-session.target mars-core.service
 ConditionEnvironment=WAYLAND_DISPLAY
 PartOf=graphical-session.target
-StartLimitIntervalSec=60
-StartLimitBurst=4
+StartLimitIntervalSec=0
 
 [Service]
 Environment=MARS_PREFIX=@MARS_PREFIX@
@@ -17,6 +19,8 @@ Environment=GLIBC_TUNABLES=glibc.malloc.arena_max=4
 ExecStart=@MARS_PREFIX@/bin/mars-ui --profile live
 Restart=on-failure
 RestartSec=1
+RestartSteps=4
+RestartMaxDelaySec=10
 StandardOutput=journal
 StandardError=journal
 

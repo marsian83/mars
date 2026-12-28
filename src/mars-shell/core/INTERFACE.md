@@ -5060,7 +5060,8 @@ When unsure: core. Moving code from core to the ui later is cheaper than keeping
   long-lived children die with it through `PR_SET_PDEATHSIG`), `PartOf=graphical-session.target`.
   It needs the session environment (WAYLAND_DISPLAY, HYPRLAND_INSTANCE_SIGNATURE) for its children
   only; core itself never connects to Wayland.
-- `mars-ui.service`: `Restart=on-failure`, `Wants=` and `After=mars-core.service`.
+- `mars-ui.service`: `Restart=on-failure`, `Wants=` and `After=mars-core.service`. Neither it nor
+  `mars-core.service` has a start limit: a crash is followed by a restart after 1 to 10 s, always.
 - D-Bus activation for `org.freedesktop.Notifications` points at `mars-core.service`.
 
 ---------------------------------------------------------------------------------------------------

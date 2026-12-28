@@ -1,20 +1,18 @@
 # mars-shell's system half (src/mars-shell/core): every module of system logic, the
 # notification daemon, the polkit agent, and the socket the ui, the keys and the scripts
 # talk to. mars-ui.service draws it. If it crashes, or its loop hangs (it watches that itself
-# and tells systemd: the watchdog), it's restarted; four failures in a minute and it stays down until
-# setup.sh (or a login) starts it again.
+# and tells systemd: the watchdog), it's restarted, and never stays down: the lock screen asks it to
+# check the password. The pauses are mars-ui.service's.
 # D-Bus starts it when an app calls one of its names, also an app closing during a logout. That
 # start waits for graphical-session.target to finish stopping, then would run with the old
 # session's environment and stay into the next login: no workspaces, no wallpaper. So it starts
-# only while the target is up, and the next login starts it (mars-first-login.service clears the
-# refused starts from the limit). Not Requisite=: its check cancels the target's own stop, and
-# the logout with it.
+# only while the target is up, and the next login starts it. Not Requisite=: its check cancels
+# the target's own stop, and the logout with it.
 [Unit]
 Description=mars-shell: the system half (mars-core)
 After=graphical-session.target
 PartOf=graphical-session.target
-StartLimitIntervalSec=60
-StartLimitBurst=4
+StartLimitIntervalSec=0
 
 [Service]
 Environment=MARS_PREFIX=@MARS_PREFIX@
@@ -23,6 +21,8 @@ ExecCondition=/usr/bin/systemctl --user -q is-active graphical-session.target
 ExecStart=@MARS_PREFIX@/bin/mars-core --profile live
 Restart=always
 RestartSec=1
+RestartSteps=4
+RestartMaxDelaySec=10
 WatchdogSec=15
 TimeoutAbortSec=3
 # only core itself: what it started (apps, wl-copy, a timer's ring) outlives a restart;
