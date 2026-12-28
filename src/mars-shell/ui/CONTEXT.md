@@ -40,6 +40,10 @@ undefined. So no QML function has optional parameters: a caller with nothing to 
 arguments, but M were provided"; it can't see calls through `var` or `Loader.item`, so those
 need the same care by hand.
 
+The same pass fails on "Component is missing required property". qmllint only warns about it,
+but at run time it takes down the whole page that holds the component, and a part drawn in two
+places (the real dock and Theme's preview of it) is easy to wire in one alone.
+
 ## Where QML stays loosely typed
 
 - `PanelSlot.object` and a `Pages` entry's `page` are the panel or page a `Component` made, so

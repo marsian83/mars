@@ -74,7 +74,7 @@ for program in "${extensions[@]}"; do
 done
 if [[ $ui ]]; then
   step "qml lint" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}" && cmake -S ui -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" --target all_qmllint'
-  step "qml calls pass every argument" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}" && cd ui && ! /usr/lib/qt6/bin/qmllint @"$out/.rcc/qmllint/mars-ui.rsp" --compiler warning 2>&1 | grep "arguments, but"'
+  step "qml calls and required properties" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}" && cd ui && ! /usr/lib/qt6/bin/qmllint @"$out/.rcc/qmllint/mars-ui.rsp" --compiler warning 2>&1 | grep -E "arguments, but|\[required\]"'
   step "calculator engine" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}" && cmake -S ui -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" --target mars-calculator-check mars-calculator-tex-check mars-calculator-window-check && "$out/calculator/mars-calculator-check" -silent && "$out/calculator/mars-calculator-tex-check" -silent && "$out/calculator/mars-calculator-window-check" -silent'
   step "calculator update rule" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}" && cmake -S ui -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" --target mars-calculator-update-check && "$out/mars-calculator-update-check" -silent'
   step "saved look" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/saved-look-check" && cmake -S ui/tests/savedlook -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-saved-look-check" -silent'
