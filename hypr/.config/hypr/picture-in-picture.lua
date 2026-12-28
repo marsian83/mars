@@ -15,6 +15,9 @@ local BY_THE_EDGE = 0.12
 -- the shapes a player takes: a video that is a thin strip still gets one that can be used
 local TALLEST, WIDEST = 1 / 4, 4
 
+-- Hyprland's number for it; a maximized window is 1
+local FULL_SCREEN = 2
+
 local state_dir = os.getenv("XDG_STATE_HOME")
 if not state_dir or state_dir == "" then
     state_dir = os.getenv("HOME") .. "/.local/state"
@@ -30,13 +33,6 @@ hl.window_rule({
     animation = "popin 70%",
     opacity = "1 override 1 override",
 })
--- For the browser, just before it opens a player by itself, as its tab is left: that one leaves
--- the keyboard to what someone went to. It holds for the next player and no longer.
-local without_keyboard = hl.window_rule({ match = { tag = "pip" }, no_initial_focus = true })
-without_keyboard:set_enabled(false)
-function mars_picture_in_picture_without_keyboard()
-    without_keyboard:set_enabled(true)
-end
 -- a player is pinned, and a pinned window's own full screen button does nothing without this
 hl.config({ binds = { allow_pin_fullscreen = true } })
 
@@ -70,8 +66,7 @@ local function keep_place(place)
     file:close()
 end
 
-local function screen_of(window)
-    local monitor = window.monitor
+local function area_of(monitor)
     if not monitor then
         return nil
     end
@@ -80,6 +75,10 @@ local function screen_of(window)
         width, height = height, width
     end
     return { x = monitor.x, y = monitor.y, width = width, height = height, longer = math.max(width, height) }
+end
+
+local function screen_of(window)
+    return area_of(window.monitor)
 end
 
 local function place_of(window, screen)
@@ -111,7 +110,7 @@ local function was_moved(window)
         or math.abs(window.size.x - put_at.width) > 2
 end
 
-local function put(window, shape, place, screen)
+local function spot_for(shape, place, screen)
     shape = math.max(TALLEST, math.min(shape, WIDEST))
     local width, height
     if shape >= 1 then
@@ -128,9 +127,125 @@ local function put(window, shape, place, screen)
     local gap_y = math.min(place.gap_y, screen.height - height)
     local x = place.left == 1 and gap_x or screen.width - width - gap_x
     local y = place.bottom == 1 and screen.height - height - gap_y or gap_y
-    where_put[window.address] = { x = math.floor(screen.x + x), y = math.floor(screen.y + y), width = width }
-    hl.dispatch(hl.dsp.window.resize({ window = window, x = width, y = height }))
-    hl.dispatch(hl.dsp.window.move({ window = window, x = math.floor(screen.x + x), y = math.floor(screen.y + y) }))
+    return { x = math.floor(screen.x + x), y = math.floor(screen.y + y), width = width, height = height }
+end
+
+local function put(window, shape, place, screen)
+    local spot = spot_for(shape, place, screen)
+    where_put[window.address] = spot
+    hl.dispatch(hl.dsp.window.resize({ window = window, x = spot.width, y = spot.height }))
+    hl.dispatch(hl.dsp.window.move({ window = window, x = spot.x, y = spot.y }))
+end
+
+-- The place kept, and the corner when that is out in the middle
+local function opening_place(screen)
+    local place = kept_place()
+    if place.gap_x > BY_THE_EDGE * screen.width then
+        place.gap_x = USUAL_PLACE.gap_x
+    end
+    if place.gap_y > BY_THE_EDGE * screen.height then
+        place.gap_y = USUAL_PLACE.gap_y
+    end
+    return place
+end
+
+-- For the browser, just before it opens a player by itself, as its tab is left. None opens over a
+-- game or a film in full screen, which the browser knows by the words of this error.
+--
+-- That player leaves the keyboard to what someone went to. It only fades in and out, in its place
+-- from the first frame: its page isn't in view, so there is nothing to grow or fly out of. Only a
+-- rule is early enough for all of that. It is for the next player and no longer.
+local ONLY_FADE = "popin 100%"
+local by_itself = nil
+
+-- It opens before its picture is there, so it stays unseen until the browser says that it is, or
+-- for this long. Hyprland's own fade of a window is over by then, and too short to be seen as one.
+local LONGEST_UNSEEN_MS = 1000
+local FADE_MS, FADE_STEP_MS = 360, 12
+local unseen = nil
+
+-- Hyprland gives a window that opens the usual opacity and only then goes to its own, as a fade:
+-- one that is to be unseen would show for a moment. Without animations it goes there at once.
+local function stay_still(window, still)
+    hl.dispatch(hl.dsp.window.set_prop({ window = window, prop = "no_anim", value = still and "1" or "unset" }))
+end
+
+local function see_through(window, share)
+    -- one for the window that has the keyboard, one for every other
+    for _, prop in ipairs({ "opacity", "opacity_inactive" }) do
+        hl.dispatch(hl.dsp.window.set_prop({ window = window, prop = prop, value = ("%.3f"):format(share) }))
+    end
+end
+
+-- address: the window itself can't be asked for it once it is closed
+local function fade_in(window, address, elapsed)
+    if not where_put[address] then
+        return
+    end
+    local share = math.min(1, elapsed / FADE_MS)
+    see_through(window, share * share * (3 - 2 * share))
+    if share < 1 then
+        hl.timer(function()
+            fade_in(window, address, elapsed + FADE_STEP_MS)
+        end, { timeout = FADE_STEP_MS, type = "oneshot" })
+    end
+end
+
+-- For the browser, once the player it opened by itself has its picture.
+function mars_picture_in_picture_has_picture()
+    local opened = unseen
+    unseen = nil
+    if opened and where_put[opened.address] then
+        stay_still(opened.window, false)
+        fade_in(opened.window, opened.address, 0)
+    end
+end
+
+function mars_picture_in_picture_opens_by_itself(video)
+    local workspace = hl.get_active_workspace()
+    if workspace and workspace.has_fullscreen and workspace.fullscreen_mode == FULL_SCREEN then
+        error("something is in full screen")
+    end
+    local screen = area_of(hl.get_active_monitor())
+    if not screen then
+        return
+    end
+    local spot = spot_for(video.width / video.height, opening_place(screen), screen)
+    if by_itself then
+        by_itself.rule:set_enabled(false)
+    end
+    by_itself = {
+        spot = spot,
+        rule = hl.window_rule({
+            name = "mars-player-by-itself",
+            match = { tag = "pip" },
+            no_initial_focus = true,
+            animation = ONLY_FADE,
+            opacity = "0 override 0 override",
+            size = { spot.width, spot.height },
+            move = { spot.x - screen.x, spot.y - screen.y },
+        }),
+    }
+end
+
+local function take_opened_by_itself(window)
+    local opened = by_itself
+    by_itself = nil
+    if opened then
+        -- its look is for as long as it is there
+        hl.dispatch(hl.dsp.window.set_prop({ window = window, prop = "animation", value = ONLY_FADE }))
+        stay_still(window, true)
+        see_through(window, 0)
+        opened.rule:set_enabled(false)
+        local waiting = { window = window, address = window.address }
+        unseen = waiting
+        hl.timer(function()
+            if unseen == waiting then
+                mars_picture_in_picture_has_picture()
+            end
+        end, { timeout = LONGEST_UNSEEN_MS, type = "oneshot" })
+    end
+    return opened and opened.spot
 end
 
 -- by the tag of the rule above, which goes by the whole title: a page about picture-in-picture has
@@ -156,17 +271,12 @@ hl.on("window.open", function(window)
     if not is_player(window) then
         return
     end
-    without_keyboard:set_enabled(false)
+    local spot = take_opened_by_itself(window)
     local screen = screen_of(window)
-    if screen then
-        local place = kept_place()
-        if place.gap_x > BY_THE_EDGE * screen.width then
-            place.gap_x = USUAL_PLACE.gap_x
-        end
-        if place.gap_y > BY_THE_EDGE * screen.height then
-            place.gap_y = USUAL_PLACE.gap_y
-        end
-        put(window, window.size.x / window.size.y, place, screen)
+    if spot then
+        where_put[window.address] = spot
+    elseif screen then
+        put(window, window.size.x / window.size.y, opening_place(screen), screen)
     end
 end)
 

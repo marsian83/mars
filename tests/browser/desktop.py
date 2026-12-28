@@ -11,7 +11,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -36,6 +36,7 @@ PREFS = {
     "zen.welcome-screen.seen": True,
     # the video sites are played by our own server, which has no https
     "network.dns.localDomains": "www.youtube.com,vimeo.com,www.twitch.tv",
+    "dom.securecontext.allowlist": "vimeo.com",
     "network.stricttransportsecurity.preloadlist": False,
     "dom.security.https_first": False,
     "dom.security.https_first_schemeless": False,
@@ -76,7 +77,11 @@ class Core:
         path.unlink(missing_ok=True)
         self.path = path
         self.devices: list[dict] = []
+        self.locked = self.playing = False
         self.sent: list[dict] = []
+        self.code: dict = {"code": None}
+        self.read: list[bytes] = []
+        self.words = ""
         self.refusal: str | None = None
         self.clients: list[socket.socket] = []
         self.door = socket.socket(socket.AF_UNIX)
@@ -94,8 +99,28 @@ class Core:
     def link(self, *names: str) -> None:
         self.devices = [{"key": f"key-{name}", "name": name, "link": "wifi"} for name in names]
         self.devices.append({"key": "key-away", "name": "Away", "link": ""})
+        self._tell("link")
+
+    def lock(self, locked: bool) -> None:
+        self.locked = locked
+        self._tell("session")
+
+    def play(self, playing: bool) -> None:
+        self.playing = playing
+        self._tell("gamemode")
+
+    def tell_code(self, code: str | None, **about) -> None:
+        self.code = {"code": code, "domain": None, "app": "Mail", "from": "Example", "ts": time.time_ns(), "hidden": False} | about
+        self._tell("notify.code")
+
+    def _topic(self, name: str) -> dict:
+        topics = {"link": {"devices": self.devices}, "session": {"locked": self.locked}, "gamemode": {"on": self.playing},
+                  "notify.code": self.code}
+        return topics[name]
+
+    def _tell(self, topic: str) -> None:
         for client in self.clients:
-            self._say(client, {"t": "set", "topic": "link", "data": {"devices": self.devices}})
+            self._say(client, {"t": "set", "topic": topic, "data": self._topic(topic)})
 
     @staticmethod
     def _say(client: socket.socket, message: dict) -> None:
@@ -122,10 +147,15 @@ class Core:
                 case "hello":
                     self._say(client, {"t": "welcome", "proto": 1})
                 case "sub":
-                    self.clients.append(client)
-                    self._say(client, {"t": "snap", "topic": "link", "data": {"devices": self.devices}})
+                    if client not in self.clients:
+                        self.clients.append(client)
+                    for topic in message["topics"]:
+                        self._say(client, {"t": "snap", "topic": topic, "data": self._topic(topic)})
                 case "cmd" if self.refusal:
                     self._say(client, {"t": "err", "id": message["id"], "code": "failed", "msg": self.refusal})
+                case "cmd" if message["do"] == "lens.read_picture":
+                    self.read.append(Path(message["args"]["path"]).read_bytes())
+                    self._say(client, {"t": "ok", "id": message["id"], "data": {"text": self.words}})
                 case "cmd":
                     self.sent.append(message["args"])
                     self._say(client, {"t": "ok", "id": message["id"], "data": {}})
@@ -176,7 +206,7 @@ class Desktop:
         self.rig("start", "mars-swipe")
         rules = self.folder / "player.lua"
         rules.write_text(f"local os = {{ getenv = function() return nil end }}\n{PLAYER_LUA.read_text()}\n"
-                         "function mars_test_quiet() return without_keyboard:is_enabled() end"
+                         "function mars_test_quiet() return by_itself ~= nil end"
                          .replace('os.getenv("HOME")', json.dumps(str(self.home))))
         answer = self.rig("h", "eval", f"dofile({json.dumps(str(rules))})")
         if answer != "ok":
@@ -301,6 +331,20 @@ class Desktop:
         if SHOTS:
             time.sleep(0.6)  # past whatever is still arriving
             self.rig("shot", str(Path(SHOTS) / f"{name}.png"))
+
+    def film(self, seconds: float, at: tuple[int, int, int, int], happens: Callable[[], None]) -> list[int]:
+        """How bright a part of the screen (x, y, width, height) is, 60 times a second, from 0 to
+        255, while something happens."""
+        reel = self.folder / "film.mkv"
+        env = {**os.environ, "RIG_RT": str(self.runtime)}
+        with subprocess.Popen([RIG, "record", str(reel), str(seconds)], env=env):
+            time.sleep(0.7)  # until it records
+            happens()
+        x, y, width, height = at
+        look = f"fps=60,crop={width}:{height}:{x}:{y},scale=1:1:flags=area,format=gray"
+        shown = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", reel, "-vf", look, "-f", "rawvideo", "-"],
+                               check=True, capture_output=True)  # fmt: skip
+        return list(shown.stdout)
 
     def close(self) -> None:
         if self.server:

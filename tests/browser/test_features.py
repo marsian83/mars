@@ -3,6 +3,7 @@ Zen. Run with tests/browser/run."""
 
 import json
 import socket
+import subprocess
 import time
 import unittest
 
@@ -361,6 +362,13 @@ class SendToDevice(unittest.TestCase):
 
     def test_a_link_goes_without_its_trackers(self):
         self.link("Pixel")
+        browser.until(
+            """
+            return Cc["@mozilla.org/url-query-string-stripper;1"].getService(Ci.nsIURLQueryStringStripper)
+                .stripForCopyOrShare(Services.io.newURI("http://example.com/?fbclid=abc"));
+            """,
+            what="the browser has its list of trackers, a few seconds after it starts",
+        )
         self.assertEqual(self.items("a", "Send Link to Pixel"), ["Send Link to Pixel"])
         icon = "return document.querySelector('.mars-send-to-device[image]').getAttribute('image');"
         self.assertTrue(browser.browser("return (await fetch(arguments[0])).ok;", browser.browser(icon)))
@@ -415,6 +423,17 @@ class SendToDevice(unittest.TestCase):
         desktop.core.link("Pixel")
         eventually(lambda: desktop.core.clients, "the browser found core again")
         self.assertEqual(self.items("p"), ["Send Page to Pixel"])
+
+    def test_quick_changes_of_its_switch_leave_the_devices_right(self):
+        choices = [desktop.home / name for name in ("off.json", "on.json")]
+        choices[0].write_text(json.dumps({"send_to_device": False}))
+        choices[1].write_text("{}")
+        off, on = map(str, choices)
+        for file in (off, on, off, on):
+            browser.browser(APPLY_CHOICES, file)
+        time.sleep(0.5)
+        self.link("Fold")
+        self.assertEqual(self.items("p"), ["Send Page to Fold"])
 
     def test_several_devices_are_a_list(self):
         self.link("Pixel", "Tab")
@@ -483,6 +502,8 @@ class SendToDevice(unittest.TestCase):
 
 class AutomaticPictureInPicture(unittest.TestCase):
     def setUp(self):
+        # a film left playing opens a player of its own as soon as its tab is left
+        self.addCleanup(browser.browser, "if (globalThis.marsFilm) gBrowser.removeTab(marsFilm);")
         self.addCleanup(close_players, desktop)
 
     def play(self, muted=False):
@@ -521,6 +542,120 @@ class AutomaticPictureInPicture(unittest.TestCase):
         close_players(desktop)
         player = open_player(desktop, "wide")
         eventually(lambda: desktop.active() == player["address"], "the player has the keyboard")
+
+    def go_to(self, workspace):
+        desktop.rig("h", "dispatch", f"hl.dsp.focus({{ workspace = '{workspace}' }})")
+
+    def test_it_follows_to_another_workspace_and_goes_back(self):
+        self.addCleanup(self.go_to, 1)
+        self.play()
+        self.go_to(2)
+        (player,) = eventually(desktop.players, "a player opened")
+        self.assertEqual(player["at"], [SCREEN[0] - 576 - 40, 40])
+        self.assertEqual(player["size"], [576, 324])
+        self.assertNotEqual(desktop.active(), player["address"], "the player took the keyboard")
+        self.go_to(1)
+        eventually(lambda: not desktop.players(), "the video is back in its page")
+
+    def test_it_comes_into_view_once(self):
+        self.play()
+        # over white, where a player that is still black shows too
+        left, top, width, height = SCREEN[0] - 576 - 40, 40, 576, 324
+        shown = desktop.film(6, (left + 10, top + 10, width - 20, height - 20), self.leave)
+        came = next((at for at, light in enumerate(shown) if light < 240 and at and max(shown[:at]) > 250), None)
+        self.assertIsNotNone(came, f"it came into view: {shown}")
+        self.assertLess(max(shown[came:]), 245, f"it went again: {shown}")
+
+    def test_it_can_be_closed_while_it_fades_in(self):
+        self.addCleanup(self.go_to, 1)
+        self.play()
+        for _ in range(3):
+            self.go_to(2)
+            eventually(desktop.players, "a player opened")
+            self.go_to(1)
+            eventually(lambda: not desktop.players(), "the video is back in its page")
+        time.sleep(1.5)
+        self.assertEqual(desktop.rig("h", "configerrors"), "")
+
+    def test_it_is_seen_in_the_end(self):
+        self.addCleanup(self.go_to, 1)
+        self.play()
+        self.go_to(2)
+        (player,) = eventually(desktop.players, "a player opened")
+        for prop in ("opacity", "opacity_inactive"):
+            seen = lambda: float(desktop.rig("h", "getprop", f"address:{player['address']}", prop)) == 1
+            eventually(seen, f"{prop} is whole")
+
+    def test_it_follows_to_an_app_that_covers_the_browser(self):
+        app = desktop.rig("client", "cover")
+        self.addCleanup(subprocess.run, ["kill", app])
+        eventually(lambda: any(w["class"] == "cover" for w in desktop.windows()), "the app opened")
+        self.play()
+        desktop.rig("h", "dispatch", "hl.dsp.focus({ window = 'class:cover' })")
+        fill = "hl.dsp.window.fullscreen({ mode = 'maximized' })"
+        desktop.rig("h", "dispatch", fill)
+        eventually(desktop.players, "a player opened")
+        desktop.rig("h", "dispatch", fill)
+        eventually(lambda: not desktop.players(), "the video is back in its page")
+
+    def test_none_opens_over_something_in_full_screen(self):
+        app = desktop.rig("client", "game")
+        self.addCleanup(subprocess.run, ["kill", app])
+        eventually(lambda: any(w["class"] == "game" for w in desktop.windows()), "the game opened")
+        self.play()
+        desktop.rig("h", "dispatch", "hl.dsp.focus({ window = 'class:game' })")
+        desktop.rig("h", "dispatch", "hl.dsp.window.fullscreen({ mode = 'fullscreen' })")
+        time.sleep(4)
+        self.assertEqual(desktop.players(), [])
+
+    def test_it_makes_way_for_a_game_and_plays_on(self):
+        self.addCleanup(self.go_to, 1)
+        self.addCleanup(desktop.core.play, False)
+        self.play()
+        browser.call("Marionette:SetContext", {"value": "content"})
+        self.go_to(2)
+        eventually(desktop.players, "a player opened")
+        desktop.core.play(True)
+        eventually(lambda: not desktop.players(), "it made way")
+        time.sleep(3)
+        self.assertEqual(desktop.players(), [], "it stays away")
+        self.assertFalse(browser.page("return document.querySelector('video').paused;"), "it plays on")
+
+    def test_one_opened_by_hand_stays_over_a_game(self):
+        self.addCleanup(desktop.core.play, False)
+        open_player(desktop, "wide")
+        desktop.core.play(True)
+        time.sleep(1)
+        self.assertEqual(len(desktop.players()), 1)
+
+    def test_its_button_hides_it_and_the_video_plays_on(self):
+        self.play()
+        self.leave()
+        eventually(desktop.players, "a player opened")
+        words = browser.browser(PLAYER + """
+            const button = player.document.getElementById("minimize");
+            const words = button.getAttribute("tooltip");
+            button.click();
+            return words;
+        """)
+        self.assertEqual(words, "Hide and keep playing")
+        eventually(lambda: not desktop.players(), "it is hidden")
+        time.sleep(1)
+        self.assertEqual(desktop.players(), [])
+        self.assertFalse(browser.page("return document.querySelector('video').paused;"), "it plays on")
+        browser.browser("gBrowser.selectedTab = marsFilm;")
+        time.sleep(0.5)
+        self.leave()
+        eventually(desktop.players, "it opens again the next time")
+
+    def test_none_opens_behind_the_lock_screen(self):
+        self.addCleanup(self.go_to, 1)
+        self.addCleanup(desktop.core.lock, False)
+        self.play()
+        desktop.core.lock(True)
+        self.go_to(2)
+        time.sleep(4)
+        self.assertEqual(desktop.players(), [])
 
     def test_the_next_player_of_any_program_has_the_keyboard(self):
         self.play()

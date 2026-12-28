@@ -4,7 +4,8 @@ family: enough to run JavaScript in the browser's own scope or a page's."""
 import json
 import socket
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 
 class ScriptError(Exception):
@@ -89,6 +90,17 @@ class Marionette:
         self.until(
             "return location.href === arguments[0] && document.readyState !== 'loading';", url, page=True, what=f"{url} opened"
         )
+
+    @contextmanager
+    def frame(self, number: int) -> Iterator[None]:
+        """What is asked of the page in here is asked of a frame in it."""
+        self.call("Marionette:SetContext", {"value": "content"})
+        self.call("WebDriver:SwitchToFrame", {"id": number})
+        try:
+            yield
+        finally:
+            self.call("Marionette:SetContext", {"value": "content"})
+            self.call("WebDriver:SwitchToFrame", {"id": None})
 
     def press(self, kind: str, button: int, *path: tuple[int, int]) -> None:
         """A mouse button or a finger (kind "mouse" or "touch") put down on the page at the

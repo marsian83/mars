@@ -19,7 +19,7 @@ let retry = 0;
 let retryAfter = FIRST_RETRY_MS;
 const waiting = new Map();
 const topics = new Map();
-// how many follow each topic
+// what each follower of a topic hears it with
 const followers = new Map();
 
 // A JSON merge patch (RFC 7396): how core sends a change of a topic
@@ -62,6 +62,13 @@ function closeUnused() {
   }
 }
 
+function topicIs(topic, value) {
+  topics.set(topic, value);
+  for (const changed of followers.get(topic).values()) {
+    changed(value);
+  }
+}
+
 function heard(message) {
   switch (message.t) {
     case "welcome":
@@ -70,12 +77,12 @@ function heard(message) {
     // what core sent before it heard that nobody follows a topic any more comes late
     case "snap":
       if (topics.has(message.topic)) {
-        topics.set(message.topic, message.data);
+        topicIs(message.topic, message.data);
       }
       break;
     case "set":
       if (topics.has(message.topic)) {
-        topics.set(message.topic, patched(topics.get(message.topic), message.data));
+        topicIs(message.topic, patched(topics.get(message.topic), message.data));
       }
       break;
     case "ok":
@@ -126,9 +133,10 @@ function connect() {
   }
 }
 
-// Follows a state topic, and gives back what stops it.
-export function follow(topic) {
-  followers.set(topic, (followers.get(topic) ?? 0) + 1);
+// Follows a state topic, and gives back what stops it. changed(value) hears each new value.
+export function follow(topic, changed = () => {}) {
+  const follower = Symbol(topic);
+  followers.set(topic, (followers.get(topic) ?? new Map()).set(follower, changed));
   const isNew = !topics.has(topic);
   if (isNew) {
     topics.set(topic, null);
@@ -138,7 +146,7 @@ export function follow(topic) {
   } else if (isNew) {
     say({ t: "sub", topics: [topic] });
   }
-  return () => leave(topic);
+  return () => leave(topic, follower);
 }
 
 // What a followed topic has now: null until core has sent it, and while core is away.
@@ -155,9 +163,9 @@ export function run(command, args) {
 }
 
 // A command that is under way still gets its answer.
-function leave(topic) {
-  followers.set(topic, followers.get(topic) - 1);
-  if (followers.get(topic)) {
+function leave(topic, follower) {
+  followers.get(topic).delete(follower);
+  if (followers.get(topic).size) {
     return;
   }
   topics.delete(topic);
