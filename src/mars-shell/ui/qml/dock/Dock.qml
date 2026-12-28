@@ -12,6 +12,7 @@ QtObject {
     readonly property bool floating: !!dock.state.shown
     readonly property bool shown: floating && !tucked
     property bool made: false
+    readonly property var flashedFor: new Set()
     readonly property DockSurface surface: placed.object as DockSurface
     readonly property var surfaces: surface?.surfaces ?? []
     readonly property real slabWidth: shown ? surface?.slabWidth ?? 0 : 0
@@ -55,6 +56,7 @@ QtObject {
         delegate: DockSurface {
             apps: dock.state.apps ?? []
             wanted: dock.shown
+            flashedFor: dock.flashedFor
             covered: dock.covered
         }
     }

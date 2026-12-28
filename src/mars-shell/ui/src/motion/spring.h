@@ -206,6 +206,7 @@ private:
     MARS_FEEL(page, "PAGE")
     MARS_FEEL(cover, "COVER")
     MARS_FEEL(melt, "MELT")
+    MARS_FEEL(sweep, "SWEEP")
     MARS_FEEL(lead, "LEAD")
     MARS_FEEL(trail, "TRAIL")
     MARS_FEEL(leap, "LEAP")

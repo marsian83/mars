@@ -6,6 +6,7 @@ LayerSurface {
 
     required property var apps
     required property bool wanted
+    required property var flashedFor
     property bool covered: false
     readonly property real slabWidth: slab.width
     readonly property var surfaces: [surface, popup, menu, lift]
@@ -188,6 +189,8 @@ LayerSurface {
         opacity: edge.opacity
         apps: surface.apps
         drag: dockDrag
+        flashedFor: surface.flashedFor
+        inView: edge.up && !surface.covered && !dockDrag.active
         pointedApp: surface.raised && !dockDrag.active ? pointer.pointedApp : ""
         onHushAsked: pointer.hush()
         onKeepAsked: (app, index) => surface.keep(app, index)

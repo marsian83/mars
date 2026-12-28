@@ -110,6 +110,8 @@ Item {
             apps: dockTopic.data.apps ?? []
             pointedApp: ""
             drag: DockDrag {}
+            flashedFor: new Set()
+            inView: false
         }
     }
 

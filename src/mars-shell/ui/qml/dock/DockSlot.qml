@@ -33,7 +33,7 @@ Reveal {
     open: !arriving
     slideRight: false
     clips: false
-    z: isPointed ? 1 : 0
+    z: isPointed || face.flashing !== "" ? 1 : 0
     transform: Translate { x: slide.value }
 
     function keepAt(drawn: real): void {

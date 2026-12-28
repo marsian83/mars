@@ -24,7 +24,20 @@ QtObject {
         ]
     })
 
+    property int openedBehind: 0
+
+    function openBehind(id: string): void {
+        const shown = dock.standIn ?? sample
+        const name = `d${++openedBehind}`
+        const window = { address: `0x${name}`, title: "Opened behind", minimized: false, focused: false, waiting: true, stable_id: name, w: 1100, h: 700 }
+        dock.standIn = Object.assign({}, shown, { apps: shown.apps.map(app =>
+            app.id === id ? Object.assign({}, app, { windows: app.windows.concat([window]) }) : app) })
+    }
     function open(args: var): void {
+        if (args.length === 2 && args[0] === "behind") {
+            openBehind(args[1])
+            return
+        }
         dock.standIn = args.length && args[0] === "few" ? Object.assign({}, sample, { apps: sample.apps.slice(0, 3) }) : sample
     }
     function toggle(args: var): void {

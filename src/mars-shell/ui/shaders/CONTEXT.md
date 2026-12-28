@@ -148,6 +148,14 @@ batch's z order, so a material's vertex shader uses locations 0-6 only.
   out = fill * inner + border * (cover - inner), premultiplied.
 - `appicon.frag`: an app's icon from the amounts of three inks over a tile that runs from
   `tileTop` to `tileBottom` (src/design/CONTEXT.md, "App icons").
+- `dockflash.frag`: the light passing over a dock icon (`DockFlash`), in one quad over the icon and
+  `reach` px around it. Inside the icon: a warm band laid over the picture, so it shows
+  on a white icon too, with an added near-white core that shows on a dark one. Outside it: a halo
+  that is gone at `reach`; the slot stands over its neighbours meanwhile, so it falls on both alike. `passed` runs 0 to 1 and drives both;
+  `sheen` 0 leaves the halo alone. The icon's edge is worked out, not read from its
+  picture, so an icon that is missing or still loading flashes too; `CORNER_POWER` is used as it is,
+  not eased to a circle as in `roundedBox`, because `squircleCover` (src/design/appiconjudge.cpp)
+  cuts the pictures that way, with `radius` its 0.45 of the side.
 - `daylight.frag`: Settings' world map: a round dot for each lit pixel of `land` (one pixel a dot,
   1-bit, its rows spanning `landLatitudes`, the map `latitudes`, both north then south in degrees;
   longitudes -180 to 180), from `nightColor` to `dayColor` by the sun's height at the dot.

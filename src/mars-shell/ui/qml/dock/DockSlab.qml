@@ -7,6 +7,8 @@ Glass {
     required property var apps
     required property string pointedApp
     required property DockDrag drag
+    required property var flashedFor
+    required property bool inView
     property int pointedAt: -1
     property var droppedOrder: null
     readonly property var byId: apps.reduce((found, app) => {
@@ -125,6 +127,21 @@ Glass {
         if (places)
             keepPlaces(places)
         findPointed()
+    }
+
+    function flashWaiting(): void {
+        if (!inView)
+            return
+        for (const app of apps) {
+            for (const window of app.windows) {
+                if (!window.waiting) {
+                    flashedFor.delete(window.stable_id)
+                } else if (!flashedFor.has(window.stable_id)) {
+                    flashedFor.add(window.stable_id)
+                    slotFor(app.id)?.icon.flash(window.address)
+                }
+            }
+        }
     }
 
     function drop(id: string): void {
@@ -279,10 +296,12 @@ Glass {
     onPointedAppChanged: findPointed()
     onAppsChanged: {
         sync(true)
+        flashWaiting()
         followList()
         laidOut()
     }
     onXChanged: followRow()
+    onInViewChanged: flashWaiting()
     Component.onCompleted: sync(false)
 
     backdrop: DockEdgeLight {

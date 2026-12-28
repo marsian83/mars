@@ -57,9 +57,18 @@ show or what a click does to a window; it only draws and asks.
   until the pointer leaves that icon. An app whose popup is up
   stays the pointed one while the pointer is in the popup. It is all drawn inside `DockIcon`, whose
   own rect never moves, so hit areas, `dock.slots` and the menu's place hold still.
+- An app whose window opened behind the one in use (core's `waiting`) flashes once
+  (`DockIcon.flash`) and then looks like any open app: whoever opened it only needs to hear that
+  it is there, so nothing stays lit. `Dock` keeps which windows it has flashed for (`flashedFor`, by
+  `stable_id`: an address is used again), because the slab goes away with the last floating
+  workspace: a list sent again, a click elsewhere or a trip to another workspace flashes nothing.
+  A window is only counted while the slab is `inView` (up, not covered, no drag), so what opened
+  while the dock was hidden flashes once it is back. A second window of an app still flashing adds
+  nothing.
 - A tile's minimize and close buttons show on hover; minimize only for a window not minimized.
 - A launch bounce plays when a click asks for an app with no window here.
-- Dev: `open dock-sample [few]` / `close dock-sample` at the dev front door show stand-in apps
+- Dev: `open dock-sample [few]`, `open dock-sample behind APP` (a window of APP opens behind) and
+  `close dock-sample` at the dev front door show stand-in apps
   (`qml/dev/DockStandIn.qml`), since the rig has no Hyprland and core's topic never shows there.
 
 ## Dragging icons

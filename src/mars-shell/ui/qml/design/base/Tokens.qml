@@ -795,6 +795,9 @@ QtObject {
     readonly property var dockPullPx: [0, 4, 2, 1, 0]
     readonly property real dockEdgeLightAlpha: 0.36
     readonly property int dockEdgeLightReach: 110
+    readonly property int dockFlashReach: 11
+    readonly property color dockFlashLight: Theme.mix(Theme.accent, Qt.rgba(1, 1, 1, 1), 0.8)
+    readonly property color dockMarkLight: Theme.mix(Theme.accent, Qt.rgba(1, 1, 1, 1), 0.35)
     readonly property int dockPopupWaitMs: 400
     readonly property int dockPopupLeaveMs: 180
     readonly property int dockPopupPad: 12

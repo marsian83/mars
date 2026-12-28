@@ -339,6 +339,7 @@ qt_add_shaders(mars-ui "shaders"
         shaders/ring.frag
         shaders/orbit.frag
         shaders/edgelight.frag
+        shaders/dockflash.frag
         shaders/blur.frag
         shaders/recolour.frag
         shaders/flow.frag
