@@ -102,6 +102,13 @@ hl.config({
         allow_session_lock_restore = true,
     },
 
+    -- a maximized or tiled window picked up by its top keeps the spot it was taken by under the
+    -- pointer. Centred on it, Hyprland's default, its top would land above the screen
+    -- https://wiki.hypr.land/configuring/core/config-options/#binds
+    binds = {
+        drag_center_window = false,
+    },
+
     -- Hyprland's own "updated to VERSION" window: Mars's updates come through the Store
     ecosystem = {
         no_update_news = true,
