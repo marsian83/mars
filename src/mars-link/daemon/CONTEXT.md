@@ -320,6 +320,15 @@ daemon removes `MARSLINK-*` outputs a dead run left, and turns every display off
 actor swaps in the device's current lane every second and on `DevicesChanged`. A device whose
 display is on is unplaced for pointer sharing (`Pointers::set_output`, with its output rect).
 
+## Ringing a device (`rings.rs`)
+
+`Ring(device, on)` sends `mars.ring {ring}`; the device answers, and tells on its own, with
+`mars.ring.state {ringing}`. `Rings()` lists the linked devices whose capabilities list
+`mars.ring`, each with whether it says it is ringing, and `RingsChanged` follows. What the
+laptop shows is what the device said, never what was asked: a phone that stopped at its own
+Stop button or time limit would otherwise still read as ringing. A new capabilities packet
+forgets the state before our answer goes out, and a device still ringing tells it again.
+
 ## D-Bus
 
 `org.mars.Link` on the session bus, object `/org/mars/Link`, interface `org.mars.Link1`:

@@ -39,6 +39,7 @@ mod preferences;
 mod presses;
 mod reach;
 mod readable_fd;
+mod rings;
 mod root_state;
 mod send_command;
 mod setup;
@@ -88,6 +89,7 @@ use crate::phone_book::PhoneBook;
 use crate::pointers::Pointers;
 use crate::preferences::Preferences;
 use crate::reach::Reach;
+use crate::rings::Rings;
 use crate::setup::Setup;
 use crate::setup::SetupParts;
 use crate::sound::Sound;
@@ -195,6 +197,7 @@ async fn run(options: Options) -> anyhow::Result<()> {
         Displays::start(handle.clone(), pointers.clone(), radios, &devices);
     let (sound, sounding) = Sound::start(handle.clone(), radios, &state_dir, &devices);
     let (cameras, filming) = Cameras::start(handle.clone(), radios, &state_dir, &devices);
+    let rings = Rings::default();
     let bus = claim_bus(LinkService {
         node: handle.clone(),
         reach: reach.clone(),
@@ -206,6 +209,7 @@ async fn run(options: Options) -> anyhow::Result<()> {
         cameras: cameras.clone(),
         devices: devices.clone(),
         preferences,
+        rings: rings.clone(),
     })
     .await?;
     let _displays = displaying.run(bus.clone());
@@ -257,6 +261,7 @@ async fn run(options: Options) -> anyhow::Result<()> {
         calls,
         phone_book,
         reach: reach.clone(),
+        rings,
     });
     let _signalling = tokio::spawn(bus::signal_notices(
         bus,

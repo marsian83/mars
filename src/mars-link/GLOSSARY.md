@@ -21,6 +21,11 @@ A device's public key (base64url, 43 characters): its identity in the daemon, th
 topics and every command. Never shown to a person.
 _Avoid_: id, serial, address (the last network address a device was seen at)
 
+**Ring**:
+Making a paired device sound from the laptop so it can be found. The device says whether it is
+ringing; "Stop ringing" ends it from the laptop, "Stop" on the device.
+_Avoid_: ping (the older test notification), find my phone, locate
+
 **Pairing**:
 The one-time act of making a device known to the laptop and the laptop to it, by the device
 scanning the pairing code and the person answering the request on the laptop. After it, the

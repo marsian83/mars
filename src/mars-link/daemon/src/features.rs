@@ -34,6 +34,7 @@ use crate::packet::MPRIS_REQUEST;
 use crate::packet::PING;
 use crate::packet::Packet;
 use crate::packet::RECEIVED;
+use crate::packet::RING_STATE;
 use crate::packet::SENT;
 use crate::packet::UPDATE_CHECK;
 use crate::packet::UPDATE_LATEST;
@@ -42,6 +43,7 @@ use crate::pairing_request::Asker;
 use crate::phone_book::PhoneBook;
 use crate::pointers::Pointers;
 use crate::reach::Reach;
+use crate::rings::Rings;
 use crate::sound::Sound;
 
 const PING_TEXT: &str = "Ping";
@@ -63,6 +65,7 @@ pub(crate) struct FeatureParts {
     pub(crate) calls: Calls,
     pub(crate) phone_book: PhoneBook,
     pub(crate) reach: Reach,
+    pub(crate) rings: Rings,
 }
 
 pub(crate) struct Features {
@@ -81,6 +84,7 @@ pub(crate) struct Features {
     calls: Calls,
     phone_book: PhoneBook,
     reach: Reach,
+    rings: Rings,
 }
 
 impl Features {
@@ -101,6 +105,7 @@ impl Features {
             calls: parts.calls,
             phone_book: parts.phone_book,
             reach: parts.reach,
+            rings: parts.rings,
         }
     }
 
@@ -135,6 +140,7 @@ impl Features {
                 tokio::spawn(show_ping(self.notifier.clone(), self.node.clone(), peer));
                 LinkService::pinged(emitter, &peer.to_string()).await?;
             }
+            RING_STATE => self.ring_told(emitter, peer, &packet.body).await?,
             CABLE_PLUGGED => {
                 self.plugged.try_send(Plug::told(&packet.body)).ok();
             }
@@ -178,6 +184,7 @@ impl Features {
             return;
         };
         let synced = self.devices.sync(&views);
+        self.rings.keep_linked(&views);
         self.calls.devices_changed();
         self.phone_book.devices_changed(&views);
         for key in &synced.info_changed {
@@ -218,6 +225,7 @@ impl Features {
     ) -> zbus::Result<()> {
         let device = peer.to_string();
         let unable_changed = self.devices.capabilities_told(&device, capabilities_told);
+        self.rings.stopped(&device);
         self.send(peer, &capabilities()).await;
         if let Some(clipboard) = &self.clipboard {
             clipboard.on_linked(peer);
@@ -234,6 +242,7 @@ impl Features {
         if unable_changed {
             LinkService::device_info_changed(emitter, &device).await?;
         }
+        LinkService::rings_changed(emitter).await?;
         Ok(())
     }
 
@@ -265,6 +274,18 @@ impl Features {
         let device = peer.to_string();
         if self.devices.info_told(&device, body) {
             LinkService::device_info_changed(emitter, &device).await?;
+        }
+        Ok(())
+    }
+
+    async fn ring_told(
+        &self,
+        emitter: &SignalEmitter<'_>,
+        peer: PublicKey,
+        body: &Value,
+    ) -> zbus::Result<()> {
+        if self.rings.told(&peer.to_string(), body) {
+            LinkService::rings_changed(emitter).await?;
         }
         Ok(())
     }

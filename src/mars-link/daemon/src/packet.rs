@@ -6,6 +6,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub(crate) const PING: &str = "mars.ping";
+pub(crate) const RING: &str = "mars.ring";
+pub(crate) const RING_STATE: &str = "mars.ring.state";
 pub(crate) const CABLE_PLUGGED: &str = "mars.cable.plugged";
 pub(crate) const CAPABILITIES: &str = "mars.capabilities";
 pub(crate) const MPRIS: &str = "mars.mpris";
@@ -72,6 +74,7 @@ const CAMERA_STATE: &str = mars_link_camera::packets::STATE;
 
 pub(crate) const RECEIVED: &[&str] = &[
     PING,
+    RING_STATE,
     CABLE_PLUGGED,
     MPRIS_REQUEST,
     CLIPBOARD,
@@ -113,6 +116,7 @@ pub(crate) const RECEIVED: &[&str] = &[
 ];
 pub(crate) const SENT: &[&str] = &[
     PING,
+    RING,
     UPDATE_LATEST,
     DEVICE_INFO_ASK,
     URL_OPEN,

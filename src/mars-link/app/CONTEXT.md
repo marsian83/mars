@@ -285,6 +285,16 @@ its `mars.capabilities` answer lists `mars.notification` (`LaptopNotifications.l
 
 Showing, answering and placing phone calls from the laptop: `calls/CONTEXT.md`.
 
+## Ringing (`backends/mars/ring/`)
+
+- `mars.ring {ring: true}` plays the phone's ringtone (the alarm tone when it has none) on the
+  alarm stream at full volume, looped, with vibration, and shows a notification with Stop.
+  `false`, Stop, swiping the notification away or `LONGEST_RING_MS` (1 min) ends it and puts
+  the alarm volume back. The alarm stream is what sounds on silent; Do Not Disturb set to block
+  alarms keeps it quiet.
+- The app answers with `mars.ring.state {ringing}`, again whenever that changes, and again when
+  a laptop that asked announces itself anew while the phone still rings.
+
 ## Links and text from the laptop (`backends/mars/OpenLink.kt`)
 
 - `mars.url.open {url}`: Android 10+ blocks activity starts from the background, so the app posts a

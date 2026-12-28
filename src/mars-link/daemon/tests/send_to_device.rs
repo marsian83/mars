@@ -21,9 +21,9 @@ use common::read_record;
 use common::send_packet;
 use common::wait_until_linked;
 
-fn start() -> (Running, String) {
+fn start(name: &str) -> (Running, String) {
     common::spawn(
-        &format!("mars-link-send-to-device-test-{}", std::process::id()),
+        &format!("mars-link-{name}-test-{}", std::process::id()),
         |daemon, state| {
             daemon.arg("--state").arg(state);
         },
@@ -86,7 +86,7 @@ async fn tell_capabilities(linked: &mut Linked, incoming: &[&str]) -> serde_json
 
 #[tokio::test(flavor = "current_thread")]
 async fn text_and_links_reach_the_device_and_bad_ones_are_refused() {
-    let (_running, address) = start();
+    let (_running, address) = start("send-to-device");
     let proxy = link_proxy(&address).await;
     let mut linked = linked_device(&proxy).await;
 
@@ -141,4 +141,54 @@ async fn text_and_links_reach_the_device_and_bad_ones_are_refused() {
         time::sleep(Duration::from_millis(50)).await;
     }
     panic!("SendText still went through after the device left");
+}
+
+async fn rings_become(proxy: &Proxy<'_>, expected: &[(String, bool)]) {
+    let mut rings: Vec<(String, bool)> = Vec::new();
+    for _ in 0..100 {
+        rings = proxy.call("Rings", &()).await.unwrap();
+        if rings == expected {
+            return;
+        }
+        time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("Rings stayed {rings:?}, not {expected:?}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_device_that_can_ring_is_rung_stopped_and_says_when_it_rings() {
+    let (_running, address) = start("ring");
+    let proxy = link_proxy(&address).await;
+    let mut linked = linked_device(&proxy).await;
+    let key = linked.key.clone();
+
+    tell_capabilities(&mut linked, &[]).await;
+    let refused: zbus::Result<bool> = proxy.call("Ring", &(key.as_str(), true)).await;
+    assert!(refused.is_err());
+    rings_become(&proxy, &[]).await;
+
+    tell_capabilities(&mut linked, &["mars.ring"]).await;
+    rings_become(&proxy, &[(key.clone(), false)]).await;
+
+    let done: bool = proxy.call("Ring", &(key.as_str(), true)).await.unwrap();
+    assert!(done);
+    let body = next_of(&mut linked, "mars.ring").await;
+    assert_eq!(body, serde_json::json!({"ring": true}));
+
+    send_packet(
+        &mut linked.stream,
+        &mut linked.session.sealer,
+        "mars.ring.state",
+        serde_json::json!({"ringing": true}),
+    )
+    .await;
+    rings_become(&proxy, &[(key.clone(), true)]).await;
+
+    let done: bool = proxy.call("Ring", &(key.as_str(), false)).await.unwrap();
+    assert!(done);
+    let body = next_of(&mut linked, "mars.ring").await;
+    assert_eq!(body, serde_json::json!({"ring": false}));
+
+    drop(linked);
+    rings_become(&proxy, &[]).await;
 }

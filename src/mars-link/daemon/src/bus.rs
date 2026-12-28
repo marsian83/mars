@@ -34,6 +34,7 @@ use crate::group_state::GroupStatus;
 use crate::open_url::url_packet;
 use crate::packet::PING;
 use crate::packet::Packet;
+use crate::packet::RING;
 use crate::packet::TEXT;
 use crate::packet::URL_OPEN;
 use crate::pairing_request::Asker;
@@ -45,6 +46,7 @@ use crate::pointers::ScreenRow;
 use crate::preferences::Preferences;
 use crate::preferences::PreferencesRow;
 use crate::reach::Reach;
+use crate::rings::Rings;
 use crate::setup::Setup;
 use crate::setup::SetupStatus;
 use crate::sound::Sound;
@@ -56,6 +58,7 @@ pub(crate) const OBJECT_PATH: &str = "/org/mars/Link";
 const CANT_OPEN_LINKS: &str = "has an app that can't open links yet";
 const NOT_PAIRED: &str = "isn't a paired device";
 const CANT_TAKE_TEXT: &str = "has an app that can't take text yet";
+const CANT_RING: &str = "has an app that can't ring yet";
 const SETUP_SIGNAL_GAP: Duration = Duration::from_millis(250);
 
 const NEVER_LINKED: u64 = 0;
@@ -82,6 +85,7 @@ pub(crate) struct LinkService {
     pub(crate) cameras: Cameras,
     pub(crate) devices: Devices,
     pub(crate) preferences: Preferences,
+    pub(crate) rings: Rings,
 }
 
 #[interface(name = "org.mars.Link1")]
@@ -418,6 +422,27 @@ impl LinkService {
             .await
             .map_err(stopping)
     }
+
+    async fn ring(&self, device: &str, on: bool) -> fdo::Result<bool> {
+        let packet = Packet::new(RING, serde_json::json!({ "ring": on })).to_bytes();
+        self.refuse_unable(device, RING, CANT_RING).await?;
+        self.send_to_linked(device, packet).await
+    }
+
+    async fn rings(&self) -> fdo::Result<Vec<(String, bool)>> {
+        let devices = self.node.devices().await.map_err(stopping)?;
+        Ok(devices
+            .into_iter()
+            .filter(|device| device.is_linked() && self.devices.supports(&device.key, RING))
+            .map(|device| {
+                let ringing = self.rings.is_ringing(&device.key);
+                (device.key, ringing)
+            })
+            .collect())
+    }
+
+    #[zbus(signal)]
+    pub(crate) async fn rings_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     async fn send_text(&self, device: &str, text: &str) -> fdo::Result<bool> {
         let packet = text_packet(text).map_err(fdo::Error::Failed)?;
