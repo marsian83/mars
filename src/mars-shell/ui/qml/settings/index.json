@@ -36,6 +36,7 @@
   {"page": "windows", "title": "Focused column", "words": ["centre column", "center column", "column width", "scroll to window"]},
   {"page": "windows", "title": "Change a column's width", "words": ["column width", "resize column", "cycle width", "wider column"]},
   {"page": "windows", "title": "Snap to edges when dragged", "words": ["window snapping", "snap windows", "magnetic edges"]},
+  {"page": "windows", "title": "Minimize, maximize or close", "words": ["window buttons", "close button", "minimise", "maximise", "title bar buttons", "hold super"]},
   {"page": "windows", "title": "Glass", "words": ["window transparency", "translucent windows", "window opacity", "frosted"]},
   {"page": "windows", "title": "Custom glass", "words": ["custom opacity", "custom blur"]},
   {"page": "windows", "title": "Focused window", "words": ["active window opacity"]},

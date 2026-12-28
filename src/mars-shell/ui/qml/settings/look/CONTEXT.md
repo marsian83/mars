@@ -49,9 +49,11 @@ The Look & Feel and Desktop pages, apart from most of Theme (`../CONTEXT.md`). W
   answers). Rows sit under How they sit (the chosen layout's own option, Focus follows the
   pointer), How they look (Glass, Square corners on websites while Sharp, Always solid) and How
   they move (Throw windows). Floating's sub line says when
-  `layout.float_installed` is false, but its switch stays on: snapping is Hyprland's own. The
-  Scrolling line names the width-cycle keys as `hypr.bindings` lists `window.cycle-width`, asked
-  once when the page is made, so a rebound key reads right; nothing is named when it is off.
+  `layout.float_installed` is false, but its switch stays on: snapping is Hyprland's own. Its
+  "Minimize, maximize or close" row only tells: mars-float shows those buttons while Super is held
+  (always-there title buttons were turned down). The Scrolling line names the width-cycle keys as
+  `hypr.bindings` lists `window.cycle-width`, asked once when the page is made, so a rebound key
+  reads right; nothing is named when it is off.
 - Always solid's page also shows the live key for `window.transparency` (read from `hypr.bindings` like
   the column-width key; gone while that binding is off or taken), since that is the way to make one window solid.
 - Custom glass (a revealed row while Glass is Custom) and Always solid (value: how many apps) are `›` subpages

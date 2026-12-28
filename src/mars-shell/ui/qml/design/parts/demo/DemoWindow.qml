@@ -19,6 +19,7 @@ Item {
     property bool marked: false
     property bool dented: false
     property bool sunk: false
+    property bool buttons: false
     property string deskName
     property real deskZoom: 1
     property point sinkBy: Qt.point(0, 0)
@@ -34,6 +35,8 @@ Item {
     readonly property real restingShadow: 0.55
     readonly property real flashAlpha: 0.85
     readonly property real sunkScale: 0.12
+    readonly property real buttonSlot: 12
+    readonly property real buttonGlyph: 9
 
     x: px.value
     y: py.value
@@ -65,6 +68,7 @@ Item {
     Spring { id: hold; feel: Feels.thrown; target: window.held ? 1 : 0 }
     Spring { id: dent; feel: Feels.press; target: window.dented ? 1 : 0 }
     Spring { id: sinking; feel: Feels.glide; target: window.sunk ? 1 : 0 }
+    Spring { id: buttonsShown; feel: Feels.fade; target: window.buttons ? 1 : 0 }
     Spring { id: flashing; feel: Feels.fade; target: window.flash ? 1 : 0 }
 
     Shadow {
@@ -121,6 +125,26 @@ Item {
                 app: window.app
                 typed: window.typed
                 marked: window.marked
+            }
+            Row {
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: window.tabGap
+                visible: opacity > 0
+                opacity: Tokens.unit(buttonsShown.value)
+                Repeater {
+                    model: [Tokens.glyphMinus, Tokens.glyphExpand, Tokens.glyphClose]
+                    Glyph {
+                        required property string modelData
+                        width: window.buttonSlot
+                        height: window.buttonSlot
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        text: modelData
+                        font.pixelSize: window.buttonGlyph
+                        color: Theme.fgBright
+                    }
+                }
             }
             Rectangle {
                 anchors.fill: parent

@@ -106,6 +106,7 @@ Item {
                 marked: screen.scene.marked
                 dented: windowState.dented
                 sunk: windowState.sunk
+                buttons: windowState.buttons
                 sinkBy: Qt.point(screen.dockCentre.x + windowState.ws * screen.pitch - (place.x + place.width / 2), screen.dockCentre.y - (place.y + place.height / 2))
                 onDentedChanged: if (dented) dentAt = mapFromItem(pointer, 0, 0)
                 z: (windowState.tile === "fullscreen" ? 4 : 0) + (windowState.lifted ? 2 : 0) + (focused ? 1 : 0)

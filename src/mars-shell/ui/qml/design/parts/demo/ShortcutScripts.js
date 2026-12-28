@@ -4,7 +4,7 @@ const beat = { lead: 550, mod: 130, key: 300, tap: 260, between: 750, rest: 320,
 const shake = { strokesToGrow: 4, firstGrowth: 0.45, growthPerStroke: 0.12, holdMs: 700 }
 const fingerWords = ["", "one", "two", "three", "four", "five"]
 const directionWords = { "← →": "left or right", "↑ ↓": "up or down", "↑": "up", "↓": "down", "←": "left", "→": "right" }
-const windowDefaults = { ws: 0, shown: true, lifted: false, solid: false, dented: false, sunk: false }
+const windowDefaults = { ws: 0, shown: true, lifted: false, solid: false, dented: false, sunk: false, buttons: false }
 const sceneDefaults = {
     windows: [], focus: 0, ws: 0, split: 0.5, splitY: 0.5, group: null, bar: true, cover: false, gaps: true,
     panel: "", query: 0, osd: "", level: 0.5, toasts: 0, toastKind: "message", night: false, dark: false, locked: false,
@@ -117,6 +117,16 @@ function pressing(spots) {
     return out.concat([{ wait: beat.linger }])
 }
 
+function reaching(button) {
+    return [
+        { wait: beat.lead, set: at(1, { buttons: true }) },
+        { wait: beat.between, set: { pointer: button } },
+        { wait: beat.between, set: { pressed: true } },
+        { wait: beat.dent, set: also(at(1, { sunk: true, buttons: false }), { pressed: false, focus: 0 }) },
+        { wait: beat.linger }
+    ]
+}
+
 function gestured(base, swipes) {
     return { scene: base, steps: mods => holdMods(mods).concat(...swipes, [{ wait: beat.rest, release: true }, { wait: beat.linger }]) }
 }
@@ -135,6 +145,11 @@ const scripts = {
     "float": { scene: scene(two, { focus: 1 }), taps: [[null, also(at(1, { tile: "float", lifted: true }), at(0, { tile: "full" }))], [null, also(at(1, { tile: "right", lifted: false }), at(0, { tile: "left" }))]] },
     "fullscreen": { scene: scene(two), taps: [[null, also(at(0, { tile: "fullscreen" }), { cover: true })], [null, also(at(0, { tile: "left" }), { cover: false })]] },
     "minimize": { scene: { windows: [win("editor", "float"), win("chat", "float", { lifted: true })], focus: 1, dock: true }, taps: [[null, also(at(1, { sunk: true }), { focus: 0 })], [null, also(at(1, { sunk: false }), { focus: 1 })]] },
+    "window-buttons": {
+        scene: { windows: [win("editor", "full"), win("chat", "float", { lifted: true })], focus: 1, pointer: [0.5, 0.62], dock: true },
+        still: at(1, { buttons: true }),
+        steps: () => reaching([0.673, 0.185])
+    },
     "maximize": { scene: scene(two), taps: [[null, at(0, { tile: "full" })], [null, at(0, { tile: "left" })]] },
     "column-width": { scene: { windows: [win("editor", "left"), win("terminal", "nextColumn")] }, taps: [[null, { split: 2 / 3 }], [null, { split: 1 }], [null, { split: 1 / 3 }], [null, { split: 0.5 }]] },
     "focus": { scene: scene(three), taps: [["→", { focus: 1 }], ["↓", { focus: 2 }], ["←", { focus: 0 }]] },

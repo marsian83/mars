@@ -214,6 +214,19 @@ SettingsPage {
             }
         }
         SettingsRow {
+            visible: layoutPick.shown === "floating" && (page.floatInstalled || !windowsTopic.ready)
+            title: "Minimize, maximize or close"
+            sub: "Hold Super and the buttons show in the corner of the window you point at."
+            titleTrail: Component {
+                InfoMark {
+                    heading: "Window buttons"
+                    text: "Hold Super, then click a button in the window's corner. Let go and they are gone."
+                    demo: Component { ShortcutDemo { binding: ({ combos: [], demo: "window-buttons" }); inputs: false } }
+                }
+            }
+            trail: Component { KeyCombos { combos: [["Super"]] } }
+        }
+        SettingsRow {
             title: "Focus follows the pointer"
             sub: page.focusFollowsPointer ? "Moving the pointer onto a window focuses it." : "A window takes focus when you click it."
             trail: Component {
