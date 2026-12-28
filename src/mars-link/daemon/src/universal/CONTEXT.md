@@ -18,8 +18,11 @@ input, the HID route over the cable, and the safety nets.
   device shares by default without this side knowing the paired set; `PointerSharing()` filters
   the paired keys through it. Forgetting a device drops it from either list.
 - `driver.rs`: `Driver` owns the `Pilot` and runs on its own thread (`drive`): a std channel of
-  `Input`s, a tick every 50 ms whatever arrives. It takes what is queued at once (up to 256),
-  merges motion that follows motion, and handles each. Captured input carries the reader's
+  `Input`s, a tick every 50 ms whatever arrives, but only while something waits on time
+  (`needs_ticks`: a barrier armed, a device holding the pointer, a stray capture, a failure
+  pause); with none of them it sleeps until the next `Input`, and only an `Input` can start one.
+  It takes what is queued at once (up to 256), merges motion that follows motion, and handles
+  each. Captured input carries the reader's
   receive time: older than `INPUT_LAG_LIMIT` (300 ms) when handled → `Event::FellBehind`
   (hand back). `Backlog` counts the reader's input in the queue: past 512 the reader drops
   motion and scroll, never keys or buttons. It decides what is armed (`Targets`): the devices

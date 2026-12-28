@@ -50,8 +50,9 @@ impl StallGuard {
     }
 
     pub fn disarm(&self) {
-        self.shared.lock().due = None;
-        self.shared.woken.notify_one();
+        if self.shared.lock().due.take().is_some() {
+            self.shared.woken.notify_one();
+        }
     }
 }
 

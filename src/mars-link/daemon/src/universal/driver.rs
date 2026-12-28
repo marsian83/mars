@@ -310,6 +310,13 @@ impl<S: Sink, C: Capture> Driver<S, C> {
         self.settle(now);
     }
 
+    pub(crate) fn needs_ticks(&self) -> bool {
+        self.armed.is_some()
+            || self.holder().is_some()
+            || self.stray.since.is_some()
+            || self.retry_at.is_some()
+    }
+
     fn read(&mut self, now: Instant, session: u64, read: Read) {
         let current = self.armed == Some(session);
         match read {
@@ -438,7 +445,12 @@ pub(crate) fn drive<S: Sink, C: Capture>(
 ) {
     let mut told: Option<String> = None;
     loop {
-        let mut batch = match inputs.recv_timeout(TICK) {
+        let first = if driver.needs_ticks() {
+            inputs.recv_timeout(TICK)
+        } else {
+            inputs.recv().map_err(RecvTimeoutError::from)
+        };
+        let mut batch = match first {
             Ok(input) => vec![input],
             Err(RecvTimeoutError::Timeout) => Vec::new(),
             Err(RecvTimeoutError::Disconnected) => vec![Input::Stop],

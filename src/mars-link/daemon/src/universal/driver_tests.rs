@@ -330,6 +330,33 @@ fn a_silent_reader_tears_the_session_down_even_with_nobody_visiting() {
 }
 
 #[test]
+fn ticks_are_needed_only_while_something_waits_on_time() {
+    assert!(!Run::placed().driver.needs_ticks());
+    let mut run = Run::visiting();
+    assert!(run.driver.needs_ticks());
+    run.pointer(Event::Listening {
+        device: TABLET.into(),
+        listening: false,
+    });
+    assert_eq!(run.driver.holder(), None);
+    assert!(!run.driver.needs_ticks());
+}
+
+#[test]
+fn a_failure_pause_and_a_stray_capture_need_ticks_until_they_end() {
+    let mut run = Run::listening();
+    run.input(Input::CaptureFailed);
+    assert!(run.driver.needs_ticks());
+    run.wait(FIRST_REARM_PAUSE + TICK, false);
+    assert_eq!(run.fake.last_armed(), Some(vec![TABLET.to_owned()]));
+    assert!(!run.driver.needs_ticks());
+    run.captured(Event::Motion { dx: 1.0, dy: 0.0 });
+    assert!(run.driver.needs_ticks());
+    run.wait(STRAY_QUIET + TICK, false);
+    assert!(!run.driver.needs_ticks());
+}
+
+#[test]
 fn a_reader_that_ends_or_a_failed_capture_hands_back() {
     for failure in [
         Input::Read {
