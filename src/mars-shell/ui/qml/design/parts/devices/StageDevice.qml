@@ -8,6 +8,7 @@ StageTile {
     property string status
     property bool connected: false
     property bool looking: false
+    property bool ringing: false
     property var screen: null
     property var face: null
     readonly property real restScale: 0.92
@@ -38,7 +39,7 @@ StageTile {
             width: outline.drawn.width
             height: outline.drawn.height
             corners: outline.corners
-            running: device.looking
+            running: device.looking || device.ringing
         }
         DeviceOutline {
             id: outline
@@ -46,6 +47,20 @@ StageTile {
             screen: device.screen
             face: device.face
             opacity: reach.value
+
+            SequentialAnimation {
+                running: device.ringing && !Tokens.reducedMotion && outline.OnScreen.shown
+                loops: Animation.Infinite
+                onRunningChanged: if (!running) outline.rotation = 0
+
+                SequentialAnimation {
+                    loops: Tokens.buzzSwings
+                    RotationAnimator { target: outline; from: 0; to: -Tokens.buzzTilt; duration: Tokens.buzzStepMs }
+                    RotationAnimator { target: outline; from: -Tokens.buzzTilt; to: Tokens.buzzTilt; duration: 2 * Tokens.buzzStepMs }
+                    RotationAnimator { target: outline; from: Tokens.buzzTilt; to: 0; duration: Tokens.buzzStepMs }
+                }
+                PauseAnimation { duration: Tokens.buzzRestMs }
+            }
         }
     }
     words: [

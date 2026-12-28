@@ -5,6 +5,7 @@ SettingsPage {
     id: page
 
     readonly property var link: linkTopic.data
+    readonly property int tabletShortSide: 600
     readonly property bool known: link.present !== undefined
     readonly property bool present: !!link.present
     readonly property var drawn: (arrangementTopic.data.paired ?? []).concat(arrangementTopic.data.devices ?? [])
@@ -21,9 +22,11 @@ SettingsPage {
 
     function pictured(device: var): var {
         const looks = drawn.find(entry => entry.id === device.key)
+        const screen = looks?.screen ?? null
         return Object.assign({}, device, {
-            status: device.link !== "" ? Format.linkWay(device.link) : Format.lookWords(device.look) || "Not nearby",
-            screen: looks?.screen ?? null,
+            status: device.ring === "ringing" ? "Ringing" : device.link !== "" ? Format.linkWay(device.link) : Format.lookWords(device.look) || "Not nearby",
+            tablet: screen !== null && Math.min(screen.width, screen.height) >= tabletShortSide,
+            screen: screen,
             face: looks?.face ?? null
         })
     }

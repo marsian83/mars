@@ -123,6 +123,7 @@ Item {
                         status: shownDevice.status ?? ""
                         connected: !!shownDevice.link
                         looking: shownDevice.look === "looking"
+                        ringing: shownDevice.ring === "ringing"
                         chosen: key === stage.chosen
                         screen: shownDevice.screen ?? null
                         face: shownDevice.face ?? null

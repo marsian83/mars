@@ -1197,6 +1197,10 @@ QtObject {
     readonly property real lookRingLine: 1.5
     readonly property real lookRingAlpha: 0.7
     readonly property real lookRingStillAlpha: 0.4
+    readonly property int buzzSwings: 4
+    readonly property real buzzTilt: 7
+    readonly property int buzzStepMs: 45
+    readonly property int buzzRestMs: 480
     readonly property int lookBadgeOut: 5
     readonly property int warmGap: 3
     readonly property int dropOpensMs: 600

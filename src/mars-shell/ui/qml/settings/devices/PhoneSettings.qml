@@ -8,9 +8,12 @@ Column {
     required property var device
     readonly property string name: device.name ?? ""
     readonly property bool connected: (device.link ?? "") !== ""
+    readonly property bool ringing: device.ring === "ringing"
     readonly property int nameMost: 64
 
     function statusLine(): string {
+        if (ringing)
+            return "Ringing…"
         if (connected)
             return Format.connectedBy(device.link)
         if (device.look === "looking")
@@ -54,7 +57,7 @@ Column {
             id: words
             x: Tokens.rowInset
             y: Tokens.headerAbove
-            width: parent.width - 2 * x
+            width: parent.width - 2 * x - (ringButton.visible ? ringButton.width + Tokens.gap : 0)
 
             Item {
                 width: parent.width
@@ -91,6 +94,19 @@ Column {
                 elide: Text.ElideRight
                 text: settings.statusLine()
             }
+        }
+        Button {
+            id: ringButton
+            objectName: "link.ring"
+            visible: (settings.device.ring ?? "") !== ""
+            x: parent.width - width - Tokens.rowInset
+            anchors.verticalCenter: words.verticalCenter
+            kind: settings.ringing ? "primary" : "plain"
+            filled: true
+            rounded: true
+            glyph: Tokens.glyphBellRing
+            text: settings.ringing ? "Stop ringing" : settings.device.tablet ? "Ring tablet" : "Ring phone"
+            onClicked: settings.page.run("link.ring", { key: settings.device.key, on: !settings.ringing }, null)
         }
     }
     SettingsGroup {
