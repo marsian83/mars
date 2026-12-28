@@ -97,6 +97,12 @@
   the glass is lost. Closing it only hides it. `open` on one already open brings it forward, and Hyprland's
   `focus_on_activate` takes the user to it across workspaces; SUPER+C is
   `open messages` for that, never `toggle`.
+- AppWindow moves by its top `Tokens.windowMoveBand` px, wherever nothing there wants the press,
+  and a double-click there maximizes it in the Floating layout (`src/shell/CONTEXT.md`,
+  MovableWindow). A right click there opens Minimize, Maximize and Close, in Floating only, as
+  the buttons held Super shows are (mars-float). A click that opens something there waits out the double-click in Floating, and only
+  there (Files' path bar). An app draws no title bar for any of it. A `cardOnly` window has no band: its card is
+  smaller than the window and moves itself.
 - AppWindow `cardOnly`: no full-window glass; the content draws its own Glass, Shadow and
   BlurArea, and Hyprland blurs only those (AppSurface `blurAreasOnly`). Such a window never
   changes its own size after mapping: its card grows inside the fixed box (the file picker),

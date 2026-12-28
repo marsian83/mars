@@ -221,6 +221,7 @@ set(MARS_UI_DESKTOP_SOURCES
     src/shell/arguments.h src/shell/arguments.cpp
     src/shell/instancelock.h src/shell/instancelock.cpp
     src/shell/keyboardfocus.h src/shell/keyboardfocus.cpp
+    src/shell/movablewindow.h src/shell/movablewindow.cpp
     src/shell/reducemotion.h src/shell/reducemotion.cpp
     src/shell/wayland.cpp
     src/overview/capturesession.h src/overview/capturesession.cpp

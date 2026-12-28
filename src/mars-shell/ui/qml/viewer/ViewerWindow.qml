@@ -129,6 +129,7 @@ AppWindow {
                 animated: viewerWindow.shownDetails?.animated === true
             }
             keptOpen: true
+            takesPresses: Shell.inBrowser
             chromeShown: viewerWindow.chromeShown
             fingersTurn: !(viewerWindow.shownItem?.zoomedIn ?? false)
             media: viewerWindow.shownItem?.shownRect ?? Qt.rect(0, 0, 0, 0)

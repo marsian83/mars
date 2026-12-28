@@ -33,6 +33,8 @@ motion on a moving one waits for a click (`waitsForClick`); a GIF's badge says i
   Store's screenshot viewer and the camera's viewfinder put a `MediaStage` (parts/stage) in one; the stage itself has no ground, so
   a window can show it over anything. The picture is inset by `gutter`, so the arrows sit beside it;
   a click anywhere but the picture, caption, a button or a strip cell closes it, not after a drag.
+  Over anything else it takes every press; filling a window of its own (the Viewer), `takesPresses:
+  false` leaves the empty ones to the window, which moves by them.
 - A map card's top corners stay square: Qt has no clip to a rounded rectangle for a group of
   tiles short of a shader pass.
 - `ChipField` holds chips and a line to type more (comma, Enter or Tab makes one, Backspace takes

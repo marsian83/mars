@@ -87,6 +87,7 @@ QtObject {
     readonly property real defaultWindow: defaultCorners.window ?? window
     readonly property real defaultMenuCorner: (defaultCorners.small ?? small) + menuPad
 
+    readonly property bool windowsFloat: windowsTopic.data.layout?.choice === "floating" && windowsTopic.data.layout.float_installed === true
     readonly property var windowGlass: windowsTopic.data.glass ?? ({})
     readonly property var panelGlass: windowsTopic.data.panel_glass ?? ({})
     readonly property bool glassLensDraws: windowsTopic.data.lens_draws ?? false
@@ -208,6 +209,7 @@ QtObject {
     readonly property int barHeight: barSized(30)
     readonly property int barTop: barTopic.data.shape === "floating" ? hyprGapsOut : 0
     readonly property int barReach: barTop + barHeight
+    readonly property int windowMoveBand: 56
     readonly property int barCorner: window > 0 ? window + hyprBorder : 0
     readonly property int barModuleHeight: barSized(22)
     readonly property int barTextInset: 6

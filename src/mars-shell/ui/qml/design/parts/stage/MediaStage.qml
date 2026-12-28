@@ -12,6 +12,7 @@ FocusScope {
     property alias currentKey: pager.currentKey
     property bool fingersTurn: true
     property bool keptOpen: false
+    property bool takesPresses: true
     property bool chromeShown: true
     property var actions: []
     property Item strip: null
@@ -66,6 +67,7 @@ FocusScope {
 
     MouseArea {
         anchors.fill: parent
+        enabled: stage.takesPresses
         onClicked: mouse => {
             if (!stage.onCaption(mouse.y) && !stage.keptOpen)
                 stage.dismissed()

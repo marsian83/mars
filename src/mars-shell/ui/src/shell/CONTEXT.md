@@ -78,6 +78,19 @@ Windows, layer surfaces, frame pacing and measuring: what QML can't do itself.
   with nothing visible sets a 1 px mask off-surface.
   The region is measured again after every drawn frame, so it follows cards that slide or
   reflow after the last setInputItems call; a click on a toast never falls through to the app.
+- MovableWindow is AppSurface's window: a left press in its top `moveBand` px that no item wants
+  moves the window once dragged, and two such presses in a double-click ask to maximize it or put
+  it back (Hyprland takes the request as a toggle, and ignores it outside the Floating layout).
+  "No item wants it" is asked after Qt has delivered the press: nothing holds it, or only a
+  Flickable does, and whatever merely watches it is a PointHandler or a TapHandler that gives up
+  on a drag. So a control in the band needs nothing to keep its press, and an empty spot needs
+  nothing to give it up, but a full-size MouseArea with nothing to do there takes it for good.
+  A right click nothing holds or watches asks for the window's menu (`menuAsked`), except over
+  text, told by its cursor. Hyprland reports every window as maximized all the time, so what is asked is always to
+  leave that state: asking for the state itself would be dropped by Qt as already so.
+  Positions are read as `scenePosition`: delivery rewrites `position` to the last item asked.
+  As the move starts, the items that had the press are told it was cancelled: Hyprland sends the
+  release where the press was, as the window went along, and a TapHandler would take that for a tap.
 - A layer surface drops touchpad gestures once the pointer has left it. Qt 6.12 sends a gesture to
   the window it began on until it ends, even after the pointer left, and any gesture event marks
   the HoverHandlers under it hovered without listing them for the next leave to clear: a dock icon

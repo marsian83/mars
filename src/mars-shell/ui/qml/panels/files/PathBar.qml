@@ -199,7 +199,10 @@ Item {
         x: lead.x + trail.x + Math.min(trail.implicitWidth, trail.width)
         width: tools.x - Tokens.relatedGap - x
         height: bar.height
-        TapHandler { onTapped: bar.browser.jumpFromHere() }
+        TapHandler {
+            exclusiveSignals: Tokens.windowsFloat ? TapHandler.SingleTap | TapHandler.DoubleTap : TapHandler.NotExclusive
+            onSingleTapped: bar.browser.jumpFromHere()
+        }
     }
 
     Row {

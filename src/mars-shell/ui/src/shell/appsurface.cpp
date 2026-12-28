@@ -11,6 +11,7 @@
 
 #include "backgroundeffect.h"
 #include "launch.h"
+#include "movablewindow.h"
 #include "shell.h"
 #include "spring.h"
 
@@ -193,7 +194,12 @@ void AppSurface::sync()
 
 void AppSurface::createWindow()
 {
-    m_window = new QQuickWindow;
+    auto *window = new MovableWindow;
+    window->setMoveBand(m_moveBand);
+    connect(this, &AppSurface::moveBandChanged, window,
+            [this, window] { window->setMoveBand(m_moveBand); });
+    connect(window, &MovableWindow::menuAsked, this, &AppSurface::menuAsked);
+    m_window = window;
     QSurfaceFormat format = m_window->requestedFormat();
     format.setAlphaBufferSize(8);
     m_window->setFormat(format);
