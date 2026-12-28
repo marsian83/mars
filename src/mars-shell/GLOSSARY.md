@@ -1594,7 +1594,7 @@ _Avoid_: codec, encoder tier, hardware acceleration
 ## Play
 
 **Game**:
-A Steam game: a window Steam started. While one is focused, Settings > Play's switches apply: notifications
+A Steam game: a window Steam started. While one is focused, Settings > Games's switches apply: notifications
 held, the screen kept awake, key and click sounds muted, performance mode on battery.
 _Avoid_: fullscreen app (a video is one too), game mode
 

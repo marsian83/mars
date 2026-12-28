@@ -47,7 +47,7 @@ idles out.
 
 ## The open game
 
-`playing` is the game Steam has open, whatever has the focus (`open_game.rs`): Settings > Play's
+`playing` is the game Steam has open, whatever has the focus (`open_game.rs`): Settings > Games's
 card, and Activity's line leaves its processes out. It is found from the focused window, from
 `/proc` at start, and when the page opens; it goes when the launch process ends, which a pidfd
 tells (`process_end.rs`), so nothing is polled. Its name is Steam's, without the trademark signs.
@@ -114,7 +114,7 @@ sees `db.lck` go. Steam is the
 package named exactly `steam`: a folder `steam-<pkgver>-<pkgrel>` in pacman's local database
 (`steam-native-runtime` is another package). Without the watch (no inotify), they follow focus changes only.
 
-MangoHud is not part of Mars (packages.txt): Settings > Play installs it through the Store when
+MangoHud is not part of Mars (packages.txt): Settings > Games installs it through the Store when
 a frame limit or the overlay is first turned on, and `overlay_installed` follows it in after that
 transaction. `gamemode.set` takes both without it; `mars-game` then starts the game as it is.
 

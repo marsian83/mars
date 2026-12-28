@@ -156,7 +156,7 @@ Says when a game Steam started is the focused window, and keeps the switches for
 shell then does. It does none of it to another module: `notify`, `clicks` and `power` follow
 its state and read one flag each, so nothing has to be put back when the game goes, and a
 restart of either side lands right.
-It also lists Steam's games for Settings > Play, keeps each one's picture settings, puts
+It also lists Steam's games for Settings > Games, keeps each one's picture settings, puts
 `mars-game` into their launch options and picks their Proton when asked, closing and restarting
 Steam around the edit.
 

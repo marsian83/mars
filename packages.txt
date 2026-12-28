@@ -98,8 +98,8 @@ xdg-terminal-exec
 # kitty, alacritty, foot, wezterm, gnome-terminal and xterm on SUPER+Q, never ghostty. foot is
 # the smallest of them and draws on the CPU, so it still opens when the GPU is what crashed.
 foot
-# game mode (mars-game, Settings > Play): its overlay, mangohud, isn't part of Mars (with its
-# python-matplotlib and numpy about 120 MB): Settings > Play installs it through the Store the
+# game mode (mars-game, Settings > Games): its overlay, mangohud, isn't part of Mars (with its
+# python-matplotlib and numpy about 120 MB): Settings > Games installs it through the Store the
 # first time a frame limit or the overlay is turned on, and the Store can remove it again.
 # GE-Proton (aur: proton-ge-custom-bin), which scales a game up with FSR, is for those who
 # play: 1.5 GiB, so not part of Mars either

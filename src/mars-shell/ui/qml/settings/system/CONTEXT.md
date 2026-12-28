@@ -1,7 +1,7 @@
 # qml/settings/system
 
 Settings pages under the System heading. Activity's notes are in `activity/CONTEXT.md`;
-About and Play are in `../CONTEXT.md`, About's Update History below.
+About and Games are in `../CONTEXT.md`, About's Update History below.
 
 - Accessibility (`AccessibilityPage`, `accessibility/`, core `accessibility`, INTERFACE 3.1i1) names what would help, never a
   condition. Everything in its folds but Same sound also has a page of its own (Fonts, Pointer, Keyboard & Mouse, the

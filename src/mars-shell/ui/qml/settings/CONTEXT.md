@@ -217,7 +217,7 @@ topics and sends choices.
 
 Its notes are in `system/activity/CONTEXT.md`.
 
-## Play (the game page)
+## Games (page key `game`)
 
 Its parts are in `system/play/`: `PlayFacts` (what the two topics mean, in words), `PlayChanges`
 (every change, with its question, install and Steam restart), `PlayQuestions` (the questions' words).
@@ -242,7 +242,7 @@ Its parts are in `system/play/`: `PlayFacts` (what the two topics mean, in words
   time (`endReached`). Rows are made by count, not by game, so a new `gamemode.games` and
   each letter typed into the search keep them.
 - Off never removes GE-Proton or MangoHud; the Store does.
-- Its sidebar name is "Play", under the "System" heading after Activity.
+- Its sidebar name is "Games", under the "Apps" heading after All Apps.
 
 ## About
 

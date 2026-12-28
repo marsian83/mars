@@ -682,7 +682,7 @@ Glyphs are sent as Nerd Font code points.
   proton-ge-custom`); `overlay_installed`: `mangohud` is on PATH; `steam_installed`: the
   `steam` package is installed. All three are read at start, on a focus change and when a pacman
   transaction ends. Defaults: the first three switches on, the fourth off.
-- State `gamemode.games` (made only while followed, `{}` otherwise; Settings > Play):
+- State `gamemode.games` (made only while followed, `{}` otherwise; Settings > Games):
   `{every: Picture, frame_limits: [i], chips: [{key: "dedicated"|"built_in", name}], latest_dlss: b,
   overlay_app: s, steam_ready: b, tools: [{key, name, upscales: b}], default_tool: s?, games: [Game], changing:
   {set_up: b, run_with: {game: s?}?}?, playing: Playing?}`.

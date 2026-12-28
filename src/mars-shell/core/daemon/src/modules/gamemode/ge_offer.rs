@@ -21,13 +21,13 @@ use crate::util::xdg;
 pub(super) const ANSWERED: &str = "gamemode.ge_offer_answered";
 const STORE_LOCK: &str = "/run/mars-store/lock";
 const ASK_AGAIN_AFTER: Duration = Duration::from_secs(30);
-const APP: &str = "Play";
+const APP: &str = "Games";
 const ICON: &str = "applications-games";
 const KEY: &str = "gamemode:ge-offer";
 const SUMMARY: &str = "Add GE-Proton?";
-const BODY: &str = "Many Windows games run better on it. Settings > Play can install it.";
+const BODY: &str = "Many Windows games run better on it. Settings > Games can install it.";
 const OPEN_ACTION: &str = "default";
-const OPEN_LABEL: &str = "Open Play settings";
+const OPEN_LABEL: &str = "Open game settings";
 const SETTINGS_PAGE: &str = "game";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
