@@ -1,46 +1,58 @@
-// A notification when a download is done: a click opens the file, and its buttons show it in Files
-// or send it to a linked device. Not for one the browser opens by itself, and never for one of a
-// private window.
+// A notification when a download is done, with buttons to open the file, when something can, and
+// to show it in Files. Not for one the browser opens by itself, and never for one of a private
+// window.
 
-import { followDevices, linkedDevices, sendTo } from "resource://mars/devices.sys.mjs";
 import { showNotice } from "resource://mars/notices.sys.mjs";
 
 const { Downloads } = ChromeUtils.importESModule("resource://gre/modules/Downloads.sys.mjs");
+const { DownloadIntegration } = ChromeUtils.importESModule(
+  "resource://gre/modules/DownloadIntegration.sys.mjs"
+);
 
+const OPEN = "open";
 const SHOW = "show";
-const SEND = "send:";
-// a notification has room for these beside Show in Files
-const MOST_DEVICES = 2;
 
-async function act(download, name, devices) {
+// As the browser itself finds what opens a file: by its type and the last part of its name
+function canOpen({ contentType, target }) {
+  const [, ending = ""] = /\.([^.]+)$/.exec(PathUtils.filename(target.path)) ?? [];
+  try {
+    const kind = Cc["@mozilla.org/mime;1"]
+      .getService(Ci.nsIMIMEService)
+      .getFromTypeAndExtension(contentType, ending);
+    return (
+      kind.hasDefaultHandler || DownloadIntegration.shouldViewDownloadInternally(kind.type, ending)
+    );
+  } catch {
+    // a kind of file nobody knows
+    return false;
+  }
+}
+
+async function act(download, name) {
   const { path } = download.target;
   if (!(await IOUtils.exists(path))) {
     showNotice({
       title: "Couldn't find the file",
       text: `${PathUtils.filename(path)} was moved or deleted`,
     });
-  } else if (name === SHOW) {
-    await download.showContainingDirectory();
-  } else if (name?.startsWith(SEND)) {
-    const device = devices.find(({ key }) => key === name.slice(SEND.length));
-    await sendTo(device, { urls: [PathUtils.toFileURI(path)] });
-  } else {
+  } else if (name === OPEN) {
     await download.launch();
+  } else {
+    await download.showContainingDirectory();
   }
 }
 
 function tellOf(download) {
-  const devices = linkedDevices().slice(0, MOST_DEVICES);
+  const opens = canOpen(download);
+  const show = { name: SHOW, title: "Show in Files" };
   showNotice(
     {
       title: "Download finished",
       text: PathUtils.filename(download.target.path),
-      buttons: [
-        { name: SHOW, title: "Show in Files" },
-        ...devices.map(({ key, name }) => ({ name: SEND + key, title: `Send to ${name}` })),
-      ],
+      buttons: opens ? [{ name: OPEN, title: "Open" }, show] : [show],
     },
-    name => act(download, name, devices).catch(console.error)
+    // a click on the words does what the first button does
+    name => act(download, name ?? (opens ? OPEN : SHOW)).catch(console.error)
   );
 }
 
@@ -72,7 +84,6 @@ class Watcher {
 }
 
 export function start(undo) {
-  undo(followDevices());
   const watcher = new Watcher();
   let isOn = true;
   undo(() => {

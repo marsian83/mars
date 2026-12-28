@@ -682,16 +682,12 @@ class AutomaticPictureInPicture(unittest.TestCase):
 
 class FinishedDownloads(unittest.TestCase):
     def setUp(self):
-        desktop.core.sent.clear()
-        desktop.core.refusal = None
-        desktop.core.link("Pixel", "Tab", "Third")
-        time.sleep(0.2)
         browser.browser(CATCH_NOTICES)
         self.file = desktop.home / "Downloads/tall film.webm"
         self.file.parent.mkdir(exist_ok=True)
         self.file.unlink(missing_ok=True)
 
-    def download(self, **options):
+    def download(self, name="tall.webm", **options):
         browser.browser(
             """
             const { Downloads } = ChromeUtils.importESModule("resource://gre/modules/Downloads.sys.mjs");
@@ -704,7 +700,7 @@ class FinishedDownloads(unittest.TestCase):
             await (await Downloads.getList(isPrivate ? Downloads.PRIVATE : Downloads.PUBLIC)).add(download);
             await download.start();
             """,
-            f"http://127.0.0.1:{desktop.server.server_port}/tall.webm",
+            f"http://127.0.0.1:{desktop.server.server_port}/{name}",
             str(self.file),
             options,
         )
@@ -712,16 +708,22 @@ class FinishedDownloads(unittest.TestCase):
     def test_it_can_be_opened_shown_and_sent(self):
         self.download()
         said = eventually(notices, "it said so")
-        self.assertEqual(
-            said, [["Download finished", "tall film.webm", ["Show in Files", "Send to Pixel", "Send to Tab"]]]
-        )
+        self.assertEqual(said, [["Download finished", "tall film.webm", ["Open", "Show in Files"]]])
         click_notice()
         browser.until("return marsDid.join() === 'open';", what="it opened")
         click_notice("Show in Files")
         browser.until("return marsDid.join() === 'open,show';", what="its folder opened")
-        click_notice("Send to Tab")
-        (args,) = eventually(lambda: desktop.core.sent, "it was sent")
-        self.assertEqual(args, {"key": "key-Tab", "urls": [self.file.as_uri()]})
+        click_notice("Open")
+        browser.until("return marsDid.join() === 'open,show,open';", what="it opened again")
+
+    def test_one_nothing_opens_is_shown_in_its_folder(self):
+        (desktop.pages / "strange.mars-unknown").write_bytes(b"\0\1\2")
+        self.file = self.file.with_name("strange.mars-unknown")
+        self.file.unlink(missing_ok=True)
+        self.download("strange.mars-unknown")
+        self.assertEqual(eventually(notices, "it said so")[0][2], ["Show in Files"])
+        click_notice()
+        browser.until("return marsDid.join() === 'show';", what="its folder opened")
 
     def test_a_file_gone_since_is_said(self):
         self.download()
@@ -737,31 +739,19 @@ class FinishedDownloads(unittest.TestCase):
         time.sleep(0.5)
         self.assertEqual(notices(), [])
 
-    def test_its_switch_works_and_quick_changes_leave_the_devices_right(self):
-        choices = [desktop.home / name for name in ("off.json", "on.json")]
-        choices[0].write_text(json.dumps({"finished_downloads": False, "send_to_device": False}))
-        choices[1].write_text("{}")
-        off, on = map(str, choices)
-        self.addCleanup(lambda: browser.browser(APPLY_CHOICES, on))
-        browser.browser(APPLY_CHOICES, off)
+    def test_its_switch_works(self):
+        choices = desktop.home / "choices.json"
+        self.addCleanup(lambda: (choices.write_text("{}"), browser.browser(APPLY_CHOICES, str(choices))))
+        choices.write_text(json.dumps({"finished_downloads": False}))
+        browser.browser(APPLY_CHOICES, str(choices))
         self.download()
         time.sleep(0.5)
         self.assertEqual(notices(), [], "it is off")
-        for file in (on, off, on):
-            browser.browser(APPLY_CHOICES, file)
-        time.sleep(0.5)
-        desktop.core.link("Fold")
-        time.sleep(0.2)
-        self.download()
-        self.assertEqual(eventually(notices, "it said so")[0][2], ["Show in Files", "Send to Fold"])
-
-    def test_devices_stay_for_one_feature_when_the_other_is_off(self):
-        choices = desktop.home / "choices.json"
-        self.addCleanup(lambda: (choices.write_text("{}"), browser.browser(APPLY_CHOICES, str(choices))))
-        choices.write_text(json.dumps({"send_to_device": False}))
+        choices.write_text("{}")
         browser.browser(APPLY_CHOICES, str(choices))
+        time.sleep(0.5)
         self.download()
-        self.assertIn("Send to Pixel", eventually(notices, "it said so")[0][2])
+        eventually(notices, "it said so")
 
 
 class ScrollToTop(unittest.TestCase):
