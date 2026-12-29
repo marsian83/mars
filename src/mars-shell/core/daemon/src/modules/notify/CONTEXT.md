@@ -256,11 +256,16 @@ Pango's own table is X11's, a superset.
 
 ## One-time codes
 
-4-8 digits, or 3+3 split by a space or dash, not touching digits or `.,:/-`, in a text that
+4-8 digits, or 3+3 split by a space or dash, not part of a longer number (`4,500.00`,
+`10:45`) or a word (`XX4321`), nor an amount or the end of a card number, in a text that
 also says what it is ("code", "OTP", "sign in", ...). Markup is blanked first. `\d` is
 any Unicode decimal digit. The lookarounds the regex crate lacks are done by
 hand, in the order a backtracking engine tries them: the split form first at each start, then
 the longest run.
+
+The goldens have the old rule, which missed a code with a full stop after it ("Your OTP is 123456.")
+and took the 4321 of a card, so the test passes over the codes of texts where a number touches a
+letter or `.,:-`.
 
 A chat app's own find goes before ours: mars-inbox's action `copy:CODE` is about the newest line of
 a note that holds several, and has read a mail whole where the body is only its start.
@@ -272,8 +277,8 @@ away before the code is typed. Zen offers it under the field that asks for it
 site a message says its code is for, in the form browsers and phones agreed on, "@example.com
 #123456" on the last line. `hidden` while others see the screen.
 
-Android 15 and later hides notifications that hold a code from Mars Link (its app op
-`RECEIVE_SENSITIVE_NOTIFICATIONS` is `ignore`), so those of such a phone never have one.
+Android 15 and later can keep the words of a notification with a code from Mars Link (its app op
+`RECEIVE_SENSITIVE_NOTIFICATIONS`): such a one comes without its code.
 
 ## Pictures
 

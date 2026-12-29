@@ -291,14 +291,19 @@ fn a_code_is_offered_whatever_becomes_of_its_note_and_the_newest_of_a_chat() {
     let app = App::connect(&bus);
     let (mut c, mut m) = following(&core, &["notify.code"]);
     assert_eq!(m.get("notify.code").unwrap()["code"], json!(null));
-    let id = app.notify("Example", "Your login code is 123456", &[], no_hints());
+    let id = app.notify(
+        "Messages on a phone\u{2063}Example",
+        "Your OTP is 123456. Do not share it.",
+        &[],
+        no_hints(),
+    );
     wait(&mut c, &mut m, 2, |m| {
         m.get("notify.code").unwrap()["code"] == "123456"
     });
     let told = m.get("notify.code").unwrap();
     assert_eq!(
         (told["app"].as_str(), told["from"].as_str()),
-        (Some("Test App"), Some("Example"))
+        (Some("Messages on a phone"), Some("Example"))
     );
     app.close(id);
     app.notify(
