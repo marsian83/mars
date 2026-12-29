@@ -184,6 +184,7 @@ pub(super) fn trash_all(work: &Work) -> Result<(), Halt> {
         left = &left[batch.len()..];
         trash::made_durable(batch.iter_mut().filter_map(|(_, step)| step.recorded()));
         for (path, step) in batch {
+            work.checkpoint()?;
             settled(work, path, step)?;
         }
     }

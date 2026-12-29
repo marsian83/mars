@@ -98,3 +98,20 @@ fn undoing_a_copy_of_many_writes_their_info_files_together() {
     assert_eq!(folders.trashed_names("files"), 298);
     assert_eq!(folders.trashed_names("info"), 298);
 }
+
+#[test]
+fn a_cancel_while_info_files_are_written_leaves_every_file_where_it_was() {
+    let folders = Folders::new("cancel", 10);
+    let sources = (0..10).map(|item| folders.scratch.join("from").join(name(item)));
+    let sources: Vec<_> = sources.collect();
+    let sources: Vec<&std::path::Path> = sources.iter().map(std::path::PathBuf::as_path).collect();
+    let (work, _noted, owner) = tests::work(tests::request(JobKind::Trash, &sources, None), None);
+    let work = work.trashing_into(folders.place());
+    let stop = owner.flag();
+    steps::on_synced(move || stop.set());
+
+    worker::run(&work);
+
+    assert_eq!(names_in(&folders.scratch.join("from")).len(), 10);
+    assert_eq!(folders.trashed_names("info"), 0);
+}
