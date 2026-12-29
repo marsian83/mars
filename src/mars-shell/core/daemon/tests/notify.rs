@@ -285,6 +285,34 @@ fn a_notification_arrives_toasts_and_its_toast_leaves_on_time() {
 }
 
 #[test]
+fn a_code_is_offered_whatever_becomes_of_its_note_and_the_newest_of_a_chat() {
+    let bus = Bus::start(BusKind::Session);
+    let core = bus.core(&[]);
+    let app = App::connect(&bus);
+    let (mut c, mut m) = following(&core, &["notify.code"]);
+    assert_eq!(m.get("notify.code").unwrap()["code"], json!(null));
+    let id = app.notify("Example", "Your login code is 123456", &[], no_hints());
+    wait(&mut c, &mut m, 2, |m| {
+        m.get("notify.code").unwrap()["code"] == "123456"
+    });
+    let told = m.get("notify.code").unwrap();
+    assert_eq!(
+        (told["app"].as_str(), told["from"].as_str()),
+        (Some("Test App"), Some("Example"))
+    );
+    app.close(id);
+    app.notify(
+        "Example",
+        "Your code is 123456\nYour code is 654321",
+        &["copy:654321", "Copy 654321"],
+        no_hints(),
+    );
+    wait(&mut c, &mut m, 2, |m| {
+        m.get("notify.code").unwrap()["code"] == "654321"
+    });
+}
+
+#[test]
 fn closing_by_the_app_removes_it_with_reason_3_and_an_unknown_id_says_nothing() {
     let bus = Bus::start(BusKind::Session);
     let core = bus.core(&[]);

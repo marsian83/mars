@@ -15,6 +15,7 @@ use super::desktop_now::{self, DesktopNow};
 use super::first_look::FirstLook;
 use super::holds::Holds;
 use super::hooked::{Hooked, ask_hooks};
+use super::latest_code::LatestCode;
 use super::night::Night;
 use super::note::{self, Call, Note, NoteError, Parsed, Picture, Sound};
 use super::origin::Origin;
@@ -78,6 +79,7 @@ pub(super) struct Runner {
     pub(super) desktop: Option<DesktopNow>,
     pub(super) writer: Writer,
     pub(super) a_choice_changed: bool,
+    pub(super) latest_code: LatestCode,
 }
 
 impl Runner {
@@ -126,6 +128,7 @@ impl Runner {
             desktop: None,
             writer,
             a_choice_changed: false,
+            latest_code: LatestCode::default(),
             ctx,
         })
     }
@@ -187,6 +190,7 @@ impl Runner {
             .into_iter()
             .chain(self.senders.write_by())
             .chain(self.first_look.ends_at())
+            .chain(self.latest_code.ends_at())
             .min()
             .map(TokioInstant::from_std)
     }
@@ -217,6 +221,9 @@ impl Runner {
         self.center.ids.make_live(id);
         answer_caller(reply, Ok(id));
         note.picture_file = self.picture_file(id, picture).await;
+        if self.center.rules.passage(&note.origin) != Passage::Dropped {
+            self.latest_code.heard(&note, util::now_s(), Instant::now());
+        }
         if !replaces && !note.no_toast {
             self.count(&note.origin);
         }
@@ -297,6 +304,7 @@ impl Runner {
         if self.first_look.ends_at().is_some_and(|at| at <= now) {
             self.follow_the_desktop().await;
         }
+        self.latest_code.forget_an_old_one(now);
         let mut out = self.center.expire_due_toasts(now);
         out.extend(self.center.settle_quiet(now));
         self.apply(out).await;

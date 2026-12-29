@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 use std::path::Path;
 use std::time::Duration;
 
@@ -11,6 +12,8 @@ use crate::util::desktop::{self, AppIndex};
 use crate::util::file_uri;
 use crate::util::py;
 
+const COPY_ACTION: &str = "copy:";
+const CODE_LENGTH: RangeInclusive<usize> = 4..=10;
 pub(super) const LOW: i64 = 0;
 pub(super) const NORMAL: i64 = 1;
 pub(super) const CRITICAL: i64 = 2;
@@ -237,7 +240,8 @@ pub(super) fn parse(
         id,
         icon_wearer: icon_wearer(apps, &theme_icon),
         theme_icon,
-        code: code::one_time_code(&names.summary, &call.body),
+        code: code_its_app_found(&actions.but_default)
+            .or_else(|| code::one_time_code(&names.summary, &call.body)),
         app: names.app,
         app_for_others: hints
             .get(APP_NAME_HINT)
@@ -383,6 +387,15 @@ fn names(call: &Call, entry: &str, app_info: Option<&desktop::App>) -> Names {
         inner_app: None,
         summary: call.summary.clone(),
     }
+}
+
+fn code_its_app_found(actions: &[(String, String)]) -> Option<String> {
+    actions
+        .iter()
+        .find_map(|(key, _)| key.strip_prefix(COPY_ACTION))
+        .filter(|code| CODE_LENGTH.contains(&code.len()))
+        .filter(|code| code.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(String::from)
 }
 
 fn action_pairs(flat: &[String]) -> Vec<(String, String)> {

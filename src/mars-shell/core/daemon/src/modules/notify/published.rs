@@ -11,11 +11,15 @@ use super::runner::Runner;
 pub(super) const TOPIC: &str = "notify";
 pub(super) const LIST_TOPIC: &str = "notify.list";
 pub(super) const TOASTS_TOPIC: &str = "notify.toasts";
+pub(super) const CODE_TOPIC: &str = "notify.code";
 pub(super) const APPS_TOPIC: &str = "notify.apps";
 
 impl Runner {
     pub(super) fn publish(&mut self) {
         self.ctx.state(TOPIC, self.state());
+        let others_see_the_screen = self.center.rules.holds.others_see_the_screen();
+        self.ctx
+            .state(CODE_TOPIC, self.latest_code.json(others_see_the_screen));
         let history = &self.center.history_newest_first;
         let kept: HashSet<u32> = history.iter().map(|note| note.id).collect();
         self.ctx.list(LIST_TOPIC, history.iter().map(row).collect());

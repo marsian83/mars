@@ -9,6 +9,7 @@ mod desktop_now;
 mod first_look;
 mod holds;
 mod hooked;
+mod latest_code;
 mod length;
 mod markup;
 mod night;
@@ -63,6 +64,7 @@ impl Module for Notify {
             (published::TOASTS_TOPIC.into(), Kind::List),
             (published::APPS_TOPIC.into(), Kind::List),
             (published::TOPIC.into(), Kind::State),
+            (published::CODE_TOPIC.into(), Kind::State),
         ]
     }
 

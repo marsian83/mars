@@ -262,6 +262,19 @@ any Unicode decimal digit. The lookarounds the regex crate lacks are done by
 hand, in the order a backtracking engine tries them: the split form first at each start, then
 the longest run.
 
+A chat app's own find goes before ours: mars-inbox's action `copy:CODE` is about the newest line of
+a note that holds several, and has read a mail whole where the body is only its start.
+
+`notify.code` has the newest one for ten minutes from when it was posted (the phone tells of its
+notes again each time it links, with their own time), whatever became of its note: many are swiped
+away before the code is typed. Zen offers it under the field that asks for it
+(`share/mars/browser`). Never one of an app that is off, nor of Mars's own notes. `domain` is the
+site a message says its code is for, in the form browsers and phones agreed on, "@example.com
+#123456" on the last line. `hidden` while others see the screen.
+
+Android 15 and later hides notifications that hold a code from Mars Link (its app op
+`RECEIVE_SENSITIVE_NOTIFICATIONS` is `ignore`), so those of such a phone never have one.
+
 ## Pictures
 
 8 bits, and `alpha` alone says RGB or RGBA (the

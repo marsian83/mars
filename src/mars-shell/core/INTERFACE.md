@@ -2748,6 +2748,9 @@ placeholder. Nothing runs while the list is empty.
   came since the session locked and are still there, 0 while unlocked or quiet; `dnd_for`: how long
   was asked for, null for until turned off; `dnd_from`: the last
   `notify.dnd`'s `from`, "" for a key or the front door, "saved" as read back at start).
+- State `notify.code {code: s?, domain: s?, app: s, from: s, ts: ms, hidden: b}`: the newest one-time
+  code of the last ten minutes, only `code: null` when there is none. `domain`: the only site it is for;
+  `from`: its note's summary; `hidden`: others see the screen, so don't draw it. notify/CONTEXT.md.
 - List `notify.apps {id: KEY, name, icon, count: i, level: "show"|"quiet"|"off", until: i?, sound: b,
   stays: b, in_quiet: b}`: who sent something in the last 7 days or has a choice, busiest first.
   Made only while followed; `ready: false` before its first publish.
