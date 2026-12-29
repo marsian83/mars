@@ -3,10 +3,15 @@
 #include "pointer.hpp"
 #include "draw.hpp"
 #include "focus.hpp"
+#include "hand.hpp"
 #include "hooks.hpp"
 #include "in_use.hpp"
 #include "scroll.hpp"
 #include "waiting.hpp"
+#include "card_actions.hpp"
+#include "mars_hypr/float_place.hpp"
+
+#include <hyprutils/utils/ScopeGuard.hpp>
 
 namespace mars_hyprskeleton {
 
@@ -48,6 +53,28 @@ void CPlaceholder::warpPositionSize() {
         endSlide(*CARD);
 }
 
+PHLWINDOW standInOn(const PHLWORKSPACE& ws) {
+    for (const auto& w : Desktop::windowState()->windows())
+        if (validMapped(w) && w->m_workspace == ws && !w->isFloating() && !w->isHidden())
+            return w;
+    return nullptr;
+}
+
+void CPlaceholder::resizeBy(const Vector2D& step, Layout::eRectCorner corner) {
+    const auto SPACE = m_space;
+    const auto OTHER = SPACE ? standInOn(SPACE->workspace()) : nullptr;
+    if (!OTHER)
+        return;
+    {
+        m_standIn = OTHER;
+        const Hyprutils::Utils::CScopeGuard GIVE_BACK([this] { m_standIn.reset(); });
+        g_layoutManager->resizeTarget(step, self(), corner);
+    }
+    for (const auto& ref : SPACE->targets())
+        if (const auto TARGET = ref.lock(); TARGET && !TARGET->floating())
+            TARGET->warpPositionSize();
+}
+
 SReservation* find(const std::string& token) {
     for (auto& r : g_reservations)
         if (r.token == token)
@@ -76,6 +103,8 @@ void drop(const std::string& token, bool relayout) {
     const auto TARGET = IT->target;
     const auto CARD   = IT->card.lock();
     const bool PLACED = TARGET ? TARGET->space() && TARGET->workspace() : !!IT->workspace();
+    if (inHand(CARD))
+        letCardGo();
     g_reservations.erase(IT);
     letFocusGo(CARD, relayout);
     if (CARD && CARD->floating)
@@ -102,7 +131,7 @@ PHLWORKSPACE predictedWorkspace() {
     const auto MON = Desktop::focusState()->monitor();
     if (!MON || !MON->m_activeWorkspace)
         return nullptr;
-    return MON->m_activeSpecialWorkspace ? MON->m_activeSpecialWorkspace : MON->m_activeWorkspace;
+    return frontWorkspace(MON);
 }
 
 std::string cgroupOf(pid_t pid) {
@@ -128,6 +157,12 @@ bool launchedBy(const SReservation& r, SNewWindow& w) {
     return std::ranges::any_of(std::views::split(*w.cgroup, '/'), [&](const auto& part) { return std::string_view{part} == r.launch.scope; });
 }
 
+const SReservation* reservationOf(const PHLWINDOW& w) {
+    SNewWindow facts{.appClass = w->metadata().appID(), .pid = w->backend().pid(), .cgroup = std::nullopt};
+    const auto IT = std::ranges::find_if(g_reservations, [&](const auto& r) { return launchedBy(r, facts); });
+    return IT == g_reservations.end() ? nullptr : &*IT;
+}
+
 PHLWORKSPACE workspaceNamed(const std::string& name) {
     if (!name.empty()) {
         const auto TARGET = State::Workspace::resolver()->getWorkspaceTargetFromString(name);
@@ -136,14 +171,14 @@ PHLWORKSPACE workspaceNamed(const std::string& name) {
     const auto MON = Desktop::focusState()->monitor();
     if (!MON)
         return nullptr;
-    return MON->m_activeSpecialWorkspace ? MON->m_activeSpecialWorkspace : MON->m_activeWorkspace;
+    return frontWorkspace(MON);
 }
 
 std::vector<CBox> floatingCards(const PHLWORKSPACE& ws, const SP<SCard>& except) {
     std::vector<CBox> boxes;
     for (const auto& r : g_reservations)
-        if (const auto CARD = r.card.lock(); r.floating && CARD && CARD != except && CARD->workspace.lock() == ws)
-            boxes.push_back(CARD->box.copy().expand(-borderSize()));
+        if (const auto CARD = r.card.lock(); r.floating && CARD && CARD != except && !CARD->minimized && CARD->workspace.lock() == ws)
+            boxes.push_back(boxToOpenIn(*CARD).copy().expand(-borderSize()));
     return boxes;
 }
 
@@ -158,7 +193,7 @@ std::expected<SPlace, std::string> placeFor(const SLaunch& launch) {
         return std::unexpected("workspace has a fullscreen window");
     SPlace place{.ws = WS, .plan = {}, .floatBox = {}};
     if (!launch.appClass.empty()) {
-        const auto FOUND = placementFor(launch.appClass, WS);
+        const auto FOUND = placementFor(launch.appClass, WS, WS == predictedWorkspace());
         if (!FOUND)
             return std::unexpected(FOUND.error());
         place.plan = *FOUND;
@@ -188,6 +223,7 @@ void show(const std::string& token, const SPlace& place, bool delayed) {
     card->appClass     = LAUNCH.appClass;
     card->iconScale    = WS->m_monitor->m_scale;
     card->iconPixels   = rasterIcon(LAUNCH.icon, card->iconScale);
+    card->icon         = LAUNCH.from;
     card->letter       = card->iconPixels ? "" : firstLetter(LAUNCH.name);
     if (!card->mars && !LAUNCH.caption.empty()) {
         card->caption   = LAUNCH.caption;
@@ -196,6 +232,7 @@ void show(const std::string& token, const SPlace& place, bool delayed) {
     Animation::mgr()->createAnimation(0.F, card->focus, Config::animationTree()->getAnimationPropertyConfig("border"), AVARDAMAGE_NONE);
     Animation::mgr()->createAnimation(Vector2D{}, card->slidePos, Config::animationTree()->getAnimationPropertyConfig("windowsMove"), AVARDAMAGE_NONE);
     Animation::mgr()->createAnimation(Vector2D{}, card->slideSize, Config::animationTree()->getAnimationPropertyConfig("windowsMove"), AVARDAMAGE_NONE);
+    Animation::mgr()->createAnimation(0.F, card->tucked, Config::animationTree()->getAnimationPropertyConfig("windowsOut"), AVARDAMAGE_NONE);
     g_cards.push_back(card);
 
     const auto FOCUSED      = Desktop::focusState()->window();
@@ -262,8 +299,10 @@ void checkLandings() {
         if (!W || !W->mapped())
             continue;
         const auto GOAL = W->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
-        if (c->floating)
+        if (c->floating && !Fullscreen::controller()->isFullscreen(W))
             rememberSize(c->appClass, GOAL.size());
+        if (c->handedOver)
+            continue;
         const auto GOT = GOAL.copy().expand(borderSize());
         if (std::abs(GOT.x - c->box.x) < 1 && std::abs(GOT.y - c->box.y) < 1 && std::abs(GOT.w - c->box.w) < 1 && std::abs(GOT.h - c->box.h) < 1)
             continue;
@@ -339,7 +378,8 @@ void onOpenEarly(PHLWINDOW w) {
         const auto CARD   = r.card.lock();
         std::erase_if(g_reservations, [&](const auto& x) { return x.token == TOKEN; });
         if (TARGET) {
-            fitColumn(TARGET, w);
+            if (!CARD || !CARD->sizedByHand)
+                fitColumn(TARGET, w);
             TARGET->swap(WT);
         }
         w->m_ruleApplicator->animationStyle().set("popin 100%", Desktop::Types::PRIORITY_SET_PROP);
@@ -352,6 +392,8 @@ void onOpenEarly(PHLWINDOW w) {
                 setHook(g_setGradientHook, false);
                 g_snapping.reset();
             });
+            if (CARD->floating && placedByHand(*CARD) && !inHand(CARD))
+                w->m_ruleApplicator->m_tagKeeper.applyTag("+" + PLACED_BY_HAND_TAG);
             CARD->claimed = true;
             CARD->handoff = w;
             if (CARD->floating)
@@ -371,17 +413,39 @@ void onOpenEarly(PHLWINDOW w) {
         openedElsewhere(elsewhere, w);
 }
 
+CBox keptOnScreen(const CBox& box, const CBox& area) {
+    const auto SHOWING = box.intersection(area);
+    return mars_hypr::float_place::canBeSeen(SHOWING.w, SHOWING.h) ? box : mars_hypr::float_place::clampInto(box, area);
+}
+
+bool keepOnScreen(SCard& c, const CBox& area) {
+    const auto KEPT = keptOnScreen(c.box, area);
+    if (KEPT == c.box)
+        return false;
+    placeCard(c, KEPT);
+    return true;
+}
+
 void refreshFloating() {
     bool lost = false;
     for (auto& r : g_reservations) {
         const auto WS   = r.workspace();
         const auto CARD = r.card.lock();
-        if (!r.floating || r.lost || !WS || !WS->space() || !CARD)
+        if (!r.floating || r.lost || !WS || !WS->space() || !CARD || inHand(CARD))
             continue;
         const auto AREA = WS->space()->workArea(true);
         if (AREA == r.floatArea)
             continue;
-        r.floatArea    = AREA;
+        r.floatArea = AREA;
+        if (CARD->fill) {
+            refill(*CARD);
+            continue;
+        }
+        if (placedByHand(*CARD)) {
+            if (keepOnScreen(*CARD, AREA))
+                tellMoved(*CARD);
+            continue;
+        }
         const auto BOX = floatingBox(*r.floating, WS, floatingCards(WS, CARD));
         if (!BOX) {
             r.lost = lost = true;
@@ -392,7 +456,7 @@ void refreshFloating() {
         damageCard(*CARD);
         CARD->box = *BOX;
         damageCard(*CARD);
-        post(std::format("moved,{},{},floating", r.token, boxText(*BOX)));
+        tellMoved(*CARD);
     }
     if (lost)
         g_lostTidy = g_pEventLoopManager->doLaterLock([] {

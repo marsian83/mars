@@ -20,6 +20,7 @@ inline UP<SEventLoopDoLaterLock> g_holdTidy;
 inline UP<SEventLoopDoLaterLock> g_focusBack;
 
 SP<SCard> cardWithFocus();
+SP<SCard> cardHoldingFocus();
 void stopHold();
 void holdFocus(const SP<SCard>& card, bool settles = true);
 PHLWINDOW endHold(const SP<SCard>& card);

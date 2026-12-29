@@ -27,9 +27,9 @@ $(shell cmp -s $(HYPR_VERSION_H) $(HYPR_STAMP) 2>/dev/null || cp $(HYPR_VERSION_
 
 SRC := $(wildcard *.cpp)
 HDR := $(wildcard *.hpp)
-SHARED := $(wildcard ../shared/mars_hypr/*.hpp)
+SHARED := $(wildcard ../shared/mars_hypr/*.hpp ../shared/mars_hypr/*/*.hpp)
 
-FEEL_NAMES = ENTER LEAVE FADE FIT LEAVE_LIMIT_MS
+FEEL_NAMES = ENTER LEAVE FADE FIT UNFOLD LEAVE_LIMIT_MS
 include ../shared/feels.mk
 
 mars-hyprskeleton.so: $(SRC) $(HDR) feels.hpp $(SHARED) Makefile $(wildcard $(HYPR_STAMP))

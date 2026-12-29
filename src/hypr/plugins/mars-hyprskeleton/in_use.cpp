@@ -1,5 +1,6 @@
 // What the person last did by hand: the window they typed or clicked in, and when they last asked for something.
 #include "in_use.hpp"
+#include "hand.hpp"
 #include "pointer.hpp"
 #include "waiting.hpp"
 #include "mars_hypr/above_windows.hpp"
@@ -122,13 +123,18 @@ void onTouched(const ITouch::SDownEvent& e) {
 
 void watchHands() {
     auto& bus = Event::bus()->m_events;
-    g_handListeners.push_back(bus.input.keyboard.key.listen([](IKeyboard::SKeyEvent e, Event::SCallbackInfo&) { onKey(e); }));
+    g_handListeners.push_back(bus.input.keyboard.key.listen([](IKeyboard::SKeyEvent e, Event::SCallbackInfo&) {
+        letCardGo();
+        onKey(e);
+    }));
     g_handListeners.push_back(bus.input.mouse.button.listen([](IPointer::SButtonEvent e, Event::SCallbackInfo&) {
+        letCardGo();
         if (e.state == WL_POINTER_BUTTON_STATE_PRESSED)
             onPressed(g_pInputManager->getMouseCoordsInternal());
     }));
     g_handListeners.push_back(bus.input.touch.down.listen([](ITouch::SDownEvent e, Event::SCallbackInfo&) { onTouched(e); }));
     g_handListeners.push_back(bus.input.tablet.tip.listen([](CTablet::STipEvent e, Event::SCallbackInfo&) {
+        letCardGo();
         if (e.in)
             onPressed(g_pInputManager->getMouseCoordsInternal());
     }));

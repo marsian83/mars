@@ -1,8 +1,10 @@
 // A window that opens while another one is in use waits behind it, without the keyboard, until it is visited.
 #include "waiting.hpp"
+#include "hand.hpp"
 #include "in_use.hpp"
 #include "pointer.hpp"
 #include "reserve.hpp"
+#include "card_actions.hpp"
 
 #include <hyprland/src/desktop/view/window/WindowFullscreenPolicy.hpp>
 
@@ -87,11 +89,9 @@ Time::steady_tp startAskedFor(pid_t pid, const Time::steady_tp& started) {
 }
 
 Time::steady_tp askedFor(const PHLWINDOW& w) {
-    const auto PID = w->backend().pid();
-    SNewWindow facts{.appClass = w->metadata().appID(), .pid = PID, .cgroup = std::nullopt};
-    for (const auto& r : g_reservations)
-        if (launchedBy(r, facts))
-            return r.askedAt;
+    if (const auto* r = reservationOf(w))
+        return r->askedAt;
+    const auto PID     = w->backend().pid();
     const auto PROCESS = readProcess(PID);
     if (!PROCESS || visitedApp(PID) || Time::steadyNow() - PROCESS->started > SLOWEST_START)
         return g_asked.anywhere;
@@ -103,20 +103,28 @@ bool asksForFullscreen(const PHLWINDOW& w) {
         w->m_ruleApplicator->static_.fullscreen.value_or(false);
 }
 
-void decideWaiting(Desktop::Rule::CWindowRuleApplicator* rules) {
-    if (rules->static_.noInitialFocus)
-        return;
-    const auto W = windowOf(rules);
+bool opensMinimized(const PHLWINDOW& w) {
+    const auto* r    = reservationOf(w);
+    const auto  CARD = r ? r->card.lock() : nullptr;
+    return CARD && CARD->minimized;
+}
+
+bool wentOnToAnother(const PHLWINDOW& w) {
     const auto FOCUSED = Desktop::focusState()->window();
-    if (!W || !FOCUSED || W->backend().traits().overrideRedirect)
+    const auto USED    = FOCUSED ? windowUsedSince(askedFor(w)) : nullptr;
+    return USED && !sameApp(w, USED) && !sameApp(w, FOCUSED) && (FOCUSED == USED || !startedFrom(w, FOCUSED->backend().pid()));
+}
+
+void decideWaiting(Desktop::Rule::CWindowRuleApplicator* rules) {
+    const auto W = windowOf(rules);
+    if (!W || W->backend().traits().overrideRedirect)
         return;
-    const auto USED = windowUsedSince(askedFor(W));
-    if (!USED || sameApp(W, USED) || sameApp(W, FOCUSED) || (FOCUSED != USED && startedFrom(W, FOCUSED->backend().pid())))
+    if (!opensMinimized(W) && (rules->static_.noInitialFocus || !wentOnToAnother(W)))
         return;
 
     auto&      suppressed = rules->static_.suppressEvent;
     const bool HOLD_BACK  = !std::ranges::contains(suppressed, SUPPRESS_FULLSCREEN);
-    auto&      waiting    = g_waiting.emplace_back(SWaiting{.window = W, .fullscreenHeldBack = HOLD_BACK, .wantsFullscreen = HOLD_BACK && asksForFullscreen(W), .stateRequest = {}});
+    auto&      waiting    = g_waiting.emplace_back(SWaiting{.window = W, .fill = {}, .fullscreenHeldBack = HOLD_BACK, .wantsFullscreen = HOLD_BACK && asksForFullscreen(W), .stateRequest = {}});
     waiting.stateRequest  = W->backend().m_events.stateRequest.listen([REF = PHLWINDOWREF{W}](const Desktop::View::SBackendStateRequest& request) {
         for (auto& entry : g_waiting)
             if (entry.window == REF && entry.fullscreenHeldBack && request.fullscreen)
@@ -175,18 +183,34 @@ void letGo(SWaiting& entry) {
     W->fullscreenPolicy().setRequestSuppression(suppression);
 }
 
+bool holdFillBack(const PHLWINDOW& w, Fullscreen::eFullscreenMode mode) {
+    const auto IT = std::ranges::find_if(g_waiting, [&](const auto& entry) { return entry.window == w; });
+    if (IT == g_waiting.end())
+        return false;
+    IT->fill = mode;
+    return true;
+}
+
+void fillVisited() {
+    for (const auto& entry : std::exchange(g_toFill, {})) {
+        const auto W = entry.window.lock();
+        if (!validMapped(W))
+            continue;
+        if (entry.fill)
+            Fullscreen::controller()->setFullscreenMode(W, *entry.fill);
+        else
+            Fullscreen::controller()->setFullscreenMode(W, std::nullopt, Fullscreen::FSMODE_FULLSCREEN);
+    }
+}
+
 void onVisited(const PHLWINDOW& w) {
     const auto IT = std::ranges::find_if(g_waiting, [&](const auto& entry) { return entry.window == w; });
     if (IT == g_waiting.end())
         return;
     letGo(*IT);
-    if (IT->wantsFullscreen) {
-        g_toFill.emplace_back(w);
-        g_fillVisited = g_pEventLoopManager->doLaterLock([] {
-            for (const auto& ref : std::exchange(g_toFill, {}))
-                if (const auto W = ref.lock(); validMapped(W))
-                    Fullscreen::controller()->setFullscreenMode(W, std::nullopt, Fullscreen::FSMODE_FULLSCREEN);
-        });
+    if (IT->fill || IT->wantsFullscreen) {
+        g_toFill.push_back({.window = w, .fill = IT->fill});
+        g_fillVisited = g_pEventLoopManager->doLaterLock([] { fillVisited(); });
     }
     g_waiting.erase(IT);
 }
@@ -212,7 +236,11 @@ void putCardsBehind(const PHLWINDOW& w) {
 
 void watchArrivals() {
     auto& window = Event::bus()->m_events.window;
-    g_waitingListeners.push_back(window.openLate.listen([](PHLWINDOW w) { onOpenLate(w); }));
+    g_waitingListeners.push_back(window.openLate.listen([](PHLWINDOW w) {
+        openAsLeft(w);
+        onOpenLate(w);
+        minimizeAsCard(w);
+    }));
     g_waitingListeners.push_back(window.close.listen([](PHLWINDOW w) {
         std::erase_if(g_waiting, [&](auto& entry) {
             if (entry.window == w)

@@ -1,8 +1,14 @@
 local dsp = hl.dsp
 
+local function launch_card_took(action)
+    local cards = hl.plugin.mars_hyprskeleton
+    return cards and cards[action] and cards[action]()
+end
+
 mars_bind_group("Windows")
 hl.bind("SUPER + W", dsp.window.close(), { id = "window.close", description = "Close window", demo = "close" })
 hl.bind("ALT + F4", function()
+    if launch_card_took("close") then return end
     local workspace = hl.get_active_workspace()
     if not hl.get_active_window() and workspace and workspace.windows == 0 then
         hl.dispatch(dsp.exec_cmd("mars-shell toggle session"))
@@ -12,6 +18,7 @@ hl.bind("ALT + F4", function()
 end, { id = "window.close-or-power", description = "Close window, or power menu on an empty desktop", demo = "close" })
 
 hl.bind("SUPER + M", function()
+    if launch_card_took("minimize") then return end
     if hl.plugin.mars_float and hl.plugin.mars_float.minimize then
         hl.plugin.mars_float.minimize()
     end

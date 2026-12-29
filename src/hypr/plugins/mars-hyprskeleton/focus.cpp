@@ -1,6 +1,7 @@
 // Keyboard focus held on a card while its window is on the way.
 #include "focus.hpp"
 #include "hooks.hpp"
+#include "reserve.hpp"
 #include "scroll.hpp"
 
 namespace mars_hyprskeleton {
@@ -26,6 +27,15 @@ SP<SCard> cardWithFocus() {
     return CARD && !CARD->claimed && !CARD->leaveAt ? CARD : nullptr;
 }
 
+// The card the focused-window keys act on.
+SP<SCard> cardHoldingFocus() {
+    const auto CARD = cardWithFocus();
+    const auto WS   = CARD ? CARD->workspace.lock() : nullptr;
+    if (!WS || !WS->visible() || !g_hold.takenAt || Desktop::focusState()->window() || !find(CARD->token))
+        return nullptr;
+    return CARD;
+}
+
 void stopHold() {
     if (g_hold.retry) {
         g_hold.retry->cancel();
@@ -36,7 +46,7 @@ void stopHold() {
         if (g_hold.card.lock())
             return;
         g_activeListener.reset();
-        setCloseHook(false);
+        setFocusedCardHooks(false);
     });
 }
 
@@ -68,7 +78,7 @@ void takeFocus() {
     if (!WAS_TAKEN)
         g_hold.takenAt = Time::steadyNow();
     scrollIntoView(CARD);
-    setCloseHook(true);
+    setFocusedCardHooks(true);
     if (!WAS_TAKEN)
         showFocus(*CARD, true, sinceMs(CARD->bornAt, *g_hold.takenAt) < 1);
 }

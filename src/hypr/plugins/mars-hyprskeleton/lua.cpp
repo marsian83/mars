@@ -1,7 +1,9 @@
 // The mars_hyprskeleton Lua functions.
 #include "lua.hpp"
 #include "cards.hpp"
+#include "focus.hpp"
 #include "reserve.hpp"
+#include "card_actions.hpp"
 #include "mars_hypr/icon_rect.hpp"
 
 namespace mars_hyprskeleton {
@@ -111,6 +113,26 @@ int luaRelease(lua_State* L) {
     return ok(L);
 }
 
+int luaClose(lua_State* L) {
+    const auto CARD = cardHoldingFocus();
+    if (CARD)
+        closeCard(CARD);
+    lua_pushboolean(L, CARD != nullptr);
+    return 1;
+}
+
+int luaMinimize(lua_State* L) {
+    const auto CARD = cardHoldingFocus();
+    lua_pushboolean(L, CARD && minimizeCard(CARD));
+    return 1;
+}
+
+int luaBringBack(lua_State* L) {
+    const auto CARD = cardFor(stringArg(L, 1));
+    lua_pushboolean(L, bringBack(CARD));
+    return 1;
+}
+
 int luaList(lua_State* L) {
     std::string out;
     for (const auto& r : g_reservations) {
@@ -119,7 +141,8 @@ int luaList(lua_State* L) {
                            r.held ? "held" : r.target ? "tiled" : "floating");
     }
     for (const auto& c : g_cards)
-        out += std::format("card {} {}{}\n", c->token, boxText(c->box), c->claimed ? " handoff" : c->leaveAt ? " leaving" : "");
+        out += std::format("card {} {}{}{}{}\n", c->token, boxText(c->box), c->claimed ? " handoff" : c->leaveAt ? " leaving" : "", c->fill ? " filled" : "",
+                           c->minimized ? " minimized" : "");
     lua_pushstring(L, out.c_str());
     return 1;
 }

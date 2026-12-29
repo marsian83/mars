@@ -137,6 +137,10 @@ inline std::string boxText(const CBox& b) {
     return std::format("{},{},{},{}", sc<int>(b.x), sc<int>(b.y), sc<int>(b.w), sc<int>(b.h));
 }
 
+inline PHLWORKSPACE frontWorkspace(const PHLMONITOR& mon) {
+    return mon->m_activeSpecialWorkspace ? mon->m_activeSpecialWorkspace : mon->m_activeWorkspace;
+}
+
 inline int borderSize() {
     static auto PBORDER = CConfigValue<Config::INTEGER>("general:border_size");
     return *PBORDER;

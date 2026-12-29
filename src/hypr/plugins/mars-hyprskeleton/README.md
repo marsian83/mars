@@ -102,6 +102,59 @@ a card is up and answers none under a floating one. Over a maximized window that
 Hyprland then falls back to that window, so there the pointer's motion is taken as well. A file
 dragged over a card there still drops on that window.
 
+## Moving and resizing a card
+
+A floating card answers to the binds that move and resize windows, so a launch can be put in its
+place before its window is there. The card follows the pointer one to one, a resize goes from the
+nearest corner (or `general:resize_corner`), and a card that is still growing out of the dock is
+taken over from where it is drawn. It stays at least 200 x 160, room for its icon and caption, and
+can hang off an edge or go to another monitor, where its window then opens too. A workspace where
+its window would tile, or that a fullscreen window covers, doesn't take it: let go over one, the card
+goes back into its own screen.
+
+- The plugin hooks `Config::Actions::mouse`, the one function every such bind ends in, so it works
+  with whatever keys and buttons are bound. As for a window, any button or key ends the drag. With
+  the hook missing, cards can't be dragged and the rest works as before.
+- The window takes the card's place from its first frame: its top left corner, and its size if the
+  card was resized (within the app's own limits; the app is told at its first configure). A card
+  that was only moved leaves the size as it would have been.
+- If the window opens while the button is down, Hyprland's own drag takes over with the window, held
+  at the same spot, and the fading card stays with it.
+- The window carries the tag `mars-placed-by-hand` while it opens, from before Hyprland's
+  `window.open` event until after `window.openLate`, so another plugin that places windows can tell.
+- When the usable area changes (a bar appears), a card placed by hand keeps its place unless less
+  than 24 px of it would still show.
+- A card in a tiled slot can be resized, which moves the split or the column's edge. It can't be
+  picked up: Hyprland's drag refuses a target without a window. Its resize refuses one too, but only
+  checks that there is a window, so the slot names a tiled window beside it for the length of that call;
+  with none there, there is nothing to resize against.
+- A filled card (below) that is dragged takes its own size again, held at the same spot.
+- Edge snapping and `binds:drag_threshold` don't apply to a card.
+
+## Fill, minimize and close
+
+A floating card can be told what its window will be told anyway, and the window opens that way.
+
+- **Window buttons.** On a workspace mars-float floats, holding Super shows the same buttons on a card as
+  on a window (`../shared/mars_hypr/window_buttons/`), with the same limits: none on a fullscreen or very
+  small one.
+- **Keys.** While a card has the keyboard, the close-window, maximize and fullscreen binds act on it.
+  Hyprland's functions for them need a window, so `closeWindow` and `fullscreenWindow` are hooked while a
+  card holds the focus. `SUPER+M` and `ALT+F4` do more than call one of those, so they ask `minimize()` and
+  `close()` here first (`bindings/tiling.lua`).
+- **Fill.** The card grows over the usable area, or the whole screen for fullscreen, and back to its own
+  box when asked again. The window opens where it would have without that and is filled before its first
+  frame, so that is where restoring it puts it back. Hyprland ignores a fullscreen rule on a window that
+  opens without the keyboard, so this is done at `window.openLate`; a window that opens behind the
+  one in use is filled when you go to it.
+- **Minimize.** The card shrinks into the dock icon it was started from, or fades toward the bottom of
+  the screen when there was none, and the keyboard goes back. The app goes on loading, its window opens
+  without the keyboard and is minimized at once, by the event a taskbar's minimize request
+  causes, which mars-float answers. Starting the app again before that (its dock icon, the launcher) brings the
+  card back instead: core asks `bring_back`.
+- **Close.** Ends the launch: `cancelled` on the event socket, and core stops the app.
+- Core gives a launch up after 12 s without a window. The card goes then, and what was asked of it.
+
 ## Lua
 
 `hl.plugin.mars_hyprskeleton.reserve(token, workspace, icon_path, name, mars, class, scope, show_after_ms, from)`
@@ -122,13 +175,17 @@ answers `true`, or `false, why`. Only `token` is required.
 - `claim_next(token, class_regex)`: the next window whose class matches takes the card.
 - `set_caption(token, text)`: a line under the icon; `""` clears it.
 - `release(token)`: drops the card.
+- `close()`, `minimize()`: closes or minimizes the card that has the keyboard; answers whether it did.
+- `bring_back(token)`: brings a minimized card back with the keyboard; false when it isn't minimized.
 - `list()`: the live reservations and cards, one per line.
 
 Events on Hyprland's event socket, `hyprskeleton>>`: `reserved`, `moved`, `mismatch`, `claimed`,
-`released`, `cancelled`.
+`released`, `cancelled`. A card dragged by hand sends `moved` once, when it is let go, and
+one that is filled or restored at once.
 
 ## Cost
 
-With no card the render, commit, new-column and pointer hooks are off, and the frame listener is on
-only while a card moves. The rule hook is always on and runs when a new window's rules are read; the key and button
+With no card the render, commit, new-column, pointer and mouse-bind hooks are off, and the frame
+listener is on only while a card moves. The listener that follows the pointer exists only while a card
+is held, and the window buttons only while a card is up; their shaders compile the first time they show. The rule hook is always on and runs when a new window's rules are read; the key and button
 listeners are too, and note a time and a window. Nothing runs on a timer.

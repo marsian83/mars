@@ -1,10 +1,13 @@
 // Placeholder card state: the cards, their animation and the frame listener that repaints them.
 #include "cards.hpp"
+#include "card_buttons.hpp"
 #include "draw.hpp"
 #include "hooks.hpp"
 #include "pointer.hpp"
 #include "reserve.hpp"
+#include "mars_hypr/minimize_end.hpp"
 #include "mars_hypr/motion.hpp"
+#include "mars_hypr/spring_config.hpp"
 
 namespace mars_hyprskeleton {
 
@@ -39,6 +42,17 @@ CBox around(const CBox& a, const CBox& b) {
     return {X0, Y0, std::max(a.x + a.w, b.x + b.w) - X0, std::max(a.y + a.h, b.y + b.h) - Y0};
 }
 
+CBox tuckedBox(const SCard& c, const CBox& box) {
+    const auto WS  = c.workspace.lock();
+    const auto MON = WS ? WS->m_monitor.lock() : nullptr;
+    const auto END = mars_hypr::minimizeEnd(box, c.icon, MON ? std::optional{MON->logicalBox()} : std::nullopt);
+    return {END.centre - box.size() * END.scale / 2.0, box.size() * END.scale};
+}
+
+bool tucking(const SCard& c) {
+    return c.tucked->isBeingAnimated();
+}
+
 void damageCard(const SCard& c) {
     if (c.box.empty())
         return;
@@ -48,6 +62,8 @@ void damageCard(const SCard& c) {
         b = around(AT, c.boxFrom);
         b.expand(std::ceil(std::max(b.w, b.h) * 0.05) + 4);
     }
+    if (tucking(c))
+        b = around(b, tuckedBox(c, AT));
     if (const auto WS = c.workspace.lock(); WS && WS->m_renderOffset)
         b.translate(WS->m_renderOffset->value());
     g_pHyprRenderer->damageBox(b);
@@ -67,6 +83,15 @@ void moveCard(SCard& c, const CBox& to) {
     ensureStageListener();
 }
 
+void placeCard(SCard& c, const CBox& to) {
+    if (to == c.box)
+        return;
+    damageCard(c);
+    c.boxFrom = {c.boxFrom.x + to.x - c.box.x, c.boxFrom.y + to.y - c.box.y, c.boxFrom.w + to.w - c.box.w, c.boxFrom.h + to.h - c.box.h};
+    c.box     = to;
+    damageCard(c);
+}
+
 void slideCard(SCard& c, const CBox& to) {
     const bool SHOWN = !c.box.empty() && c.bornAt != Time::steady_tp{};
     damageCard(c);
@@ -76,6 +101,26 @@ void slideCard(SCard& c, const CBox& to) {
     if (!SHOWN)
         return endSlide(c);
     damageCard(c);
+    ensureStageListener();
+}
+
+void slideAsWindow(SCard& c, const CBox& to) {
+    if (!sliding(c)) {
+        c.slidePos->setValueAndWarp(c.box.pos());
+        c.slideSize->setValueAndWarp(c.box.size());
+    }
+    slideCard(c, to);
+}
+
+void tellMoved(const SCard& c) {
+    post(std::format("moved,{},{},floating", c.token, boxText(c.box)));
+}
+
+void tuck(SCard& c, bool away) {
+    c.tuckSpring = away ? mars_hypr::springOn("windowsOut", "mars_hyprskeleton_tuck", mars_hypr::springOf(FEEL_LEAVE.response, FEEL_LEAVE.damping)) :
+                          mars_hypr::springOn("windowsIn", "mars_hyprskeleton_untuck", mars_hypr::springOf(FEEL_ENTER.response, 1.0));
+    c.tucked->setConfig(c.tuckSpring);
+    *c.tucked = away ? 1.F : 0.F;
     ensureStageListener();
 }
 
@@ -110,6 +155,17 @@ SPresence arrival(const SCard& c, double t) {
     return {.box = {}, .scale = S, .alpha = A, .content = S};
 }
 
+void tuckAway(SPresence& p, const SCard& c, double t) {
+    p.alpha *= 1 - std::clamp(t, 0.0, 1.0);
+    if (mars_hypr::reducedMotion() || p.box.empty())
+        return;
+    const CBox   END = tuckedBox(c, p.box);
+    const double K   = 1 + (END.w / p.box.w - 1) * t;
+    p.box.translate((END.middle() - p.box.middle()) * std::clamp(t, 0.0, 1.0));
+    p.scale *= K;
+    p.content *= K;
+}
+
 SPresence presence(const SCard& c, const Time::steady_tp& now) {
     auto p = arrival(c, sinceMs(c.bornAt, now));
     if (c.leaveAt) {
@@ -120,6 +176,8 @@ SPresence presence(const SCard& c, const Time::steady_tp& now) {
         p.content        = P0.content * p.scale / P0.scale;
     }
     p.box = shownBox(c, now);
+    if (const double TUCKED = c.tucked->value(); TUCKED > 0)
+        tuckAway(p, c, TUCKED);
     return p;
 }
 
@@ -135,7 +193,7 @@ double handoffAlpha(const SCard& c) {
 bool animating(const SCard& c, const Time::steady_tp& now) {
     static const double ARRIVE_MS  = std::max(settleMs(FEEL_ENTER), settleMs(FEEL_FADE));
     static const double CAPTION_MS = settleMs(FEEL_FADE);
-    if (c.leaveAt || c.claimed || c.focus->isBeingAnimated() || sliding(c) || gliding(c, now))
+    if (c.leaveAt || c.claimed || c.focus->isBeingAnimated() || tucking(c) || sliding(c) || gliding(c, now))
         return true;
     if (sinceMs(c.bornAt, now) < ARRIVE_MS)
         return true;
@@ -155,6 +213,11 @@ SP<SCard> cardFor(const std::string& token) {
     return nullptr;
 }
 
+SP<SCard> cardBecoming(const PHLWINDOW& w) {
+    const auto IT = std::ranges::find_if(g_cards, [&](const auto& c) { return c->claimed && c->handoff.lock() == w; });
+    return IT == g_cards.end() ? nullptr : *IT;
+}
+
 void startLeaving(const SP<SCard>& card) {
     if (!card || card->leaveAt || card->claimed)
         return;
@@ -172,6 +235,7 @@ void dropCard(const SP<SCard>& card) {
     if (!card)
         return;
     damageCard(*card);
+    card_buttons::forget(*card);
     std::erase(g_cards, card);
 }
 
@@ -206,18 +270,7 @@ void afterFrame() {
             const auto NOW = Time::steadyNow();
             if (std::ranges::none_of(g_cards, [&](const auto& c) { return animating(*c, NOW) || c->settledFrameOwed || c->under; }))
                 g_stageListener.reset();
-            if (g_cards.empty()) {
-                setHook(g_renderWindowsHook, false);
-                setHook(g_renderCoveredHook, false);
-                leavePointer();
-            }
-            if (!handingOff())
-                setHook(g_borderDrawHook, false);
-            if (!placedAny()) {
-                setHook(g_commitWindowHook, false);
-                setHook(g_predictSizeHook, false);
-                setHook(g_scrollingNewTargetHook, false);
-            }
+            dropIdleHooks();
         });
 }
 

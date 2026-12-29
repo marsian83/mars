@@ -2,6 +2,8 @@
 #include "common.hpp"
 #include "cards.hpp"
 #include "focus.hpp"
+#include "hand.hpp"
+#include <hyprland/src/debug/log/Logger.hpp>
 #include "hooks.hpp"
 #include "in_use.hpp"
 #include "lua.hpp"
@@ -24,6 +26,15 @@ void registerConfig() {
     for (const auto& v : std::initializer_list<SP<IValue>>{cfg.bg, cfg.fg, cfg.glassAlpha, cfg.font})
         HyprlandAPI::addConfigValueV2(PHANDLE, v);
     mars_hypr::addReducedMotion(PHANDLE, "plugin:mars_hyprskeleton:reduced_motion");
+}
+
+CFunctionHook* hookIfThere(const std::string& function, const std::string& wanted, void* ours, const char* without) {
+    try {
+        return mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", function, wanted, ours);
+    } catch (const std::exception& e) {
+        Log::logger->log(Log::WARN, std::format("[mars-hyprskeleton] {}: {}", without, e.what()));
+        return nullptr;
+    }
 }
 
 }
@@ -61,6 +72,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     g_scrollingNewTargetHook =
         mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", "newTarget", "Layout::Tiled::CScrollingAlgorithm::newTarget(", rc<void*>(&onScrollingNewTarget));
     g_windowAtHook = mars_hypr::createHook(PHANDLE, "mars-hyprskeleton", "windowAt", "Desktop::CViewHitTester::windowAt(", rc<void*>(&onWindowAt));
+    g_mouseActionHook = hookIfThere("mouse", "Config::Actions::mouse(", rc<void*>(&onMouseAction), "launch cards can't be dragged or resized");
+    g_fullscreenWindowHook =
+        hookIfThere("fullscreenWindow", "Config::Actions::fullscreenWindow(Fullscreen::eFullscreenMode, bool,", rc<void*>(&onFullscreenWindow), "launch cards don't answer to the maximize and fullscreen keys");
     if (!g_updateTiledAlgoHook->hook())
         throw std::runtime_error("[mars-hyprskeleton] could not hook updateTiledAlgo");
     setHook(g_readRulesHook, true);
@@ -69,6 +83,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     HyprlandAPI::addLuaFunction(PHANDLE, "mars_hyprskeleton", "claim_next", luaClaimNext);
     HyprlandAPI::addLuaFunction(PHANDLE, "mars_hyprskeleton", "set_caption", luaSetCaption);
     HyprlandAPI::addLuaFunction(PHANDLE, "mars_hyprskeleton", "release", luaRelease);
+    HyprlandAPI::addLuaFunction(PHANDLE, "mars_hyprskeleton", "close", luaClose);
+    HyprlandAPI::addLuaFunction(PHANDLE, "mars_hyprskeleton", "minimize", luaMinimize);
+    HyprlandAPI::addLuaFunction(PHANDLE, "mars_hyprskeleton", "bring_back", luaBringBack);
     HyprlandAPI::addLuaFunction(PHANDLE, "mars_hyprskeleton", "list", luaList);
 
     g_openEarlyListener        = Event::bus()->m_events.window.openEarly.listen([](PHLWINDOW w) { onOpenEarly(w); });
@@ -82,12 +99,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 APICALL EXPORT void PLUGIN_EXIT() {
     g_openEarlyListener.reset();
     g_workspaceRemovedListener.reset();
+    forgetGrip();
     forgetHands();
     forgetArrivals();
-    for (auto* hook : {g_updateTiledAlgoHook, g_renderWindowsHook, g_renderCoveredHook, g_commitWindowHook, g_predictSizeHook, g_setGradientHook, g_borderDrawHook, g_closeWindowHook, g_readRulesHook, g_scrollingNewTargetHook, g_windowAtHook})
-        if (hook)
-            HyprlandAPI::removeFunctionHook(PHANDLE, hook);
-    g_updateTiledAlgoHook = g_renderWindowsHook = g_renderCoveredHook = g_commitWindowHook = g_predictSizeHook = g_setGradientHook = g_borderDrawHook = g_closeWindowHook = g_readRulesHook = g_scrollingNewTargetHook = g_windowAtHook = nullptr;
+    for (auto* hook : {&g_updateTiledAlgoHook, &g_renderWindowsHook, &g_renderCoveredHook, &g_commitWindowHook, &g_predictSizeHook, &g_setGradientHook, &g_borderDrawHook,
+                       &g_closeWindowHook, &g_fullscreenWindowHook, &g_readRulesHook, &g_scrollingNewTargetHook, &g_windowAtHook, &g_mouseActionHook})
+        if (auto* made = std::exchange(*hook, nullptr))
+            HyprlandAPI::removeFunctionHook(PHANDLE, made);
     g_hooked.clear();
     std::vector<std::string> tokens;
     for (const auto& r : g_reservations)
@@ -110,6 +128,6 @@ APICALL EXPORT void PLUGIN_EXIT() {
     g_landingCheck.reset();
     forgetPointer();
     forgetSizes();
-    for (const auto* fn : {"reserve", "claim_next", "set_caption", "release", "list"})
+    for (const auto* fn : {"reserve", "claim_next", "set_caption", "release", "close", "minimize", "bring_back", "list"})
         HyprlandAPI::removeLuaFunction(PHANDLE, "mars_hyprskeleton", fn);
 }

@@ -3,9 +3,11 @@
 #include "cards.hpp"
 #include "draw.hpp"
 #include "focus.hpp"
+#include "hand.hpp"
 #include "pointer.hpp"
 #include "reserve.hpp"
 #include "waiting.hpp"
+#include "card_actions.hpp"
 
 namespace mars_hyprskeleton {
 
@@ -16,6 +18,7 @@ using PredictSizeFn     = std::optional<Vector2D> (*)(Layout::CLayoutManager*);
 using SetGradientFn     = void (*)(CAnimatedDecorationGradient*, const Config::CGradientValueData&, bool);
 using BorderDrawFn      = void (*)(CHyprBorderDecoration*, Render::CRenderContext&, PHLMONITOR, float const&, const Render::SWindowRenderPresentation&);
 using CloseWindowFn     = Config::Actions::ActionResult (*)(std::optional<PHLWINDOW>);
+using FullscreenWindowFn = Config::Actions::ActionResult (*)(Fullscreen::eFullscreenMode, bool, std::optional<PHLWINDOW>);
 using ReadRulesFn       = bool (*)(Desktop::Rule::CWindowRuleApplicator*, bool);
 
 Desktop::View::CWindow* g_committing          = nullptr;
@@ -64,23 +67,34 @@ void onBorderDraw(CHyprBorderDecoration* self, Render::CRenderContext& ctx, PHLM
     reinterpret_cast<BorderDrawFn>(g_borderDrawHook->m_original)(self, ctx, mon, a, presentation);
 }
 
-SP<SCard> cardHoldingFocus() {
-    const auto CARD = g_hold.card.lock();
-    if (!CARD || !g_hold.takenAt || CARD->claimed || CARD->leaveAt || Desktop::focusState()->window())
-        return nullptr;
-    if (const auto WS = CARD->workspace.lock(); !WS || !WS->visible())
-        return nullptr;
-    return CARD;
-}
-
 Config::Actions::ActionResult onCloseWindow(std::optional<PHLWINDOW> window) {
-    if (const auto CARD = window ? nullptr : cardHoldingFocus(); CARD && find(CARD->token)) {
-        const auto TOKEN = CARD->token;
-        drop(TOKEN, true);
-        post("cancelled," + TOKEN);
+    if (const auto CARD = window ? nullptr : cardHoldingFocus()) {
+        closeCard(CARD);
         return {};
     }
     return reinterpret_cast<CloseWindowFn>(g_closeWindowHook->m_original)(std::move(window));
+}
+
+Config::Actions::ActionResult onFullscreenWindow(Fullscreen::eFullscreenMode mode, bool layoutAware, std::optional<PHLWINDOW> window) {
+    if (const auto CARD = window ? nullptr : cardHoldingFocus()) {
+        toggleFill(CARD, mode);
+        return {};
+    }
+    return reinterpret_cast<FullscreenWindowFn>(g_fullscreenWindowHook->m_original)(mode, layoutAware, std::move(window));
+}
+
+void askForCardSize(Desktop::View::CWindow& w) {
+    if (w.backend().isX11())
+        return;
+    SNewWindow facts{.appClass = w.backend().metadata().appID, .pid = w.backend().pid(), .cgroup = std::nullopt};
+    for (const auto& r : g_reservations) {
+        const auto CARD = r.card.lock();
+        if (!r.floating || !CARD || !launchedBy(r, facts))
+            continue;
+        if (CARD->sizedByHand)
+            w.backend().configure(CBox{{}, windowSizeFrom(*CARD, w)}, w.m_monitor.lock());
+        return;
+    }
 }
 
 void onCommitWindow(Desktop::View::CWindow* self, bool initial) {
@@ -89,6 +103,8 @@ void onCommitWindow(Desktop::View::CWindow* self, bool initial) {
         g_committing = self;
     reinterpret_cast<CommitWindowFn>(g_commitWindowHook->m_original)(self, initial);
     g_committing = PREV;
+    if (initial && self->backend().valid())
+        askForCardSize(*self);
 }
 
 bool onReadStaticRules(Desktop::Rule::CWindowRuleApplicator* self, bool preRead) {
@@ -125,6 +141,7 @@ void renderWithCards(CFunctionHook* hook, Render::IHyprRenderer* self, Render::C
     if (!mon || !ws || g_cards.empty())
         return DRAW_WINDOWS();
     refreshFloating();
+    followHandedOver();
     drawWithCards(ctx, mon, ws, mode, DRAW_WINDOWS);
 }
 
@@ -146,14 +163,32 @@ bool hooked(CFunctionHook* hook) {
     return hook && g_hooked[hook];
 }
 
-void setCloseHook(bool on) {
+void setFocusedCardHooks(bool on) {
     setHook(g_closeWindowHook, on);
+    setHook(g_fullscreenWindowHook, on);
+}
+
+void dropIdleHooks() {
+    if (g_cards.empty()) {
+        setHook(g_renderWindowsHook, false);
+        setHook(g_renderCoveredHook, false);
+        setHook(g_mouseActionHook, false);
+        leavePointer();
+    }
+    if (!handingOff())
+        setHook(g_borderDrawHook, false);
+    if (!placedAny()) {
+        setHook(g_commitWindowHook, false);
+        setHook(g_predictSizeHook, false);
+        setHook(g_scrollingNewTargetHook, false);
+    }
 }
 
 void setHooks(bool cards, bool claims) {
     if (cards) {
         setHook(g_renderWindowsHook, true);
         setHook(g_renderCoveredHook, true);
+        setHook(g_mouseActionHook, true);
         guardPointer();
     }
     if (claims) {
@@ -163,20 +198,7 @@ void setHooks(bool cards, bool claims) {
     }
     if (cards && claims)
         return;
-    g_tidy = g_pEventLoopManager->doLaterLock([] {
-        if (g_cards.empty()) {
-            setHook(g_renderWindowsHook, false);
-            setHook(g_renderCoveredHook, false);
-            leavePointer();
-        }
-        if (!handingOff())
-            setHook(g_borderDrawHook, false);
-        if (!placedAny()) {
-            setHook(g_commitWindowHook, false);
-            setHook(g_predictSizeHook, false);
-            setHook(g_scrollingNewTargetHook, false);
-        }
-    });
+    g_tidy = g_pEventLoopManager->doLaterLock([] { dropIdleHooks(); });
 }
 
 }

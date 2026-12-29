@@ -1,5 +1,7 @@
 #include "pointer.hpp"
+#include "card_buttons.hpp"
 #include "focus.hpp"
+#include "hand.hpp"
 #include "hooks.hpp"
 #include "in_use.hpp"
 #include "mars_hypr/above_windows.hpp"
@@ -14,13 +16,18 @@ constexpr float HAND_MOTION_S = 0.5F;
 
 using WindowAtFn = PHLWINDOW (*)(const Desktop::CViewHitTester*, const Vector2D&, uint16_t, PHLWINDOW);
 
-SP<SCard> cardAt(const Vector2D& pos) {
+bool isInFront(const SCard& c, const PHLMONITOR& mon) {
+    const auto WS   = c.workspace.lock();
+    const auto HOME = WS ? WS->m_monitor.lock() : nullptr;
+    return HOME && frontWorkspace(HOME) == WS && (HOME == mon || (c.floating && !mon->m_activeSpecialWorkspace));
+}
+
+SP<SCard> cardAt(const Vector2D& pos, bool floating) {
     const auto MON = State::monitorState()->query().vec(pos).run();
     if (!MON)
         return nullptr;
-    const auto FRONT = MON->m_activeSpecialWorkspace ? MON->m_activeSpecialWorkspace : MON->m_activeWorkspace;
     for (const auto& c : g_cards | std::views::reverse)
-        if (c->floating && !c->claimed && !c->leaveAt && c->workspace.lock() == FRONT && c->box.containsPoint(pos))
+        if (c->floating == floating && standing(*c) && isInFront(*c, MON) && c->box.containsPoint(pos))
             return c;
     return nullptr;
 }
@@ -33,24 +40,39 @@ bool isOver(const PHLWINDOW& w, const SCard& card) {
     return std::ranges::find(WINDOWS, w) >= std::ranges::find(WINDOWS, UNDER);
 }
 
+bool covers(const SCard& card, const PHLWINDOW& w) {
+    const auto WS = card.workspace.lock();
+    if (WS == w->m_workspace)
+        return !isOver(w, card);
+    return WS && w->m_workspace && WS->m_monitor != w->m_workspace->m_monitor;
+}
+
 PHLWINDOW onWindowAt(const Desktop::CViewHitTester* self, const Vector2D& pos, uint16_t properties, PHLWINDOW ignoreWindow) {
     const auto W = reinterpret_cast<WindowAtFn>(g_windowAtHook->m_original)(self, pos, properties, ignoreWindow);
     if (!W || !(properties & Desktop::View::ALLOW_FLOATING) || (W->m_state & Desktop::View::WINDOW_STATE_PINNED) || W->priorityFocus())
         return W;
-    const auto CARD = cardAt(pos);
-    return CARD && CARD->workspace.lock() == W->m_workspace && !isOver(W, *CARD) ? nullptr : W;
+    const auto CARD = cardAt(pos, true);
+    return CARD && covers(*CARD, W) ? nullptr : W;
 }
 
-SP<SCard> cardUnderPointer(const Vector2D& pos) {
+SP<SCard> uncoveredCardAt(const Vector2D& pos, bool floating) {
     using namespace Desktop::View;
-    const auto CARD = cardAt(pos);
+    const auto CARD = cardAt(pos, floating);
     if (!CARD || mars_hypr::aboveWindowsAt(pos) || Desktop::viewState()->hitTest().windowAt(pos, RESERVED_EXTENTS | INPUT_EXTENTS | ALLOW_FLOATING))
         return nullptr;
     return CARD;
 }
 
+SP<SCard> cardUnderPointer(const Vector2D& pos) {
+    return uncoveredCardAt(pos, true);
+}
+
+SP<SCard> slotUnderPointer(const Vector2D& pos) {
+    return uncoveredCardAt(pos, false);
+}
+
 bool pointerIsBusy() {
-    return g_layoutManager->dragController()->target() || PROTO::data->dndActive() || g_pInputManager->isConstrained() ||
+    return g_grip || g_layoutManager->dragController()->target() || PROTO::data->dndActive() || g_pInputManager->isConstrained() ||
         (g_pInputManager->hasHeldButtons() && g_pSeatManager->m_state.pointerFocus);
 }
 
@@ -79,29 +101,33 @@ void refreshPointerSoon() {
     });
 }
 
-void focusCard(const SP<SCard>& card) {
+void focusCard(const SP<SCard>& card, bool settles) {
     if (g_hold.card.lock() == card)
         return;
     if (const auto MON = card->workspace->m_monitor.lock(); MON != Desktop::focusState()->monitor())
         Desktop::focusState()->rawMonitorFocus(MON);
     card->under.reset();
     forgetUse();
-    holdFocus(card, false);
+    holdFocus(card, settles);
 }
 
-bool movedByHand() {
+bool pointerMovedByHand() {
     return g_pInputManager->m_forcedFocus.expired() && g_pInputManager->m_lastCursorMovement.getSeconds() < HAND_MOTION_S;
 }
 
 void onPointerMoved(const Vector2D& pos, Event::SCallbackInfo& info) {
     static auto PFOLLOWMOUSE = CConfigValue<Config::INTEGER>("input:follow_mouse");
     const bool  MOVED        = std::exchange(g_pointerWas, pos) != pos;
+    if (card_buttons::onMove(pos)) {
+        info.cancelled = true;
+        return;
+    }
     if (pointerIsBusy())
         return;
     const auto CARD = cardUnderPointer(pos);
     if (!CARD)
         return;
-    if (MOVED && *PFOLLOWMOUSE == 1 && movedByHand())
+    if (MOVED && *PFOLLOWMOUSE == 1 && pointerMovedByHand())
         focusCard(CARD);
     if (!overFilledWindow(*CARD))
         return;
@@ -109,7 +135,11 @@ void onPointerMoved(const Vector2D& pos, Event::SCallbackInfo& info) {
     info.cancelled = true;
 }
 
-void onPointerPressed(const IPointer::SButtonEvent& e) {
+void onPointerButton(const IPointer::SButtonEvent& e, Event::SCallbackInfo& info) {
+    if (card_buttons::onButton(e)) {
+        info.cancelled = true;
+        return;
+    }
     if (e.state != WL_POINTER_BUTTON_STATE_PRESSED || pointerIsBusy())
         return;
     const auto CARD = cardUnderPointer(g_pInputManager->getMouseCoordsInternal());
@@ -130,21 +160,25 @@ void guardPointer() {
     if (!g_pointerListeners.empty() || std::ranges::none_of(g_cards, [](const auto& c) { return c->floating; }))
         return;
     setHook(g_windowAtHook, true);
+    card_buttons::start();
     g_pointerWas = g_pInputManager->getMouseCoordsInternal().floor();
     auto& input  = Event::bus()->m_events.input;
     g_pointerListeners.push_back(input.mouse.move.listen([](Vector2D pos, Event::SCallbackInfo& info) { onPointerMoved(pos, info); }));
-    g_pointerListeners.push_back(input.mouse.button.listen([](IPointer::SButtonEvent e, Event::SCallbackInfo&) { onPointerPressed(e); }));
+    g_pointerListeners.push_back(input.mouse.button.listen([](IPointer::SButtonEvent e, Event::SCallbackInfo& info) { onPointerButton(e, info); }));
+    g_pointerListeners.push_back(input.keyboard.key.listen([](IKeyboard::SKeyEvent e, Event::SCallbackInfo&) { card_buttons::onKey(e); }));
     g_pointerListeners.push_back(g_pSeatManager->m_events.pointerFocusChange.listen([] { onPointerGiven(); }));
 }
 
 void leavePointer() {
     g_pointerListeners.clear();
+    card_buttons::stop();
     setHook(g_windowAtHook, false);
 }
 
 void forgetPointer() {
     const bool GUARDED = !g_pointerListeners.empty();
     g_pointerListeners.clear();
+    card_buttons::stop();
     g_pointerRefresh.reset();
     if (GUARDED)
         g_pInputManager->refocusPointer();

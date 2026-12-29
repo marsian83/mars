@@ -23,7 +23,7 @@ class CPlaceholder : public Layout::ITarget {
     void setPositionGlobal(const Layout::STargetBox& box, uint8_t flags) override;
 
     PHLWINDOW window() const override {
-        return nullptr;
+        return m_standIn.lock();
     }
     bool floating() override {
         return false;
@@ -44,6 +44,7 @@ class CPlaceholder : public Layout::ITarget {
         ;
     }
     void warpPositionSize() override;
+    void resizeBy(const Vector2D& step, Layout::eRectCorner corner);
     void onUpdateSpace() override {
         ;
     }
@@ -71,6 +72,7 @@ class CPlaceholder : public Layout::ITarget {
     std::string m_token;
     WP<SCard>   m_card;
     std::optional<float> m_columnWidth;
+    PHLWINDOWREF m_standIn;
     bool        m_announced = false;
     CBox        m_lastBox;
 };
@@ -138,11 +140,14 @@ bool isDwindle(const SP<Layout::CSpace>& space);
 PHLWORKSPACE predictedWorkspace();
 PHLWINDOW windowOf(const Desktop::Rule::CWindowRuleApplicator* rules);
 bool launchedBy(const SReservation& r, SNewWindow& w);
+const SReservation* reservationOf(const PHLWINDOW& w);
 std::expected<SPlace, std::string> placeFor(const SLaunch& launch);
 void show(const std::string& token, const SPlace& place, bool delayed);
 void appear(const std::string& token);
 void sendHome(Desktop::Rule::CWindowRuleApplicator* rules);
 void onOpenEarly(PHLWINDOW w);
+CBox keptOnScreen(const CBox& box, const CBox& area);
+bool keepOnScreen(SCard& c, const CBox& area);
 void refreshFloating();
 void onWorkspaceRemoved();
 

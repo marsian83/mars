@@ -2,6 +2,7 @@
 #include "rules.hpp"
 #include "reserve.hpp"
 #include "mars_hypr/float_place.hpp"
+#include "mars_hypr/floating_workspaces.hpp"
 
 namespace mars_hyprskeleton {
 
@@ -128,6 +129,13 @@ bool marsFloatLoaded() {
     return g_pPluginSystem && std::ranges::any_of(g_pPluginSystem->getAllPlugins(), [](const CPlugin* p) { return p && p->m_name == "mars-float"; });
 }
 
+bool floatsWindows(const PHLWORKSPACE& ws) {
+    if (!marsFloatLoaded())
+        return false;
+    const CConfigValue<Config::STRING> WORKSPACES(mars_hypr::FLOATING_WORKSPACES_OPTION);
+    return WORKSPACES.good() && mars_hypr::readFloatingWorkspaces(*WORKSPACES).includes(ws);
+}
+
 std::string propName(uint32_t mask) {
     for (const auto& NAME : Desktop::Rule::allMatchPropStrings())
         if (const auto P = Desktop::Rule::matchPropFromString(NAME); P && (mask & *P))
@@ -252,11 +260,11 @@ void walkRules(SRuleWalk& walk, eWalk pass) {
     }
 }
 
-std::expected<SPlacement, std::string> placementFor(const std::string& appClass, const PHLWORKSPACE& ws) {
+std::expected<SPlacement, std::string> placementFor(const std::string& appClass, const PHLWORKSPACE& ws, bool focused) {
     SRuleWalk walk;
     walk.appClass = appClass;
     walk.ws       = ws;
-    walk.focused  = ws == predictedWorkspace();
+    walk.focused  = focused;
     walkRules(walk, WALK_FIRST);
     if (walk.tagged)
         walkRules(walk, WALK_RECHECK);

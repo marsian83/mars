@@ -97,8 +97,8 @@ drag.
 _Avoid_: drag and drop (the act itself)
 
 **Window buttons**:
-Minimize, fill and close, shown in the top-right corner of the floating window under the pointer
-while Super is held (mars-float). The shade is the soft dark or light patch under them.
+Minimize, fill and close, shown in the top-right corner of the floating window (mars-float) or
+placeholder card (mars-hyprskeleton) under the pointer while Super is held. The shade is the soft dark or light patch under them.
 _Avoid_: title bar, titlebar buttons, window controls
 
 **Placeholder card**:
