@@ -7,6 +7,7 @@ Item {
     property var ways: [-1, 1]
     property bool collapse: false
     property bool dragged: false
+    property string subject
     default property alias content: holder.data
     signal away()
 
@@ -26,6 +27,8 @@ Item {
     property var samples: []
     property int going: 0
     property bool gone: false
+    property bool dropped: false
+    property real begunAtY: 0
 
     implicitWidth: holder.childrenRect.width
     implicitHeight: Math.round(holder.childrenRect.height * fold.value)
@@ -59,6 +62,10 @@ Item {
         const picked = axis
         axis = ""
         travelX = travelY = 0
+        if (dropped) {
+            dropped = false
+            return
+        }
         if (picked !== "x" || going)
             return
         let speed = 0
@@ -83,6 +90,19 @@ Item {
         slide.speed = allowed ? speed : 0
         raw = 0
     }
+
+    function back(): void {
+        dropped = drag.active || axis === "x"
+        going = 0
+        gone = false
+        raw = 0
+        samples = []
+        slide.feel = Feels.stretch
+        slide.target = 0
+        fold.target = 1
+    }
+
+    function sceneY(): real { return mapToItem(null, 0, 0).y }
 
     function settle(): void {
         silence.stop()
@@ -133,7 +153,17 @@ Item {
 
     property CardFollows follows: CardFollows { item: swipe; moving: fold.running }
 
-    Timer { id: silence; interval: swipe.letGoMs; onTriggered: swipe.letGo() }
+    Timer {
+        id: silence
+        interval: swipe.letGoMs
+        onTriggered: {
+            if (Math.abs(swipe.sceneY() - swipe.begunAtY) >= 1)
+                swipe.back()
+            swipe.letGo()
+        }
+    }
+
+    onSubjectChanged: back()
 
     function wheeled(pixels: point, phase: int): bool {
         if (phase === Qt.ScrollBegin || phase === Qt.ScrollEnd) {
@@ -142,6 +172,12 @@ Item {
         }
         if (going || phase === Qt.NoScrollPhase || pickAxis(-pixels.x, -pixels.y) !== "x")
             return false
+        if (dropped) {
+            silence.restart()
+            return true
+        }
+        if (!silence.running)
+            begunAtY = sceneY()
         follow(raw + pixels.x)
         silence.restart()
         return true
@@ -168,7 +204,7 @@ Item {
                 swipe.letGo()
             }
         }
-        onTranslationChanged: if (active && !swipe.going) swipe.follow(from + translation.x)
+        onTranslationChanged: if (active && !swipe.going && !swipe.dropped) swipe.follow(from + translation.x)
     }
     TapHandler { onPressedChanged: if (pressed) swipe.dragged = false }
 

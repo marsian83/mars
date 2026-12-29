@@ -55,6 +55,8 @@ private Q_SLOTS:
     void aGroupThatGetsANoteMovesUpWithItsCards();
     void aReplacedNoteKeepsItsCard();
     void aNoteThatChangesAppIsTheOnlyOneMadeAgain();
+    void anOlderNoteReplacedMovesToTheTopOfItsGroupWithItsCard();
+    void aCardComesBackWhenItsDismissFails();
     void theOldestDroppingOutMakesOnlyTheNewCard();
     void aBurstMakesOneCardEach();
     void clearingDuringABurstMakesOnlyWhatArrived();
@@ -180,6 +182,38 @@ void NoteCardsCheck::aReplacedNoteKeepsItsCard()
     QTRY_VERIFY(showsTheHistory());
     QVERIFY(first);
     QCOMPARE(first->property("note").toMap().value(u"summary"_s).toString(), u"Boats at one"_s);
+}
+
+void NoteCardsCheck::anOlderNoteReplacedMovesToTheTopOfItsGroupWithItsCard()
+{
+    const int before = made();
+    const QPointer<QQuickItem> older = cards().at(1);
+    QVERIFY(older);
+    const int id = older->objectName().mid(kCardName.size()).toInt();
+    QVERIFY(older != cards().first());
+    QVariantList rows = m_rows;
+    rows.removeIf([&](const QVariant &row) {
+        return row.toMap().value(u"id"_s).toString() == QString::number(id);
+    });
+    rows.prepend(note(id, appOf(id), u"Boats at one"_s));
+    history(rows);
+    QCOMPARE(made() - before, 0);
+    QTRY_VERIFY(showsTheHistory());
+    QVERIFY(older);
+    QCOMPARE(cards().first(), older.data());
+}
+
+void NoteCardsCheck::aCardComesBackWhenItsDismissFails()
+{
+    QObject *core = m_engine.singletonInstance<QObject *>("Mars", "Core");
+    QVERIFY(core);
+    QQuickItem *card = cards().first();
+    QVERIFY(QMetaObject::invokeMethod(card, "dismiss"));
+    QCOMPARE(card->property("broughtBack").toInt(), 0);
+    core->setProperty("failing", true);
+    QVERIFY(QMetaObject::invokeMethod(card, "dismiss"));
+    core->setProperty("failing", false);
+    QCOMPARE(card->property("broughtBack").toInt(), 1);
 }
 
 void NoteCardsCheck::aNoteThatChangesAppIsTheOnlyOneMadeAgain()

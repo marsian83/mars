@@ -41,6 +41,10 @@
 
 - The center's cards are kept by note id and its groups by group (`KeyedRows`), open or closed:
   making them all again for one new note held up the toast sliding in.
+- A replaced note keeps its card, so a swipe is for what the card said when it began (`Swipe.subject`:
+  time, summary, body): a replacement, or a failed `notify.dismiss`, brings the card back. A touchpad
+  swipe that falls silent after the card moved (a note arrived above it) is given up, since the lift
+  of the fingers went to whatever is now under the pointer.
 - A card's dots open its app's choices (`NoteChoices`: quiet for 1 hour, 8 hours or always, off, the
   settings page), shown on hover beside the close button. Mars's own notes have no `key`, so no dots.
   In the center it is the panel's one `Menu`; a toast's layer has no room and no keyboard for a menu, so

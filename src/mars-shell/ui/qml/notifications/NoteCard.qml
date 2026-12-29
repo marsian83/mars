@@ -27,6 +27,7 @@ Swipe {
     collapse: !glass
     width: parent ? parent.width : 360
     onAway: card.dismiss()
+    subject: note ? JSON.stringify([note.ts, note.summary, note.body]) : ""
 
     readonly property int padTop: glass ? 14 : 12
     readonly property int padRight: glass ? 16 : 14

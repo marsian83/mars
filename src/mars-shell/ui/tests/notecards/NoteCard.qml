@@ -14,5 +14,8 @@ Item {
 
     height: 20 + gap
 
+    property int broughtBack: 0
+    function back(): void { broughtBack += 1 }
+
     Component.onCompleted: Made.cards += 1
 }

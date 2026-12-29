@@ -41,9 +41,14 @@ Popover {
     }
     function action(note: var, key: string): void { Launch.call("notify.invoke", { id: note.id, key: key }, logged("invoke")) }
     function copyCode(note: var): void { Core.call("notify.copy_code", { id: note.id }, logged("copy")) }
-    function dismiss(note: var): void {
+    function dismiss(note: var, failed: var): void {
         replyDrafts.drop(note.id)
-        Core.call("notify.dismiss", { id: note.id }, logged("dismiss"))
+        const report = logged("dismiss")
+        Core.call("notify.dismiss", { id: note.id }, (ok, error) => {
+            report(ok, error)
+            if (!ok)
+                failed()
+        })
     }
     function reply(note: var, text: string): void { Core.call("notify.reply", { id: note.id, text: text }, logged("reply")) }
     function clear(group: var): void {
@@ -182,6 +187,7 @@ Popover {
                     Repeater {
                         model: noteRows.rows
                         NoteCard {
+                            id: noteCard
                             required property var row
                             required property int index
                             objectName: "notifications.card." + row.id
@@ -192,7 +198,7 @@ Popover {
                             onActivate: center.activate(row)
                             onAction: key => center.action(row, key)
                             onCopyCode: center.copyCode(row)
-                            onDismiss: center.dismiss(row)
+                            onDismiss: center.dismiss(row, noteCard.back)
                             onReplied: text => center.reply(row, text)
                             choosing: center.menuFor === row.id
                             onChoicesAsked: button => {

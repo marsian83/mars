@@ -152,6 +152,9 @@ Checks and measurements.
   makes (one for a new note, none for a replaced one) and that they stand in the history's order,
   grouped. Also the real `NoteActions`: an open reply field follows its draft. A CMake project of
   its own, for the reason `savedlook` is one.
+- `noteswipe/noteswipecheck.cpp` (run by `tools/check`): the real `NoteCard` and `Swipe`, dragged and
+  scrolled, for what a swipe may dismiss. A property the card newly sets on a part has to be added to
+  that part's stand-in.
 
 ## Measurements (rerun when the host, PanelSlot or a panel's model changes)
 
