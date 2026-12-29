@@ -1,3 +1,5 @@
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -21,6 +23,7 @@ const RETRY_AFTER: [Duration; 5] = [
 const CONNECT_TIMEOUT_S: &str = "15";
 const KEEPALIVE_INTERVAL_S: &str = "30";
 const KEEPALIVE_MISSES: &str = "3";
+const NO_CONFIG: &str = "none";
 const STDERR_BYTES: u64 = 4096;
 const FILE_ROW: &[u8] = b"S";
 const LIST_START: &[u8] = b"L";
@@ -116,10 +119,20 @@ fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r#"'"'"'"#))
 }
 
-fn command(host: &str) -> Command {
+fn config_or_none(user_config: &Path) -> &Path {
+    if user_config.exists() {
+        user_config
+    } else {
+        Path::new(NO_CONFIG)
+    }
+}
+
+fn command(host: &str, config: &Path) -> Command {
     let script = SCRIPT.replace("TAIL", &TRANSCRIPT_TAIL_BYTES.to_string());
     let mut ssh = Command::new("ssh");
-    ssh.args(["-T", "-o", "BatchMode=yes"])
+    ssh.args(["-T", "-F"])
+        .arg(config)
+        .args(["-o", "BatchMode=yes"])
         .args(["-o", &format!("ConnectTimeout={CONNECT_TIMEOUT_S}")])
         .args(["-o", &format!("ServerAliveInterval={KEEPALIVE_INTERVAL_S}")])
         .args(["-o", &format!("ServerAliveCountMax={KEEPALIVE_MISSES}")])
@@ -139,18 +152,22 @@ fn retry_after(failures: usize) -> Duration {
     }
 }
 
-pub(super) async fn keep_link(host: String, messages: UnboundedSender<Message>) {
+pub(super) async fn keep_link(
+    host: String,
+    user_config: PathBuf,
+    messages: UnboundedSender<Message>,
+) {
     let mut failures = 0;
     loop {
-        let got_any = run_once(&host, &messages).await;
+        let got_any = run_once(&host, &user_config, &messages).await;
         send_if_listening(&messages, Message::Ended { host: host.clone() });
         failures = if got_any { 0 } else { failures + 1 };
         tokio::time::sleep(retry_after(failures)).await;
     }
 }
 
-async fn run_once(host: &str, messages: &UnboundedSender<Message>) -> bool {
-    let mut child = match command(host).spawn() {
+async fn run_once(host: &str, user_config: &Path, messages: &UnboundedSender<Message>) -> bool {
+    let mut child = match command(host, config_or_none(user_config)).spawn() {
         Ok(child) => child,
         Err(error) => {
             log::warn!("claude: {host}: {error}");
@@ -267,6 +284,12 @@ mod tests {
     fn retries_start_at_ten_seconds_and_stop_growing_at_five_minutes() {
         let seconds: Vec<u64> = (0..7).map(|n| retry_after(n).as_secs()).collect();
         assert_eq!(seconds, [10, 30, 60, 120, 300, 300, 300]);
+    }
+
+    #[test]
+    fn without_a_config_of_your_own_ssh_reads_none() {
+        let missing = Path::new("/nonexistent/.ssh/config");
+        assert_eq!(config_or_none(missing), Path::new("none"));
     }
 
     #[test]

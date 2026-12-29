@@ -11,6 +11,7 @@ pub(super) struct Paths {
     pub(super) own: PathBuf,
     pub(super) home: String,
     pub(super) runtime: PathBuf,
+    pub(super) ssh_config: PathBuf,
 }
 
 impl Paths {
@@ -23,6 +24,7 @@ impl Paths {
             own: places.state.clone(),
             home: places.home.to_string_lossy().into_owned(),
             runtime: places.runtime.clone(),
+            ssh_config: places.home.join(".ssh/config"),
         }
     }
 }

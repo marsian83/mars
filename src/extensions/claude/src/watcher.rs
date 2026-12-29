@@ -90,8 +90,10 @@ impl Watcher {
         if let Err(error) = fs::create_dir_all(&places.state) {
             log::warn!("claude: {}: {error}", places.state.display());
         }
+        let paths = Paths::of(places);
         Ok(Watcher {
-            paths: Paths::of(places),
+            remotes: Remotes::new(paths.ssh_config.clone()),
+            paths,
             core_topics: CoreTopics::default(),
             dir_watches: Inotify::new()?,
             sessions_watch: None,
@@ -109,7 +111,6 @@ impl Watcher {
             needed_you: 0,
             questions: 0,
             titles: files::Titles::default(),
-            remotes: Remotes::default(),
             vscode_icons: vscode_icons(places),
             shown: false,
             panel_open: false,

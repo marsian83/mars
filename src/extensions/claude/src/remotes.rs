@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -37,25 +38,25 @@ struct Link {
 }
 
 pub(super) struct Remotes {
+    user_config: PathBuf,
     links: HashMap<String, Link>,
     next_version: u64,
     messages_to_self: UnboundedSender<Message>,
     pub messages: UnboundedReceiver<Message>,
 }
 
-impl Default for Remotes {
-    fn default() -> Remotes {
+impl Remotes {
+    pub(super) fn new(user_config: PathBuf) -> Remotes {
         let (messages_to_self, messages) = mpsc::unbounded_channel();
         Remotes {
+            user_config,
             links: HashMap::new(),
             next_version: 1,
             messages_to_self,
             messages,
         }
     }
-}
 
-impl Remotes {
     pub(super) fn look(&mut self, clients: &Value) -> Effect {
         let mut hosts = HashSet::new();
         for window in clients.as_array().into_iter().flatten() {
@@ -79,7 +80,11 @@ impl Remotes {
             if self.links.contains_key(&host) {
                 continue;
             }
-            let task = tokio::spawn(keep_link(host.clone(), self.messages_to_self.clone()));
+            let task = tokio::spawn(keep_link(
+                host.clone(),
+                self.user_config.clone(),
+                self.messages_to_self.clone(),
+            ));
             let link = Link {
                 task,
                 files: Vec::new(),

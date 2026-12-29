@@ -234,7 +234,7 @@ fn one_connection_per_host(ssh_log: &Path) {
     assert_eq!(started.len(), 1, "one connection for the one host");
     assert!(
         started[0].starts_with(
-            "-T -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
+            "-T -F none -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
              -o ServerAliveCountMax=3 devbox bash -c "
         ),
         "{}",

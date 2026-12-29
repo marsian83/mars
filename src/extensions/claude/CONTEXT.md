@@ -112,7 +112,7 @@ in. Goldens in `goldens/claude.jsonl`.
 ## Remote-SSH sessions (`remotes.rs`, `link.rs`)
 
 - A VS Code window titled `... [SSH: host] ...` runs Claude Code on that host, so its session
-  files live there. One `ssh -T -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30
+  files live there. One `ssh -T -F CONFIG -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30
   -o ServerAliveCountMax=3 HOST "bash -c '<remote_script.sh>'"` per host with such a window; the
   script loops once a second there and sends only changes (`L` block: `S pid starttime body` per
   session file, `-` for a dead process; `T id` block: the transcript's last-title/prompt/step
@@ -121,6 +121,9 @@ in. Goldens in `goldens/claude.jsonl`.
   unreachable host shows nothing and is retried after 10, 30, 60, 120, then every 300 s (a
   connection that delivered anything resets to 10 s; the first retry after a silent failure is
   30 s).
+- CONFIG is `~/.ssh/config`, or `none` without one: `InaccessiblePaths` puts this program in a user
+  namespace where root's files look like nobody's, and ssh refuses the system-wide config for it
+  ("Bad owner or permissions"). `-F` skips that file and the check.
 - Hosts come from `hypr.clients` (VS Code classes only), looked at on each change of it. A link
   stops when its last window goes. A host starting with `-` is never passed to ssh.
 - A remote session is listed when interactive and not `spare`, and the process start time sent
