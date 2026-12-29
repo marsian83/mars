@@ -1,6 +1,8 @@
 use crate::lock::lock;
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
@@ -363,6 +365,18 @@ pub(crate) async fn on_outcome(
     }
 }
 
+/// On stdin: every program can read a command line. Marked, so the clipboard history leaves it out.
+fn copy_secret(code: &str) -> std::io::Result<()> {
+    let mut copying = Command::new("wl-copy")
+        .arg("--sensitive")
+        .stdin(Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = copying.stdin.take() {
+        stdin.write_all(code.as_bytes())?;
+    }
+    copying.wait().map(drop)
+}
+
 async fn press(service: &impl Backend, bus: Option<&Bus>, chat: &str, key: &str) {
     match key {
         MARK_READ => {
@@ -371,12 +385,9 @@ async fn press(service: &impl Backend, bus: Option<&Bus>, chat: &str, key: &str)
             }
         }
         copy if copy.starts_with(COPY) => {
-            let code = copy[COPY.len()..].to_string();
-            std::process::Command::new("wl-copy")
-                .arg("--")
-                .arg(code)
-                .status()
-                .ok();
+            if let Err(e) = copy_secret(&copy[COPY.len()..]) {
+                error!("copying a code: {e}");
+            }
         }
         REPLY | DEFAULT => {
             if let Some(bus) = bus {
