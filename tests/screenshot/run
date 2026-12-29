@@ -1,0 +1,4 @@
+#!/bin/sh
+# tests/screenshot/run [unittest args]: mars-screenshot run against stand-ins for grim, the freeze,
+# the picker, the clipboard and the shell. Needs no Hyprland and takes no picture.
+cd "$(dirname "$0")" && exec python3 -I -B -m unittest discover -s . -p 'test_*.py' "$@"
