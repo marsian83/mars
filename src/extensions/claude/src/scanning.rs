@@ -4,6 +4,7 @@ use std::mem;
 use std::path::Path;
 use std::path::PathBuf;
 
+use anyhow::Context;
 use mars_ext::util::now_s;
 use mars_ext::util::process_exit;
 use mars_ext::util::send_if_listening;
@@ -19,6 +20,7 @@ use super::session::one_per_chat;
 use super::view;
 
 const SEEN_WHEN_FIRST_NOTICED_DONE_FOR_S: f64 = 30.0 * 60.0;
+const NOTICED_BUT_NEVER_SEEN: f64 = 0.0;
 
 impl Watcher {
     pub(super) fn busy_here(&self) -> usize {
@@ -48,36 +50,60 @@ impl Watcher {
 
     pub(super) async fn reload_seen(&mut self) {
         let path = self.paths.seen.clone();
-        let from_file = tokio::task::spawn_blocking(move || files::read_seen(&path))
+        self.seen = tokio::task::spawn_blocking(move || files::read_seen(&path))
             .await
             .unwrap_or_default();
-        let mut seen = self.auto_seen.clone();
-        seen.extend(from_file);
-        self.seen = seen;
+    }
+
+    pub(super) async fn remember_seen(&mut self, read: Vec<(String, f64)>) -> anyhow::Result<()> {
+        if read.is_empty() {
+            return Ok(());
+        }
+        self.seen.extend(read);
         for session in &mut self.list {
             session.unseen = unseen(session, &self.seen);
         }
         self.list.sort_by(Session::order);
+        self.save_seen().await
+    }
+
+    async fn save_seen(&self) -> anyhow::Result<()> {
+        let (path, seen) = (self.paths.seen.clone(), self.seen.clone());
+        tokio::task::spawn_blocking(move || {
+            files::write_seen(&path, &seen).with_context(|| format!("writing {}", path.display()))
+        })
+        .await?
     }
 
     pub(super) fn note_status(&mut self, session: &mut Session, now: f64) {
         let was = self.last_status.get(&session.id).copied();
-        let long_done_when_first_noticed = was.is_none()
-            && !self.seen.contains_key(&session.id)
-            && session.status == Status::Idle
-            && now - session.since > SEEN_WHEN_FIRST_NOTICED_DONE_FOR_S;
-        if long_done_when_first_noticed {
+        let left_own_menu = self.own_menus.remove(&session.id);
+        let in_own_menu = was == Some(Status::Idle) && session.has_a_dialog_open();
+        if in_own_menu {
+            session.status = Status::Idle;
+            session.waiting_for.clear();
+            self.own_menus.insert(session.id.clone());
+        }
+        let first_noticed = !self.seen.contains_key(&session.id);
+        let long_done = now - session.since > SEEN_WHEN_FIRST_NOTICED_DONE_FOR_S;
+        let read = in_own_menu
+            || left_own_menu
+            || self.looked_at.as_ref() == Some(&session.id)
+            || (first_noticed && long_done);
+        if read && session.status == Status::Idle {
             self.seen.insert(session.id.clone(), session.since);
-            self.auto_seen.insert(session.id.clone(), session.since);
+        } else if first_noticed {
+            self.seen.insert(session.id.clone(), NOTICED_BUT_NEVER_SEEN);
         }
         session.unseen = unseen(session, &self.seen);
-        if was.is_some_and(|was| was != session.status) && session.needs_you() {
-            self.needed_you += 1;
-            if session.status == Status::Idle && session.host.is_empty() {
-                self.claude_code.tell(Heard::TurnEnded);
-            }
-            self.questions += u64::from(session.status == Status::Waiting);
+        if was.is_none_or(|was| was == session.status) {
+            return;
         }
+        if session.status == Status::Idle && session.host.is_empty() {
+            self.claude_code.tell(Heard::TurnEnded);
+        }
+        self.needed_you += u64::from(session.needs_you());
+        self.questions += u64::from(session.status == Status::Waiting);
     }
 
     pub(super) async fn rescan(&mut self) {
@@ -99,12 +125,20 @@ impl Watcher {
             .collect();
         list.extend(self.remotes.sessions());
         let mut list = one_per_chat(list);
+        let seen_before = self.seen.clone();
         for session in &mut list {
             self.note_status(session, now);
         }
         self.last_status = list.iter().map(|s| (s.id.clone(), s.status)).collect();
+        self.own_menus
+            .retain(|id| self.last_status.contains_key(id));
         list.sort_by(Session::order);
         self.list = list;
+        if self.seen != seen_before
+            && let Err(error) = self.save_seen().await
+        {
+            log::warn!("claude: {error:#}");
+        }
         self.claude_code.tell(Heard::InUse(self.folders_in_use()));
         self.refresh_awake().await;
         self.wait_for_exits();
@@ -159,5 +193,65 @@ impl Watcher {
 pub(super) fn unseen(session: &Session, seen: &HashMap<String, f64>) -> bool {
     session.status == Status::Idle
         && !session.fresh()
-        && seen.get(&session.id) != Some(&session.since)
+        && seen
+            .get(&session.id)
+            .is_none_or(|seen_at| *seen_at < session.since)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+    use std::fs;
+    use std::process;
+
+    use serde_json::json;
+    use tokio::net::UnixStream;
+
+    use super::*;
+    use crate::places::Places;
+
+    const NOW_S: f64 = 1_700_000_100.0;
+
+    fn places() -> Places {
+        let dir = env::temp_dir().join(format!("mars-ext-claude-scanning-{}", process::id()));
+        Places {
+            claude_config: dir.join("claude"),
+            claude_json: dir.join("claude.json"),
+            remote_folders: dir.join("remote-folders.json"),
+            home: dir.join("home"),
+            state: dir.join("state"),
+            runtime: dir,
+            data_dirs: Vec::new(),
+            program_dirs: Vec::new(),
+        }
+    }
+
+    fn just_finished(id: &str) -> Session {
+        Session::parse(&json!({"pid": 1, "sessionId": id, "status": "idle",
+            "startedAt": 1_700_000_000_000_i64, "statusUpdatedAt": 1_700_000_099_000_i64}))
+        .expect("a session file with a pid")
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_ends_in_front_of_you_is_read_and_not_news() {
+        let places = places();
+        let (ours, _theirs) = UnixStream::pair().expect("a socket pair");
+        let (core, _events) = mars_ext::connect(ours);
+        let mut watcher = Watcher::new(core, &places).expect("a watcher");
+        for id in ["in-front", "elsewhere"] {
+            watcher.last_status.insert(id.into(), Status::Busy);
+        }
+        watcher.looked_at = Some("in-front".into());
+
+        let mut in_front = just_finished("in-front");
+        watcher.note_status(&mut in_front, NOW_S);
+        assert!(!in_front.unseen);
+        assert_eq!(watcher.needed_you, 0);
+
+        let mut elsewhere = just_finished("elsewhere");
+        watcher.note_status(&mut elsewhere, NOW_S);
+        assert!(elsewhere.unseen);
+        assert_eq!(watcher.needed_you, 1);
+        fs::remove_dir_all(&places.runtime).ok();
+    }
 }

@@ -21,7 +21,7 @@ in. Goldens in `goldens/claude.jsonl`.
 - Followed core topics (`Event::Topic`, sent whole on connecting and on each change, `null` while
   unpublished, kept in `CoreTopics`): `hypr.clients` (rows `{id: address, class, title, pid,
   focus_history, ...}`), `hypr.active` (`{window, class, title, fullscreen, pid}`),
-  `arrangement.lid`, `internet`.
+  `arrangement.lid`, `internet`, `session` (`{locked, ...}`).
 - Core commands it calls: `hypr.focus_window {address}` (jump), `spawn.cmd` (a terminal, desk),
   `power.inhibit`, `power.release` (awake). The hold belongs to the connection: core drops it when the connection ends, so a
   crash or an exit ends the hold, and while connected it lasts until released (so nothing
@@ -50,8 +50,9 @@ in. Goldens in `goldens/claude.jsonl`.
   read once, 40 ms after it starts.
 - A pidfd per session's process, readable the moment it exits: a crashed session's file stays
   behind, and the session still leaves the list at once.
-- The seen times (`claude-seen.json`: session id -> the status time you saw), in its own folder,
-  which only it writes: read at start, written by `mark_seen`.
+- The seen times (`claude-seen.json`: session id -> the status time you saw, 0 for a session
+  noticed but never seen), in its own folder, which only it writes: read at start, written when
+  they change.
 - While the panel or the tooltip (the pointer resting on the bar's indicator, whose tooltip says
   the times and steps too) is shown: the transcripts of sessions at work (their step, at most
   every 400 ms) and the times every 30 s.
@@ -80,7 +81,12 @@ in. Goldens in `goldens/claude.jsonl`.
 - String rules as the goldens record them (`mars_ext::util::py` and `age`): lengths in code
   points, whitespace including U+001C..U+001F, non-string JSON values as text (lists and objects
   come out as JSON: tool inputs don't hold those where a string is read), truthiness.
-- A session already done for 30 min when first noticed counts as seen (not news).
+- A session already done for 30 min when first noticed counts as seen (not news). That a session
+  was noticed is kept in the seen file, so a restart leaves unread ones unread.
+- `waiting` for `dialog open` is what Claude Code writes both for a menu you open (/model, /help)
+  and for notices of its own ("Session paused"). From idle it is your menu: the session stays
+  idle, and opening and closing it read the chat. Out of a turn it asks.
+- A turn that ends while its chat is in front of you is read at once.
 - One row per chat: `claude --resume` of an open chat gives two session files with one id. The
   one that waits is kept, else the one that works, else the latest.
 - `asked` counts each change into needing you; `questions` those that are a question.
@@ -106,8 +112,9 @@ in. Goldens in `goldens/claude.jsonl`.
   transcripts with the entrypoint `sdk-cli` out, so its link opens an empty new chat instead. Without a window, the session's page opens in the browser
   (`https://claude.ai/code/session_...`, from the session file's `bridgeSessionId`, there while the
   session has Remote Control). Without that id too: `found: false`, nothing focused or started.
-- `mark_seen {ids}`: finished sessions get their status time written to the seen file (temp
-  file + rename), entries of sessions no longer listed dropped.
+- `mark_seen {ids}`: finished sessions get their status time written to the seen file
+  (temp file + rename). Entries stay when a session leaves the list: an SSH link that drops brings its
+  sessions back, and the file goes at each boot.
 - `later`: the pop-up's Later.
 - `lid_awake {on}`: the lid toggle (below).
 
@@ -192,15 +199,30 @@ seconds, and the session list never waits for them.
 - Sign-in is asked of `claude auth status` at start, when `.credentials.json` changes and when the panel opens.
   An answer that doesn't come counts as signed in: the server finds out itself.
 
+## Looked at (`looking.rs`)
+
+- A chat in front of you for 1 s with the screen unlocked has been looked at: a finished one is
+  read (the seen file), an ask leaves the card for good. While it stays in front, what it finishes
+  or asks counts as looked at at once.
+- At most one chat is in front (`jump::in_front`). VS Code: the focused window's active tab is its chat. A
+  terminal: the focused window's process is the session's ancestor and the window's title, which is its
+  front tab's, is the chat's name after its mark ("Claude Code" while it has none: `Tail.named`). Ghostty's windows are
+  all one process, so the ancestor alone says nothing. A window that fits two listed chats (VS Code
+  cuts tab names to 24 characters) shows neither: a card too many beats an ask missed.
+- Worked out on each change of `hypr.active` and `session`, with the names last published (no transcript
+  read), and after each publish. A chat can get its name without its session file changing, so a new
+  title in front that fits no chat has the transcripts read again once, while a chat needs you or was in front.
+- A chat in VS Code's own terminal has no title to go by: it is in front when the window is, unless a chat tab is. A spinner turning in the title doesn't start the second over.
+
 ## The pop-up (`popup.rs`)
 
 - `popup` `{rows: [ids], summary, seq}`: the sessions that started asking (permission or
   question) since the extension started, each ask once: an ask is (id, status time). `seq`
   counts arrivals (the ui's Clawd waves on a new one). A finished turn gets none (the bar hops).
   A fresh run starts over, so asks already waiting when core connects are left to the bar.
-- Not put up when the panel is open (it lists them), when the chat is in front of you (VS Code:
-  the focused window's active tab is its chat; a terminal: its window has focus), or over
-  anything fullscreen.
+- An ask is settled, and never comes up again, once it was on the card, looked at, or listed by the open
+  panel. One that comes while its chat is in front, or while another window is fullscreen, is held
+  back, and comes up as soon as it is neither.
 - `later` and the panel opening clear the card; a jump that finds the window takes that row
   off. Clawd stays orange until answered either way.
 - The `notify.incoming` hook (`{id, again, app, app_id, summary, body}`) drops Claude Code's own

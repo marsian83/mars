@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -8,12 +7,14 @@ use mars_ext::Answer;
 use serde_json::Value;
 use serde_json::json;
 
-use super::jump;
-use super::jump::InView;
 use super::session::Session;
 use super::session::Status;
 
-const ASKING_PHRASES: [&str; 2] = ["Claude needs your permission", "Claude needs your input"];
+const ASKING_PHRASES: [&str; 3] = [
+    "Claude needs your ",
+    "Claude Code needs your ",
+    "An MCP server needs your input",
+];
 const TERMINAL_APP: &str = "ghostty";
 const VSCODE_APP_NAMES: [&str; 2] = ["vscode", "visual studio code"];
 const VSCODE_APP_IDS: [&str; 3] = ["code", "code-oss", "code-insiders"];
@@ -80,10 +81,18 @@ impl KnownKinds {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum InView {
+    LookedAt,
+    InFront,
+    BehindFullscreen,
+    Elsewhere,
+}
+
 #[derive(Default)]
 pub(super) struct Popup {
     primed: bool,
-    dealt_with: HashSet<Spell>,
+    settled: HashSet<Spell>,
     on_card: HashSet<Spell>,
     known_to_you: HashSet<Spell>,
     known_kinds: KnownKinds,
@@ -95,49 +104,40 @@ fn asking(list: &[Session]) -> impl Iterator<Item = &Session> {
 }
 
 impl Popup {
-    #[must_use]
-    pub(super) fn unnoticed<'a>(&self, list: &'a [Session]) -> Vec<&'a Session> {
-        if !self.primed {
-            return Vec::new();
-        }
-        asking(list)
-            .filter(|s| !self.dealt_with.contains(&Spell::of(s)))
-            .collect()
-    }
-
-    pub(super) fn notice(
-        &mut self,
-        list: &[Session],
-        views: &HashMap<Spell, InView>,
-        panel_open: bool,
-    ) {
+    pub(super) fn notice(&mut self, list: &[Session], view_of: impl Fn(&Session) -> InView) {
         let live: HashSet<Spell> = asking(list).map(Spell::of).collect();
-        self.dealt_with.retain(|spell| live.contains(spell));
+        if !self.primed {
+            self.primed = true;
+            self.settled = live;
+            return;
+        }
+        self.settled.retain(|spell| live.contains(spell));
         self.on_card.retain(|spell| live.contains(spell));
         self.known_to_you.retain(|spell| live.contains(spell));
         let mut arrived = false;
-        for spell in asking(list).map(Spell::of) {
-            if !self.dealt_with.insert(spell.clone()) || !self.primed {
-                continue;
-            }
-            let view = if panel_open {
-                InView::Looking
-            } else {
-                views.get(&spell).copied().unwrap_or(InView::Elsewhere)
-            };
-            match view {
-                InView::Looking => {
+        for session in asking(list) {
+            let spell = Spell::of(session);
+            match view_of(session) {
+                InView::LookedAt => {
+                    self.on_card.remove(&spell);
+                    self.known_to_you.insert(spell.clone());
+                    self.settled.insert(spell);
+                }
+                _ if self.settled.contains(&spell) => {}
+                InView::InFront => {
                     self.known_to_you.insert(spell);
                 }
-                InView::Fullscreen => {}
+                InView::BehindFullscreen => {
+                    self.known_to_you.remove(&spell);
+                }
                 InView::Elsewhere => {
                     self.on_card.insert(spell.clone());
-                    self.known_to_you.insert(spell);
+                    self.known_to_you.insert(spell.clone());
+                    self.settled.insert(spell);
                     arrived = true;
                 }
             }
         }
-        self.primed = true;
         self.arrivals += u64::from(arrived);
         self.share_known_kinds(list);
     }
@@ -184,21 +184,6 @@ impl Popup {
     }
 }
 
-pub(super) fn views_of(
-    asking: &[(Session, String)],
-    active: &Value,
-    clients: &Value,
-    home: &str,
-) -> HashMap<Spell, InView> {
-    asking
-        .iter()
-        .map(|(session, title)| {
-            let view = jump::in_view(session, title, active, clients, home);
-            (Spell::of(session), view)
-        })
-        .collect()
-}
-
 fn sent_from_vscode(note: &Incoming) -> Option<bool> {
     let sender = format!("{} {}", note.app_id, note.app).to_lowercase();
     if sender.contains(TERMINAL_APP) {
@@ -240,8 +225,7 @@ mod tests {
     }
 
     fn notice(popup: &mut Popup, list: &[Session], view: InView) {
-        let views = list.iter().map(|s| (Spell::of(s), view)).collect();
-        popup.notice(list, &views, false);
+        popup.notice(list, |_| view);
     }
 
     fn rows(popup: &Popup, list: &[Session]) -> Value {
@@ -287,13 +271,62 @@ mod tests {
     }
 
     #[test]
-    fn nothing_comes_up_for_a_chat_in_front_of_you_or_over_fullscreen() {
-        for view in [InView::Looking, InView::Fullscreen] {
+    fn an_ask_in_front_of_you_or_over_fullscreen_comes_up_once_it_is_neither() {
+        for view in [InView::InFront, InView::BehindFullscreen] {
             let mut popup = Popup::default();
             notice(&mut popup, &[], InView::Elsewhere);
             let list = [asks("a", 1000)];
             notice(&mut popup, &list, view);
             assert_eq!(rows(&popup, &list), json!([]));
+            assert_eq!(popup.topic(&list)["seq"], 0);
+            notice(&mut popup, &list, InView::Elsewhere);
+            assert_eq!(rows(&popup, &list), json!(["a"]));
+            assert_eq!(popup.topic(&list)["seq"], 1);
+        }
+    }
+
+    #[test]
+    fn an_ask_you_looked_at_leaves_the_card_and_stays_away() {
+        let mut popup = Popup::default();
+        notice(&mut popup, &[], InView::Elsewhere);
+        let list = [asks("a", 1000)];
+        notice(&mut popup, &list, InView::Elsewhere);
+        notice(&mut popup, &list, InView::InFront);
+        assert_eq!(rows(&popup, &list), json!(["a"]));
+        notice(&mut popup, &list, InView::LookedAt);
+        assert_eq!(rows(&popup, &list), json!([]));
+        notice(&mut popup, &list, InView::Elsewhere);
+        assert_eq!(rows(&popup, &list), json!([]));
+        assert_eq!(popup.topic(&list)["seq"], 1);
+    }
+
+    #[test]
+    fn the_notification_stays_while_fullscreen_hides_the_ask() {
+        let mut popup = Popup::default();
+        let asking = note("Ghostty", "Claude needs your permission to use Bash");
+        notice(&mut popup, &[], InView::Elsewhere);
+        let list = [asks("a", 1000)];
+        notice(&mut popup, &list, InView::BehindFullscreen);
+        assert_eq!(popup.answer_to(&asking), Answer::Wait);
+        notice(&mut popup, &list, InView::InFront);
+        assert_eq!(popup.answer_to(&asking), Answer::Cancel);
+        notice(&mut popup, &list, InView::BehindFullscreen);
+        assert_eq!(popup.answer_to(&asking), Answer::Wait);
+    }
+
+    #[test]
+    fn every_way_claude_code_asks_is_known() {
+        let mut popup = Popup::default();
+        notice(&mut popup, &[], InView::Elsewhere);
+        notice(&mut popup, &[asks("a", 1000)], InView::Elsewhere);
+        for summary in [
+            "Claude needs your permission to use Bash",
+            "Claude needs your input",
+            "Claude Code needs your approval for the plan",
+            "An MCP server needs your input",
+        ] {
+            let answer = popup.answer_to(&note("Ghostty", summary));
+            assert_eq!(answer, Answer::Cancel, "{summary}");
         }
     }
 

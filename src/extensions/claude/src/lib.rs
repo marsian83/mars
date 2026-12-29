@@ -7,6 +7,7 @@ mod files;
 mod goldens;
 mod jump;
 mod link;
+mod looking;
 mod paths;
 mod places;
 mod popup;
@@ -23,7 +24,6 @@ use mars_ext::Core;
 use mars_ext::Events;
 
 pub use places::Places;
-use scanning::unseen;
 use watcher::Watcher;
 
 pub async fn serve(core: Core, events: Events, places: &Places) -> anyhow::Result<()> {

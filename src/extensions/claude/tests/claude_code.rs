@@ -18,10 +18,10 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use common::FakeCore;
+use common::served;
 use mars_ext_claude::Places;
 use serde_json::Value;
 use serde_json::json;
-use tokio::net::UnixStream;
 
 const SETTLED: Duration = Duration::from_millis(600);
 const USAGE: &str = r#"{"type":"control_response","response":{"response":{"rate_limits":{"limits":[{"group":"weekly","percent":80,"resets_at":"2126-12-31T13:00:00+00:00","scope":null}]}}}}"#;
@@ -156,16 +156,6 @@ fn server_by_hand_in(folder: &Path) -> Child {
         .stdin(Stdio::piped())
         .spawn()
         .unwrap()
-}
-
-async fn served<F: Future<Output = ()>>(places: &Places, script: impl FnOnce(FakeCore) -> F) {
-    let (ours, theirs) = UnixStream::pair().unwrap();
-    let (core, events) = mars_ext::connect(ours);
-    let ((), served) = tokio::join!(
-        script(FakeCore::on(theirs)),
-        mars_ext_claude::serve(core, events, places)
-    );
-    served.unwrap();
 }
 
 fn folder_row<'core>(core: &'core FakeCore, title: &str) -> &'core Value {

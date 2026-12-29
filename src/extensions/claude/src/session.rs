@@ -9,6 +9,7 @@ const REMOTE_CONTROL_ENTRYPOINT: &str = "sdk-cli";
 const WEB_PAGE: &str = "https://claude.ai/code/session_";
 const WEB_ID_PREFIXES: [&str; 2] = ["session_", "cse_"];
 const PERMISSION_PROMPT: &str = "permission prompt";
+const DIALOG_OPEN: &str = "dialog open";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Status {
@@ -153,6 +154,11 @@ impl Session {
     #[must_use]
     pub(super) fn wants_permission(&self) -> bool {
         self.status == Status::Waiting && self.waiting_for == PERMISSION_PROMPT
+    }
+
+    #[must_use]
+    pub(super) fn has_a_dialog_open(&self) -> bool {
+        self.status == Status::Waiting && self.waiting_for == DIALOG_OPEN
     }
 
     #[must_use]

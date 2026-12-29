@@ -12,7 +12,7 @@ remote_control = "state"
 usage = "state"
 
 [uses]
-topics = ["arrangement.lid", "hypr.clients", "hypr.active", "internet"]
+topics = ["arrangement.lid", "hypr.clients", "hypr.active", "internet", "session"]
 commands = ["power.inhibit", "power.release", "hypr.focus_window", "spawn.cmd", "spawn.open"]
 
 [hooks]

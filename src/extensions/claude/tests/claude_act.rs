@@ -14,14 +14,15 @@ use std::process;
 use std::process::Child;
 use std::process::Command;
 use std::time::Duration;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use common::FakeCore;
+use common::now_ms;
+use common::places_in;
+use common::proc_start;
+use common::served;
 use mars_ext_claude::Places;
 use serde_json::Value;
 use serde_json::json;
-use tokio::net::UnixStream;
 use tokio::runtime::Runtime;
 use tokio::time;
 
@@ -34,25 +35,7 @@ struct Scratch {
     root: PathBuf,
     code_log: PathBuf,
     ssh_log: PathBuf,
-}
-
-impl Scratch {
-    fn places(&self, name: &str) -> Places {
-        let dir = self.root.join(name);
-        let places = Places {
-            claude_config: dir.join("claude"),
-            claude_json: dir.join("claude.json"),
-            remote_folders: dir.join("remote-folders.json"),
-            home: PathBuf::from("/home/someone"),
-            state: dir.join("state"),
-            runtime: dir.join("run"),
-            data_dirs: Vec::new(),
-            program_dirs: Vec::new(),
-        };
-        fs::create_dir_all(places.claude_config.join("sessions")).unwrap();
-        fs::create_dir_all(&places.runtime).unwrap();
-        places
-    }
+    ssh_config: PathBuf,
 }
 
 #[test]
@@ -62,14 +45,19 @@ fn sessions_are_jumped_to_marked_seen_and_followed_over_ssh() {
     let scratch = Scratch {
         code_log: root.join("code.log"),
         ssh_log: root.join("ssh.log"),
+        ssh_config: root.join("home/.ssh/config"),
         root,
     };
     let bin = scratch.root.join("bin");
     fake_code(&bin, &scratch.code_log);
     fake_ssh(&bin, &scratch.ssh_log);
     let path = format!("{}:/usr/bin:/bin", bin.display());
-    // SAFETY: this file's one test sets PATH before it starts any thread or the runtime.
-    unsafe { env::set_var("PATH", path) };
+    fs::create_dir_all(scratch.ssh_config.parent().unwrap()).unwrap();
+    fs::write(&scratch.ssh_config, "").unwrap();
+    // SAFETY: this file's one test sets this before it starts any thread or the runtime.
+    unsafe {
+        env::set_var("PATH", path);
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -81,24 +69,8 @@ fn sessions_are_jumped_to_marked_seen_and_followed_over_ssh() {
     fs::remove_dir_all(&scratch.root).ok();
 }
 
-fn served<F: Future<Output = ()>>(
-    runtime: &Runtime,
-    places: &Places,
-    script: impl FnOnce(FakeCore) -> F,
-) {
-    runtime.block_on(async {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let (core, events) = mars_ext::connect(ours);
-        let ((), served) = tokio::join!(
-            script(FakeCore::on(theirs)),
-            mars_ext_claude::serve(core, events, places)
-        );
-        served.unwrap();
-    });
-}
-
 fn local_sessions(runtime: &Runtime, scratch: &Scratch) {
-    let places = scratch.places("local");
+    let places = places_in(&scratch.root.join("local"));
     let sessions = places.claude_config.join("sessions");
     let (mut editor, mut terminal, mut afar) = (sleeper(), sleeper(), sleeper());
     let done_at = now_ms() - DONE_AGO_MS;
@@ -107,7 +79,7 @@ fn local_sessions(runtime: &Runtime, scratch: &Scratch) {
     write_session(&sessions, &afar, "s-afar", "sdk-cli", done_at);
     write_title(&places.claude_config, "s-editor", "Fix the login test");
     let seen = places.state.join("claude-seen.json");
-    served(runtime, &places, |mut core| async move {
+    runtime.block_on(served(&places, |mut core| async move {
         core.connected(clients(process::id())).await;
         core.until("both sessions unseen", |core| {
             unseen(core, "s-editor") == Some(true) && unseen(core, "s-terminal") == Some(true)
@@ -115,7 +87,7 @@ fn local_sessions(runtime: &Runtime, scratch: &Scratch) {
         .await;
         jump_finds_each_kind_of_window(&mut core, &scratch.code_log).await;
         seen_is_kept_in_its_file(&mut core, &seen, done_at).await;
-    });
+    }));
     for child in [&mut editor, &mut terminal, &mut afar] {
         child.kill().unwrap();
         child.wait().unwrap();
@@ -169,10 +141,10 @@ async fn seen_is_kept_in_its_file(core: &mut FakeCore, seen: &Path, done_at: i64
     core.call("mark_seen", json!({"ids": ["s-editor", "nobody"]}))
         .await
         .unwrap();
-    assert_eq!(
-        read_seen(seen),
-        json!({"s-editor": done_at as f64 / 1000.0})
-    );
+    let done_at = done_at as f64 / 1000.0;
+    let seen_of = |id: &str| read_seen(seen)[id].as_f64();
+    assert_eq!(seen_of("s-editor"), Some(done_at));
+    assert_eq!(seen_of("s-terminal"), Some(0.0), "noticed, not seen");
     core.until("s-editor seen", |core| {
         unseen(core, "s-editor") == Some(false) && unseen(core, "s-terminal") == Some(true)
     })
@@ -180,18 +152,22 @@ async fn seen_is_kept_in_its_file(core: &mut FakeCore, seen: &Path, done_at: i64
     core.call("mark_seen", json!({"ids": ["s-terminal"]}))
         .await
         .unwrap();
-    assert_eq!(read_seen(seen).as_object().unwrap().len(), 2);
+    assert_eq!(seen_of("s-terminal"), Some(done_at));
     assert_eq!(
         core.call("mark_seen", json!({})).await.unwrap_err(),
         "bad_request"
     );
-    assert_eq!(read_seen(seen).as_object().unwrap().len(), 2);
+    assert_eq!(seen_of("s-editor"), Some(done_at));
+    assert_eq!(seen_of("s-afar"), Some(0.0));
     core.call("later", json!({})).await.unwrap();
 }
 
 fn remote_sessions(runtime: &Runtime, scratch: &Scratch) {
-    let places = scratch.places("remote");
-    served(runtime, &places, |mut core| async move {
+    let places = Places {
+        home: scratch.root.join("home"),
+        ..places_in(&scratch.root.join("remote"))
+    };
+    runtime.block_on(served(&places, |mut core| async move {
         core.connected(clients(0)).await;
         core.until("the remote session's title", |core| {
             core.row("s-remote")
@@ -207,7 +183,7 @@ fn remote_sessions(runtime: &Runtime, scratch: &Scratch) {
             1,
             "a reused pid, a script and a dead process are not listed"
         );
-        one_connection_per_host(&scratch.ssh_log);
+        one_connection_per_host(scratch);
         jump_goes_to_the_remote_window(&mut core, &scratch.code_log).await;
         let without_remote: Vec<Value> = clients(0)
             .as_array()
@@ -222,24 +198,22 @@ fn remote_sessions(runtime: &Runtime, scratch: &Scratch) {
             core.row("s-remote").is_none()
         })
         .await;
-    });
+    }));
 }
 
-fn one_connection_per_host(ssh_log: &Path) {
-    let started = fs::read_to_string(ssh_log).unwrap();
+fn one_connection_per_host(scratch: &Scratch) {
+    let started = fs::read_to_string(&scratch.ssh_log).unwrap();
     let started: Vec<&str> = started
         .lines()
         .filter(|line| line.starts_with("-T "))
         .collect();
     assert_eq!(started.len(), 1, "one connection for the one host");
-    assert!(
-        started[0].starts_with(
-            "-T -F none -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
-             -o ServerAliveCountMax=3 devbox bash -c "
-        ),
-        "{}",
-        started[0]
+    let options = format!(
+        "-T -F {} -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
+         -o ServerAliveCountMax=3 devbox bash -c ",
+        scratch.ssh_config.display()
     );
+    assert!(started[0].starts_with(&options), "{}", started[0]);
 }
 
 async fn jump_goes_to_the_remote_window(core: &mut FakeCore, code_log: &Path) {
@@ -294,24 +268,8 @@ fn read_seen(path: &Path) -> Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
-fn now_ms() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    i64::try_from(since.as_millis()).unwrap()
-}
-
 fn sleeper() -> Child {
     Command::new("sleep").arg("60").spawn().unwrap()
-}
-
-fn proc_start(pid: u32) -> String {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
-    stat.rsplit_once(')')
-        .unwrap()
-        .1
-        .split_whitespace()
-        .nth(19)
-        .unwrap()
-        .to_string()
 }
 
 fn write_session(sessions: &Path, child: &Child, id: &str, entrypoint: &str, status_at: i64) {

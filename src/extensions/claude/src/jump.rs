@@ -1,9 +1,11 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
 use serde_json::Value;
 
+use super::files::Tail;
 use super::session::Session;
 
 pub(super) const CLIENTS_TOPIC: &str = "hypr.clients";
@@ -21,6 +23,7 @@ const VERSION_PREFIX_CHARS: usize = 4;
 const PRODUCT_JSON: &str = "resources/app/product.json";
 const OPEN_LINK: &str = "vscode://anthropic.claude-code/open?session=";
 const HYPRLAND_FULLSCREEN_BIT: i64 = 2;
+const UNNAMED_TERMINAL_CHAT: &str = "Claude Code";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Window {
@@ -164,19 +167,19 @@ fn ancestors(pid: i64) -> Vec<i64> {
     chain
 }
 
+fn is_process_of(window: &Value, pids: &[i64]) -> bool {
+    window
+        .get("pid")
+        .and_then(Value::as_i64)
+        .is_some_and(|pid| pids.contains(&pid))
+}
+
 fn terminal_window(session: &Session, title: &str, windows: &[Value]) -> Option<Window> {
     if !session.host.is_empty() {
         return None;
     }
     let up = ancestors(i64::from(session.pid));
-    let mut mine: Vec<&Value> = windows
-        .iter()
-        .filter(|w| {
-            w.get("pid")
-                .and_then(Value::as_i64)
-                .is_some_and(|pid| up.contains(&pid))
-        })
-        .collect();
+    let mut mine: Vec<&Value> = windows.iter().filter(|w| is_process_of(w, &up)).collect();
     if mine.len() > 1 && !title.is_empty() {
         let named: Vec<&Value> = mine
             .iter()
@@ -191,58 +194,86 @@ fn terminal_window(session: &Session, title: &str, windows: &[Value]) -> Option<
     mine.first().and_then(|w| window_of_value(w))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum InView {
-    Looking,
-    Fullscreen,
-    Elsewhere,
+#[must_use]
+pub(super) fn is_fullscreen(active: &Value) -> bool {
+    active
+        .get("fullscreen")
+        .and_then(Value::as_i64)
+        .is_some_and(|mode| mode & HYPRLAND_FULLSCREEN_BIT != 0)
 }
 
 #[must_use]
-pub(super) fn in_view(
-    session: &Session,
-    title: &str,
+pub(super) fn in_front<'session>(
+    list: &'session [Session],
+    tails: &HashMap<String, Tail>,
     active: &Value,
-    clients: &Value,
     home: &str,
-) -> InView {
-    let Some(address) = active
-        .get("window")
-        .and_then(Value::as_str)
-        .filter(|address| !address.is_empty())
-    else {
-        return InView::Elsewhere;
-    };
-    let fullscreen = active
-        .get("fullscreen")
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
-    if fullscreen & HYPRLAND_FULLSCREEN_BIT != 0 {
-        return InView::Fullscreen;
-    }
-    let looking = if session.started_from_afar() {
-        false
-    } else if session.in_vscode() {
-        shows_the_chat(session, title, active, home)
+) -> Option<&'session Session> {
+    let named: Vec<&Session> = list
+        .iter()
+        .filter(|session| {
+            tails
+                .get(&session.id)
+                .is_some_and(|tail| shows_the_chat(active, session, tail, home))
+        })
+        .collect();
+    let shown = if named.is_empty() {
+        list.iter()
+            .filter(|session| runs_in_its_terminal(active, session, home))
+            .collect()
     } else {
-        clients
-            .as_array()
-            .and_then(|windows| terminal_window(session, title, windows))
-            .is_some_and(|window| window.address == address)
+        named
     };
-    if looking {
-        InView::Looking
-    } else {
-        InView::Elsewhere
+    match shown.as_slice() {
+        [only] => Some(only),
+        _ => None,
     }
 }
 
-fn shows_the_chat(session: &Session, title: &str, window: &Value, home: &str) -> bool {
+fn shows_the_chat(window: &Value, session: &Session, tail: &Tail, home: &str) -> bool {
+    if session.started_from_afar() {
+        false
+    } else if session.in_vscode() {
+        vscode_shows(window, session, &tail.title, home)
+    } else {
+        terminal_shows(window, session, tail)
+    }
+}
+
+fn vscode_shows(window: &Value, session: &Session, title: &str, home: &str) -> bool {
     if !is_vscode(window) || remote_host(window_title(window)) != session.host {
         return false;
     }
     let (folder, tab) = folder_and_tab(window_title(window));
     folders(&session.cwd, home).contains(&folder) && same_tab(&tab, title)
+}
+
+fn terminal_shows(window: &Value, session: &Session, tail: &Tail) -> bool {
+    let front_tab = window_title(window);
+    let name = if tail.named {
+        &tail.title
+    } else {
+        UNNAMED_TERMINAL_CHAT
+    };
+    (front_tab == name || without_mark(front_tab) == name)
+        && session.host.is_empty()
+        && is_process_of(window, &ancestors(i64::from(session.pid)))
+}
+
+fn runs_in_its_terminal(vscode: &Value, session: &Session, home: &str) -> bool {
+    is_vscode(vscode)
+        && !session.in_vscode()
+        && !session.started_from_afar()
+        && session.host.is_empty()
+        && folders(&session.cwd, home).contains(&folder_and_tab(window_title(vscode)).0)
+        && is_process_of(vscode, &ancestors(i64::from(session.pid)))
+}
+
+pub(super) fn without_mark(title: &str) -> &str {
+    match title.split_once(' ') {
+        Some((mark, name)) if !mark.contains(char::is_alphanumeric) => name,
+        _ => title,
+    }
 }
 
 #[must_use]
@@ -308,6 +339,10 @@ pub(super) fn open_link(session_id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::process;
+
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -339,6 +374,120 @@ mod tests {
     fn folders_run_deepest_first_and_stop_at_home() {
         assert_eq!(folders("/home/me/a/b/", "/home/me"), ["b", "a"]);
         assert_eq!(folders("/", "/home/me"), Vec::<String>::new());
+    }
+
+    fn chat(id: &str, entrypoint: &str) -> Session {
+        Session::parse(&json!({
+            "pid": process::id(),
+            "sessionId": id,
+            "cwd": "/home/me/proj",
+            "entrypoint": entrypoint,
+        }))
+        .expect("a session file with a pid")
+    }
+
+    fn front(chats: &[(Session, &str)], active: &Value) -> Option<String> {
+        let list: Vec<Session> = chats.iter().map(|(session, _)| session.clone()).collect();
+        let tails = chats
+            .iter()
+            .map(|(session, name)| {
+                let title = if name.is_empty() { "proj" } else { *name };
+                let tail = Tail {
+                    title: title.to_string(),
+                    named: !name.is_empty(),
+                    ..Tail::default()
+                };
+                (session.id.clone(), tail)
+            })
+            .collect();
+        in_front(&list, &tails, active, "/home/me").map(|session| session.id.clone())
+    }
+
+    fn vscode(title: &str) -> Value {
+        json!({"window": "0xa", "class": "code", "title": title, "pid": 1})
+    }
+
+    fn terminal(title: &str, pid: u32) -> Value {
+        json!({"window": "0xb", "class": "com.mitchellh.ghostty", "title": title, "pid": pid})
+    }
+
+    #[test]
+    fn a_vscode_chat_is_in_front_when_its_tab_is_the_active_one() {
+        let chats = [
+            (chat("login", "claude-vscode"), "Fix the login test today"),
+            (chat("docs", "claude-vscode"), "Write the docs"),
+        ];
+        let shown = front(&chats, &vscode("proj · Fix the login…"));
+        assert_eq!(shown.as_deref(), Some("login"));
+        assert_eq!(front(&chats, &vscode("proj · main.rs")), None);
+        assert_eq!(front(&chats, &vscode("other · Write the docs")), None);
+        assert_eq!(front(&chats, &Value::Null), None);
+    }
+
+    #[test]
+    fn a_cut_tab_that_fits_two_chats_shows_neither() {
+        let chats = [
+            (chat("a", "claude-vscode"), "Fix the login test today"),
+            (chat("b", "claude-vscode"), "Fix the login page"),
+        ];
+        assert_eq!(front(&chats, &vscode("proj · Fix the login…")), None);
+        let whole = front(&chats, &vscode("proj · Fix the login page"));
+        assert_eq!(whole.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_terminal_chat_is_in_front_only_while_its_tab_titles_the_window() {
+        let own = process::id();
+        let chats = [(chat("a", "cli"), "Fix the login")];
+        let shown = front(&chats, &terminal("✳ Fix the login", own));
+        assert_eq!(shown.as_deref(), Some("a"));
+        assert_eq!(front(&chats, &terminal("~/proj", own)), None);
+        assert_eq!(front(&chats, &terminal("~/Fix the login", own)), None);
+        assert_eq!(front(&chats, &terminal("✳ Claude Code", own)), None);
+        let of_another_process = terminal("✳ Fix the login", u32::MAX);
+        assert_eq!(front(&chats, &of_another_process), None);
+    }
+
+    #[test]
+    fn an_unnamed_terminal_chat_goes_by_claude_codes_own_title() {
+        let own = process::id();
+        let unnamed = [(chat("a", "cli"), "")];
+        for title in ["✳ Claude Code", "⠂ Claude Code", "Claude Code"] {
+            let shown = front(&unnamed, &terminal(title, own));
+            assert_eq!(shown.as_deref(), Some("a"), "{title}");
+        }
+        assert_eq!(front(&unnamed, &terminal("~/proj", own)), None);
+        let two = [(chat("a", "cli"), ""), (chat("b", "cli"), "")];
+        assert_eq!(front(&two, &terminal("✳ Claude Code", own)), None);
+    }
+
+    #[test]
+    fn a_chat_in_vscodes_terminal_is_in_front_unless_a_chat_tab_is() {
+        let window = |tab: &str| {
+            json!({"window": "0xa", "class": "code", "title": format!("proj · {tab}"),
+                "pid": process::id()})
+        };
+        let chats = [
+            (chat("terminal", "cli"), "Fix the login"),
+            (chat("tab", "claude-vscode"), "Write the docs"),
+        ];
+        let shown = front(&chats, &window("main.rs"));
+        assert_eq!(shown.as_deref(), Some("terminal"));
+        let shown = front(&chats, &window("Write the docs"));
+        assert_eq!(shown.as_deref(), Some("tab"));
+        let elsewhere = json!({"window": "0xa", "class": "code", "title": "other · main.rs",
+            "pid": process::id()});
+        assert_eq!(front(&chats, &elsewhere), None);
+    }
+
+    #[test]
+    fn a_chat_started_from_afar_is_never_in_front() {
+        let chats = [(chat("a", "sdk-cli"), "Fix the login")];
+        let active = terminal("✳ Fix the login", process::id());
+        assert_eq!(front(&chats, &active), None);
+        let active = json!({"window": "0xa", "class": "code", "title": "proj · main.rs",
+            "pid": process::id()});
+        assert_eq!(front(&chats, &active), None);
     }
 
     #[test]

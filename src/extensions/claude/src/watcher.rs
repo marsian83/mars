@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fs;
 use std::future;
 use std::path::PathBuf;
@@ -25,7 +26,9 @@ use super::claude_code::ClaudeCode;
 use super::claude_code::Heard;
 use super::core_topics::CoreTopics;
 use super::files;
+use super::jump::ACTIVE_TOPIC;
 use super::jump::CLIENTS_TOPIC;
+use super::looking::SESSION_TOPIC;
 use super::paths::Paths;
 use super::places::Places;
 use super::popup::Incoming;
@@ -38,7 +41,7 @@ use super::session::Status;
 use crate::util::desktop;
 
 const RESCAN_SETTLE: Duration = Duration::from_millis(40);
-const STEP_SETTLE: Duration = Duration::from_millis(400);
+pub(super) const STEP_SETTLE: Duration = Duration::from_millis(400);
 const TIMES_REFRESH: Duration = Duration::from_secs(30);
 const WATCH_RETRY: Duration = Duration::from_secs(30);
 const VSCODE_DESKTOP_IDS: [&str; 4] = [
@@ -69,15 +72,21 @@ pub(super) struct Watcher {
     pub(super) list: Vec<Session>,
     pub(super) last_status: HashMap<String, Status>,
     pub(super) seen: HashMap<String, f64>,
-    pub(super) auto_seen: HashMap<String, f64>,
+    pub(super) own_menus: HashSet<String>,
     pub(super) needed_you: u64,
     pub(super) questions: u64,
     pub(super) titles: files::Titles,
+    pub(super) last_tails: HashMap<String, files::Tail>,
+    pub(super) chat_in_front: Option<String>,
+    pub(super) looked_at_due: Option<Instant>,
+    pub(super) looked_at: Option<String>,
+    pub(super) title_in_front: Option<(Value, String)>,
     pub(super) remotes: Remotes,
     pub(super) vscode_icons: Vec<String>,
     pub(super) shown: bool,
     pub(super) panel_open: bool,
     pub(super) popup: Popup,
+    popup_sent: Value,
     front: Option<JoinHandle<()>>,
     pub(super) times: Interval,
     pub(super) rescan_at: Option<Instant>,
@@ -107,14 +116,20 @@ impl Watcher {
             list: Vec::new(),
             last_status: HashMap::new(),
             seen: HashMap::new(),
-            auto_seen: HashMap::new(),
+            own_menus: HashSet::new(),
             needed_you: 0,
             questions: 0,
             titles: files::Titles::default(),
+            last_tails: HashMap::new(),
+            chat_in_front: None,
+            looked_at_due: None,
+            looked_at: None,
+            title_in_front: None,
             vscode_icons: vscode_icons(places),
             shown: false,
             panel_open: false,
             popup: Popup::default(),
+            popup_sent: Value::Null,
             front: None,
             times: time::interval_at(Instant::now() + TIMES_REFRESH, TIMES_REFRESH),
             rescan_at: None,
@@ -153,6 +168,10 @@ impl Watcher {
                 () = sleep_until(self.step_at) => {
                     self.step_at = None;
                     self.publish().await;
+                }
+                () = sleep_until(self.looked_at_due) => {
+                    self.looked_at_due = None;
+                    self.looked_long_enough().await;
                 }
                 _ = self.times.tick(), if self.shown => self.publish().await,
                 _ = watch_retry.tick(), if !watching => {
@@ -197,6 +216,7 @@ impl Watcher {
     async fn topic_changed(&mut self, topic: String, value: Value) {
         let windows = topic == CLIENTS_TOPIC;
         let lid = topic == LID_TOPIC;
+        let in_view = topic == ACTIVE_TOPIC || topic == SESSION_TOPIC;
         if topic == INTERNET_TOPIC {
             self.claude_code
                 .tell(Heard::Online(value["online"] != false));
@@ -207,6 +227,9 @@ impl Watcher {
         }
         if lid {
             self.lid_changed().await;
+        }
+        if in_view {
+            self.look();
         }
     }
 
@@ -223,18 +246,22 @@ impl Watcher {
     }
 
     pub(super) fn panel_shown(&mut self, open: bool) {
-        if open && !self.panel_open {
-            self.popup.later();
-            self.publish_popup();
-        }
-        if open != self.panel_open {
-            self.claude_code.tell(Heard::Shown(open));
+        if open == self.panel_open {
+            return;
         }
         self.panel_open = open;
+        self.claude_code.tell(Heard::Shown(open));
+        if open {
+            self.notice_asks();
+        }
     }
 
-    pub(super) fn publish_popup(&self) {
-        self.core.publish("popup", self.popup.topic(&self.list));
+    pub(super) fn publish_popup(&mut self) {
+        let popup = self.popup.topic(&self.list);
+        if popup != self.popup_sent {
+            self.core.publish("popup", popup.clone());
+            self.popup_sent = popup;
+        }
     }
 
     pub(super) fn rescan_soon(&mut self) {

@@ -100,6 +100,7 @@ pub(super) fn transcript(projects: &Path, session: &Session) -> Option<PathBuf> 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Tail {
     pub title: String,
+    pub named: bool,
     pub prompt: String,
     pub doing: String,
 }
@@ -179,6 +180,7 @@ fn tail_of_split(lines: &[&[u8]]) -> Tail {
         title: custom_title.or(ai_title).unwrap_or_default(),
         prompt: prompt.unwrap_or_default(),
         doing: step.unwrap_or_default(),
+        ..Tail::default()
     }
 }
 
@@ -236,6 +238,7 @@ impl Titles {
         let tail = &self.cache[&session.id].1;
         Tail {
             title: title(session, tail),
+            named: (session.named_by_user && !session.name.is_empty()) || !tail.title.is_empty(),
             prompt: tail.prompt.clone(),
             doing: tail.doing.clone(),
         }

@@ -5,7 +5,6 @@
 
 pub mod common;
 
-use std::env;
 use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -16,63 +15,22 @@ use std::process::Child;
 use std::process::Command;
 use std::time::Duration;
 use std::time::Instant;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use common::FakeCore;
+use common::now_ms;
+use common::places;
+use common::proc_start;
+use common::served;
 use mars_ext_claude::Places;
 use serde_json::Value;
 use serde_json::json;
-use tokio::net::UnixStream;
 
 const FINISHED_WITHIN: Duration = Duration::from_secs(1);
 const GONE_WITHIN: Duration = Duration::from_millis(500);
 const UNSHOWN_STEP_WAIT: Duration = Duration::from_millis(800);
+const SETTLED: Duration = Duration::from_millis(300);
+const MINUTE_MS: i64 = 60_000;
 const HOOK_ANSWERED_WITHIN: Duration = Duration::from_millis(200);
-
-fn places(name: &str) -> Places {
-    let dir = env::temp_dir().join(format!("mars-ext-claude-{name}-{}", process::id()));
-    fs::remove_dir_all(&dir).ok();
-    let places = Places {
-        claude_config: dir.join("claude"),
-        claude_json: dir.join("claude.json"),
-        remote_folders: dir.join("remote-folders.json"),
-        home: PathBuf::from("/home/someone"),
-        state: dir.join("state"),
-        runtime: dir.join("run"),
-        data_dirs: Vec::new(),
-        program_dirs: Vec::new(),
-    };
-    fs::create_dir_all(places.claude_config.join("sessions")).unwrap();
-    fs::create_dir_all(&places.runtime).unwrap();
-    places
-}
-
-async fn served<F: Future<Output = ()>>(places: &Places, script: impl FnOnce(FakeCore) -> F) {
-    let (ours, theirs) = UnixStream::pair().unwrap();
-    let (core, events) = mars_ext::connect(ours);
-    let ((), served) = tokio::join!(
-        script(FakeCore::on(theirs)),
-        mars_ext_claude::serve(core, events, places)
-    );
-    served.unwrap();
-}
-
-fn proc_start(pid: u32) -> String {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
-    stat.rsplit_once(')')
-        .unwrap()
-        .1
-        .split_whitespace()
-        .nth(19)
-        .unwrap()
-        .to_string()
-}
-
-fn now_ms() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    i64::try_from(since.as_millis()).unwrap()
-}
 
 fn sleeper() -> Child {
     Command::new("sleep").arg("60").spawn().unwrap()
@@ -80,14 +38,32 @@ fn sleeper() -> Child {
 
 struct ClaudeSession {
     sessions: PathBuf,
+    id: &'static str,
     pid: u32,
 }
 
 impl ClaudeSession {
+    fn of(places: &Places, id: &'static str, child: &Child) -> ClaudeSession {
+        ClaudeSession {
+            sessions: places.claude_config.join("sessions"),
+            id,
+            pid: child.id(),
+        }
+    }
+
     fn write(&self, status: &str, at: i64) {
-        let file = json!({"pid": self.pid, "sessionId": "s-1", "cwd": "/home/someone/proj.x",
+        self.put(status, None, at);
+    }
+
+    fn wait_for(&self, what: &str, at: i64) {
+        self.put("waiting", Some(what), at);
+    }
+
+    fn put(&self, status: &str, waiting_for: Option<&str>, at: i64) {
+        let file = json!({"pid": self.pid, "sessionId": self.id, "cwd": "/home/someone/proj.x",
             "startedAt": 1_700_000_000_000_i64, "procStart": proc_start(self.pid),
-            "kind": "interactive", "entrypoint": "cli", "status": status, "statusUpdatedAt": at});
+            "kind": "interactive", "entrypoint": "cli", "status": status,
+            "waitingFor": waiting_for, "statusUpdatedAt": at});
         let partial = self.sessions.join(".tmp");
         fs::write(&partial, file.to_string()).unwrap();
         fs::rename(&partial, self.sessions.join(format!("{}.json", self.pid))).unwrap();
@@ -136,10 +112,7 @@ async fn sessions_follow_files_and_processes() {
     let places = places("sessions");
     let sessions = places.claude_config.join("sessions");
     let mut child = sleeper();
-    let session = ClaudeSession {
-        sessions: sessions.clone(),
-        pid: child.id(),
-    };
+    let session = ClaudeSession::of(&places, "s-1", &child);
     let started_ms = now_ms();
     session.write("busy", started_ms);
     unlisted_sessions(&sessions);
@@ -168,10 +141,7 @@ async fn sessions_follow_files_and_processes() {
 async fn a_working_session_holds_sleep_once_and_lets_go_when_it_stops() {
     let places = places("hold");
     let mut child = sleeper();
-    let session = ClaudeSession {
-        sessions: places.claude_config.join("sessions"),
-        pid: child.id(),
-    };
+    let session = ClaudeSession::of(&places, "s-1", &child);
     let started_ms = now_ms();
     session.write("busy", started_ms);
     served(&places, |mut core| async move {
@@ -206,10 +176,7 @@ async fn a_working_session_holds_sleep_once_and_lets_go_when_it_stops() {
 async fn a_hook_is_answered_while_the_loop_waits_on_core() {
     let places = places("hook");
     let mut child = sleeper();
-    let session = ClaudeSession {
-        sessions: places.claude_config.join("sessions"),
-        pid: child.id(),
-    };
+    let session = ClaudeSession::of(&places, "s-1", &child);
     session.write("busy", now_ms());
     served(&places, |mut core| async move {
         core.hold_back_inhibit = true;
@@ -353,4 +320,162 @@ async fn steps_follow_while_the_bar_tooltip_shows() {
     child.kill().unwrap();
     child.wait().unwrap();
     fs::remove_dir_all(places.claude_config.parent().unwrap()).ok();
+}
+
+fn unseen(core: &FakeCore, id: &str) -> Option<bool> {
+    core.row(id)?["unseen"].as_bool()
+}
+
+fn status<'core>(core: &'core FakeCore, id: &str) -> Option<&'core str> {
+    core.row(id)?["status"].as_str()
+}
+
+fn ended(places: &Places, children: &mut [Child]) {
+    for child in children {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    fs::remove_dir_all(places.claude_config.parent().unwrap()).ok();
+}
+
+#[tokio::test]
+async fn a_menu_of_your_own_is_no_ask_and_reads_its_chat() {
+    let places = places("own-menu");
+    let child = sleeper();
+    let session = ClaudeSession::of(&places, "s-1", &child);
+    let now = now_ms();
+    session.write("busy", now);
+    served(&places, |mut core| async move {
+        core.connected(json!([])).await;
+        core.until("it works", |core| status(core, "s-1") == Some("busy"))
+            .await;
+        session.write("idle", now + 1);
+        core.until("it finished", |core| {
+            unseen(core, "s-1") == Some(true) && summary(core)["asked"] == 1
+        })
+        .await;
+        session.wait_for("dialog open", now + 2);
+        core.until("its menu read it", |core| {
+            unseen(core, "s-1") == Some(false) && summary(core)["state"] == "quiet"
+        })
+        .await;
+        assert_eq!(status(&core, "s-1"), Some("idle"));
+        session.write("idle", now + 3);
+        core.heard_for(SETTLED).await;
+        assert_eq!(unseen(&core, "s-1"), Some(false), "the menu closed");
+        session.wait_for("dialog open", now + 4);
+        core.heard_for(SETTLED).await;
+        assert_eq!(
+            (&summary(&core)["asked"], &summary(&core)["questions"]),
+            (&json!(1), &json!(0))
+        );
+        session.write("busy", now + 5);
+        core.until("a turn from the menu", |core| {
+            status(core, "s-1") == Some("busy")
+        })
+        .await;
+        session.write("idle", now + 6);
+        core.until("that turn's end is news", |core| {
+            unseen(core, "s-1") == Some(true) && summary(core)["asked"] == 2
+        })
+        .await;
+    })
+    .await;
+    ended(&places, &mut [child]);
+}
+
+#[tokio::test]
+async fn a_dialog_that_comes_out_of_a_turn_asks() {
+    let places = places("notice");
+    let child = sleeper();
+    let session = ClaudeSession::of(&places, "s-1", &child);
+    let now = now_ms();
+    session.write("busy", now);
+    served(&places, |mut core| async move {
+        core.connected(json!([])).await;
+        core.until("it works", |core| status(core, "s-1") == Some("busy"))
+            .await;
+        session.wait_for("dialog open", now + 1);
+        core.until("it asks", |core| {
+            status(core, "s-1") == Some("waiting")
+                && summary(core)["asked"] == 1
+                && summary(core)["questions"] == 1
+        })
+        .await;
+    })
+    .await;
+    ended(&places, &mut [child]);
+}
+
+#[tokio::test]
+async fn a_restart_keeps_what_was_read_and_what_was_not() {
+    let places = places("restart");
+    let (working, done) = (sleeper(), sleeper());
+    let unread = ClaudeSession::of(&places, "s-unread", &working);
+    let long_done = ClaudeSession::of(&places, "s-long-done", &done);
+    let now = now_ms();
+    unread.write("busy", now - 50 * MINUTE_MS);
+    long_done.write("idle", now - 40 * MINUTE_MS);
+    let told_apart = |core: &FakeCore| {
+        unseen(core, "s-unread") == Some(true) && unseen(core, "s-long-done") == Some(false)
+    };
+    served(&places, |mut core| async move {
+        core.connected(json!([])).await;
+        core.until("it works", |core| status(core, "s-unread") == Some("busy"))
+            .await;
+        unread.write("idle", now - 40 * MINUTE_MS);
+        core.until("only the finished turn is news", told_apart)
+            .await;
+    })
+    .await;
+    served(&places, |mut core| async move {
+        core.connected(json!([])).await;
+        core.until("the same after a restart", told_apart).await;
+        core.call("mark_seen", json!({"ids": ["s-unread"]}))
+            .await
+            .unwrap();
+    })
+    .await;
+    served(&places, |mut core| async move {
+        core.connected(json!([])).await;
+        core.until("read stays read", |core| {
+            unseen(core, "s-unread") == Some(false) && unseen(core, "s-long-done") == Some(false)
+        })
+        .await;
+    })
+    .await;
+    ended(&places, &mut [working, done]);
+}
+
+#[tokio::test]
+async fn a_chat_open_in_two_processes_is_one_row_and_one_ask() {
+    let places = places("twice");
+    let (first, second) = (sleeper(), sleeper());
+    let asking = ClaudeSession::of(&places, "s-1", &first);
+    let resumed = ClaudeSession::of(&places, "s-1", &second);
+    let now = now_ms();
+    asking.write("busy", now);
+    resumed.write("idle", now + 1);
+    served(&places, |mut core| async move {
+        core.connected(json!([])).await;
+        core.until("the working one", |core| {
+            status(core, "s-1") == Some("busy")
+        })
+        .await;
+        assert_eq!(rows(&core), 1);
+        asking.wait_for("permission prompt", now + 2);
+        core.until("it asks", |core| {
+            status(core, "s-1") == Some("waiting") && summary(core)["asked"] == 1
+        })
+        .await;
+        for at in [now + 3, now + 4] {
+            resumed.write("idle", at);
+            core.heard_for(SETTLED).await;
+        }
+        assert_eq!(rows(&core), 1);
+        assert_eq!(status(&core, "s-1"), Some("waiting"));
+        assert_eq!(summary(&core)["asked"], 1);
+    })
+    .await;
+    ended(&places, &mut [first, second]);
 }

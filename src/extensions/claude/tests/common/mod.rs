@@ -1,9 +1,17 @@
 use std::collections::HashMap;
+use std::env;
+use std::fs;
 use std::mem;
+use std::path::Path;
+use std::path::PathBuf;
+use std::process;
 use std::time::Duration;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 
 use mars_ext::wire::FromExtension;
 use mars_ext::wire::ToExtension;
+use mars_ext_claude::Places;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufReadExt;
@@ -16,6 +24,58 @@ use tokio::time;
 use tokio::time::Instant;
 
 const WAIT: Duration = Duration::from_secs(5);
+
+#[must_use]
+pub fn places(name: &str) -> Places {
+    let dir = env::temp_dir().join(format!("mars-ext-claude-{name}-{}", process::id()));
+    fs::remove_dir_all(&dir).ok();
+    places_in(&dir)
+}
+
+#[must_use]
+pub fn places_in(dir: &Path) -> Places {
+    let places = Places {
+        claude_config: dir.join("claude"),
+        claude_json: dir.join("claude.json"),
+        remote_folders: dir.join("remote-folders.json"),
+        home: PathBuf::from("/home/someone"),
+        state: dir.join("state"),
+        runtime: dir.join("run"),
+        data_dirs: Vec::new(),
+        program_dirs: Vec::new(),
+    };
+    fs::create_dir_all(places.claude_config.join("sessions")).unwrap();
+    fs::create_dir_all(&places.runtime).unwrap();
+    places
+}
+
+pub async fn served<F: Future<Output = ()>>(places: &Places, script: impl FnOnce(FakeCore) -> F) {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let (core, events) = mars_ext::connect(ours);
+    let ((), served) = tokio::join!(
+        script(FakeCore::on(theirs)),
+        mars_ext_claude::serve(core, events, places)
+    );
+    served.unwrap();
+}
+
+#[must_use]
+pub fn now_ms() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    i64::try_from(since.as_millis()).unwrap()
+}
+
+#[must_use]
+pub fn proc_start(pid: u32) -> String {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    stat.rsplit_once(')')
+        .unwrap()
+        .1
+        .split_whitespace()
+        .nth(19)
+        .unwrap()
+        .to_string()
+}
 
 pub struct Asked {
     pub op: String,
@@ -62,6 +122,7 @@ impl FakeCore {
             ("hypr.clients", clients),
             ("hypr.active", Value::Null),
             ("arrangement.lid", Value::Null),
+            ("session", Value::Null),
         ] {
             self.topic(topic, value).await;
         }

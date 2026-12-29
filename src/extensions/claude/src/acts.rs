@@ -7,12 +7,9 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::Watcher;
-use super::files;
 use super::jump;
 use super::jump::CLIENTS_TOPIC;
-use super::paths::SEEN_FILE_NAME;
 use super::session::Session;
-use super::session::Status;
 
 const CODE_PROGRAM: &str = "code";
 const FOCUS_WINDOW: &str = "hypr.focus_window";
@@ -107,31 +104,19 @@ impl Watcher {
             .iter()
             .filter_map(Value::as_str)
             .collect();
-        let looked_at: Vec<(String, f64)> = self
+        let read: Vec<(String, f64)> = self
             .list
             .iter()
-            .filter(|s| ids.contains(&s.id.as_str()) && s.status == Status::Idle)
-            .filter(|s| self.seen.get(&s.id) != Some(&s.since))
+            .filter(|s| ids.contains(&s.id.as_str()) && s.unseen)
             .map(|s| (s.id.clone(), s.since))
             .collect();
-        if looked_at.is_empty() {
+        if read.is_empty() {
             return Ok(json!({}));
         }
-        self.seen.extend(looked_at);
-        let live: Vec<&str> = self.list.iter().map(|s| s.id.as_str()).collect();
-        self.seen.retain(|id, _| live.contains(&id.as_str()));
-        let (path, seen) = (self.paths.seen.clone(), self.seen.clone());
-        let written = tokio::task::spawn_blocking(move || files::write_seen(&path, &seen)).await;
-        for session in &mut self.list {
-            session.unseen = super::unseen(session, &self.seen);
-        }
-        self.list.sort_by(Session::order);
+        let remembered = self.remember_seen(read).await;
         self.publish().await;
-        match written {
-            Ok(Ok(())) => Ok(json!({})),
-            Ok(Err(error)) => Err(Failure::new("failed", format!("{SEEN_FILE_NAME}: {error}"))),
-            Err(error) => Err(Failure::new("failed", format!("{SEEN_FILE_NAME}: {error}"))),
-        }
+        remembered.map_err(|error| Failure::new("failed", format!("{error:#}")))?;
+        Ok(json!({}))
     }
 
     async fn arm_lid(&mut self, args: &Value) -> Result<Value, Failure> {
