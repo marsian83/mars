@@ -124,6 +124,8 @@ goes back into its own screen.
   `window.open` event until after `window.openLate`, so another plugin that places windows can tell.
 - When the usable area changes (a bar appears), a card placed by hand keeps its place unless less
   than 24 px of it would still show.
+- On a workspace mars-float floats, a card let go with its top behind the bar or the dock moves back
+  into reach, as the window would.
 - A card in a tiled slot can be resized, which moves the split or the column's edge. It can't be
   picked up: Hyprland's drag refuses a target without a window. Its resize refuses one too, but only
   checks that there is a window, so the slot names a tiled window beside it for the length of that call;

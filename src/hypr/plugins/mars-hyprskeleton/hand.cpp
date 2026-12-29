@@ -5,6 +5,7 @@
 #include "pointer.hpp"
 #include "reserve.hpp"
 #include "card_actions.hpp"
+#include "mars_hypr/top_in_reach.hpp"
 
 #include <hyprland/src/keybinds/Manager.hpp>
 #include <hyprland/src/managers/SessionLockManager.hpp>
@@ -219,8 +220,12 @@ void letCardGo() {
     const auto CARD = grip.card.lock();
     if (!CARD || !CARD->floating || CARD->claimed || !placedByHand(*CARD))
         return;
-    if (const auto* r = find(CARD->token); r && CARD->workspace.lock() && CARD->workspace->space())
+    if (const auto* r = find(CARD->token); r && CARD->workspace.lock() && CARD->workspace->space()) {
         keepOnScreen(*CARD, r->floatArea);
+        const auto KEPT = mars_hypr::topInReach(CARD->box, CARD->workspace.lock());
+        if (r->floating && r->floating->byMarsFloat && KEPT != CARD->box)
+            slideAsWindow(*CARD, KEPT);
+    }
     tellMoved(*CARD);
 }
 

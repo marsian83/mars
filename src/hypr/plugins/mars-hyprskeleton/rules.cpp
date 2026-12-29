@@ -367,8 +367,8 @@ CBox guessedBox(const SPlacement& plan, const PHLWORKSPACE& ws, const PHLMONITOR
     const auto SIZE = rememberedSize(plan.appClass).value_or(Vector2D{AREA.w * GUESS_W, AREA.h * GUESS_H});
     if (plan.byMarsFloat) {
         namespace place = mars_hypr::float_place;
-        const auto BOX  = place::arrivalBox(AREA, place::preferredBox(AREA, SIZE, marsFloatPlace(plan.appClass)), place::newestOfClass(plan.appClass, ws, nullptr),
-                                            place::showingParts(AREA, ws, nullptr, otherCards));
+        const auto SPOT = place::preferredBox(AREA, SIZE, marsFloatPlace(plan.appClass));
+        const auto BOX  = place::arrivalBox(AREA, SPOT, place::newestOfClass(plan.appClass, ws, nullptr, SPOT), place::showingParts(AREA, ws, nullptr, otherCards));
         return BOX.copy().round().expand(borderSize());
     }
     CBox box{AREA.middle() - SIZE / 2.0, SIZE};
