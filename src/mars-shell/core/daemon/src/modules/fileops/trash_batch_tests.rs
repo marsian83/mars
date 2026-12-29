@@ -114,7 +114,8 @@ fn info_names(count: usize) -> Vec<String> {
 #[test]
 fn many_items_go_to_the_trash_in_batches_each_made_durable_before_any_of_it_moves() {
     let drive = Drive::new("rounds");
-    let sources = drive.files("folder", 150);
+    let sources = drive.files("folder", 600);
+    steps::side_by_side_taken();
 
     let notes = drive.trashed(&sources);
 
@@ -122,17 +123,18 @@ fn many_items_go_to_the_trash_in_batches_each_made_durable_before_any_of_it_move
     assert_eq!(
         rounds(&steps::taken()),
         [
-            (Step::Synced, 64),
-            (Step::Moved, 64),
-            (Step::Synced, 64),
-            (Step::Moved, 64),
-            (Step::Synced, 22),
-            (Step::Moved, 22),
+            (Step::Synced, 256),
+            (Step::Moved, 256),
+            (Step::Synced, 256),
+            (Step::Moved, 256),
+            (Step::Synced, 88),
+            (Step::Moved, 88),
         ]
     );
+    assert_eq!(steps::side_by_side_taken(), [64, 64, 44]);
     assert_eq!(originals(notes), sources);
-    assert_eq!(drive.names_in("info"), info_names(150));
-    assert_eq!(drive.names_in("files").len(), 150);
+    assert_eq!(drive.names_in("info"), info_names(600));
+    assert_eq!(drive.names_in("files").len(), 600);
 }
 
 #[test]

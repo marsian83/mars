@@ -99,10 +99,13 @@ hard link), the entry is renamed back and `exists` answers; if that rename back 
   stale one).
 - Durability: an item is never renamed in before its own info file is `fdatasync`ed
   (`Recorded::moved_in` syncs it itself unless its batch already did). `fileops.trash`
-  (`removing::trash_all`) goes in batches of `TRASHED_TOGETHER` (64): `trash::recorded` writes each info
-  file unsynced, `made_durable` starts writeback of all of them, then fdatasyncs each (ext4
-  folds them into a few journal commits: 10k items 31 s against 194 s one by one; `syncfs`
-  measured faster when idle but waits on every other writer of the drive), then the renames
+  (`removing::trash_all`) goes in batches of `TRASHED_TOGETHER` (256): `trash::recorded` writes each
+  info file unsynced, `made_durable` starts writeback of all of them, then fdatasyncs them on up to 64
+  threads side by side, all joined before any rename (syncs that wait together share one ext4
+  journal commit: 10k items 3.3 s against 20 s for batches of 64 synced one after another;
+  `syncfs` is faster when idle but waits on every other writer of the drive). Every item of a
+  batch holds its info file open, so the batch size stays well under the 1024 soft fd limit with
+  several jobs at once. Then the renames
   run in order. A batch ends early at an item whose info file can't be written, so earlier
   items still move before its error. A crash between the sync and the renames leaves info
   files without entries: not rows, removed by Empty (trash/CONTEXT.md). A `Recorded` dropped

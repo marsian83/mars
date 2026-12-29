@@ -53,6 +53,8 @@ mod clip_tests;
 #[cfg(test)]
 mod compress_tests;
 #[cfg(test)]
+mod crash_tests;
+#[cfg(test)]
 mod empty_tests;
 #[cfg(test)]
 mod end_note_tests;

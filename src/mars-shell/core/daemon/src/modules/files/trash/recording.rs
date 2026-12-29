@@ -5,6 +5,7 @@ use std::io::Write as _;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use jiff::Zoned;
 
@@ -54,7 +55,8 @@ pub(super) fn trash_name(name: &OsStr, number: u32) -> OsString {
     kept
 }
 
-pub(crate) const TRASHED_TOGETHER: usize = 64;
+pub(crate) const TRASHED_TOGETHER: usize = 256;
+const SYNCED_SIDE_BY_SIDE: usize = 64;
 
 #[derive(Clone)]
 struct Bound {
@@ -93,10 +95,32 @@ pub(crate) fn made_durable<'batch>(batch: impl IntoIterator<Item = &'batch mut R
     for recorded in &batch {
         started_writing_back(&recorded.file);
     }
-    for recorded in &mut batch {
-        recorded
-            .synced
-            .get_or_insert_with(|| synced(&recorded.file));
+    let share = batch.len().div_ceil(SYNCED_SIDE_BY_SIDE).max(1);
+    thread::scope(|scope| {
+        let mut shares = batch.chunks_mut(share);
+        let own = shares.next();
+        #[cfg(test)]
+        let others = shares.len();
+        for other in shares {
+            scope.spawn(move || each_synced(other));
+        }
+        each_synced(own.unwrap_or_default());
+        #[cfg(test)]
+        steps::note_side_by_side(others + 1);
+    });
+    #[cfg(test)]
+    for recorded in &batch {
+        if matches!(recorded.synced, Some(Ok(()))) {
+            steps::note(steps::Step::Synced);
+        }
+    }
+}
+
+fn each_synced(share: &mut [&mut Recorded]) {
+    for recorded in share {
+        if recorded.synced.is_none() {
+            recorded.synced = Some(recorded.file.sync_data());
+        }
     }
 }
 
