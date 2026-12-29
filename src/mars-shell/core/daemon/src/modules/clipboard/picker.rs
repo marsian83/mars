@@ -11,6 +11,7 @@ use super::history::{self, LoadError};
 use super::items::Item;
 use super::output;
 use super::thumbnail;
+use crate::hub::RowEdit;
 use crate::mailbox::Cmd;
 use crate::mailbox::CmdError;
 use crate::module::Ctx;
@@ -22,10 +23,15 @@ const SHOWN_SURFACE: &str = "clipboard";
 const HISTORY_FILE: &str = "db";
 
 enum Step {
-    Loaded(Result<Vec<Item>, LoadError>),
+    Loaded(Result<History, LoadError>),
     Thumbnail { id: String, path: String },
     ReadDone,
     HistoryChanged,
+}
+
+struct History {
+    items: Vec<Item>,
+    cached: Vec<(String, String)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,23 +97,30 @@ async fn watch_history(steps: mpsc::UnboundedSender<Step>) {
 }
 
 async fn read_history(steps: mpsc::UnboundedSender<Step>, drawn: HashSet<String>) {
-    let loaded = history::load().await;
-    let visual: Vec<Item> = loaded
-        .as_ref()
-        .map(|items| {
-            items
-                .iter()
-                .filter(|i| i.has_visual() && !drawn.contains(&i.id))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default();
-    send_if_open(&steps, Step::Loaded(loaded));
-    for item in visual {
-        let Some(found) = thumbnail::cached_or_made(&item).await else {
+    let items = match history::load().await {
+        Ok(items) => items,
+        Err(error) => {
+            send_if_open(&steps, Step::Loaded(Err(error)));
+            send_if_open(&steps, Step::ReadDone);
+            return;
+        }
+    };
+    let undrawn = items
+        .iter()
+        .filter(|i| i.has_visual() && !drawn.contains(&i.id))
+        .cloned()
+        .collect();
+    let lookup = thumbnail::cached(undrawn).await;
+    let history = History {
+        items,
+        cached: lookup.found,
+    };
+    send_if_open(&steps, Step::Loaded(Ok(history)));
+    for item in lookup.missing {
+        let Some(made) = thumbnail::made(&item).await else {
             continue;
         };
-        let path = found.to_string_lossy().into_owned();
+        let path = made.to_string_lossy().into_owned();
         send_if_open(&steps, Step::Thumbnail { id: item.id, path });
     }
     send_if_open(&steps, Step::ReadDone);
@@ -158,14 +171,29 @@ impl Picker {
         );
     }
 
+    fn row(&self, item: &Item, home: &str) -> Value {
+        item.json(home, self.thumbnails.get(&item.id).map(String::as_str))
+    }
+
     fn publish_items(&self) {
         let home = xdg::home().to_string_lossy().into_owned();
         let rows = self
             .items
             .iter()
-            .map(|item| item.json(&home, self.thumbnails.get(&item.id).map(String::as_str)))
+            .map(|item| self.row(item, &home))
             .collect();
         self.ctx.list("clipboard.items", rows);
+    }
+
+    fn show_thumbnail(&mut self, id: String, path: String) {
+        let Some(at) = self.items.iter().position(|item| item.id == id) else {
+            return;
+        };
+        self.thumbnails.insert(id, path);
+        let home = xdg::home().to_string_lossy().into_owned();
+        let row = self.row(&self.items[at], &home);
+        self.ctx
+            .edit_list("clipboard.items", vec![RowEdit::Replace { at, row }]);
     }
 
     fn set_open(&mut self, open: bool) {
@@ -204,20 +232,18 @@ impl Picker {
             return;
         }
         match step {
-            Step::Loaded(Ok(items)) => {
-                self.items = items;
+            Step::Loaded(Ok(history)) => {
+                self.items = history.items;
                 let kept: HashSet<&str> = self.items.iter().map(|i| i.id.as_str()).collect();
                 self.thumbnails.retain(|id, _| kept.contains(id.as_str()));
+                self.thumbnails.extend(history.cached);
                 self.publish_items();
                 self.publish_state(HistoryState::Ready, None);
             }
             Step::Loaded(Err(error)) => {
                 self.publish_state(HistoryState::Error, Some(&error.to_string()));
             }
-            Step::Thumbnail { id, path } => {
-                self.thumbnails.insert(id, path);
-                self.publish_items();
-            }
+            Step::Thumbnail { id, path } => self.show_thumbnail(id, path),
             Step::ReadDone => {
                 self.reading = None;
                 if std::mem::take(&mut self.reread_wanted) {

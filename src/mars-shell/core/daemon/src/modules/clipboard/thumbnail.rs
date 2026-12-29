@@ -166,16 +166,37 @@ async fn is_file(path: &Path) -> bool {
         .is_ok_and(|metadata| metadata.is_file())
 }
 
-pub(super) async fn cached_or_made(item: &Item) -> Option<PathBuf> {
+#[derive(Default)]
+pub(super) struct CacheLookup {
+    pub found: Vec<(String, String)>,
+    pub missing: Vec<Item>,
+}
+
+fn look_up(items: Vec<Item>) -> CacheLookup {
+    let dir = cache_dir();
+    let mut lookup = CacheLookup::default();
+    for item in items {
+        let path = dir.join(item.cache_name());
+        if path.is_file() {
+            mark_recently_shown(&path);
+            let found = path.to_string_lossy().into_owned();
+            lookup.found.push((item.id, found));
+        } else {
+            lookup.missing.push(item);
+        }
+    }
+    lookup
+}
+
+pub(super) async fn cached(items: Vec<Item>) -> CacheLookup {
+    tokio::task::spawn_blocking(move || look_up(items))
+        .await
+        .unwrap_or_default()
+}
+
+pub(super) async fn made(item: &Item) -> Option<PathBuf> {
     let dir = cache_dir();
     let path = dir.join(item.cache_name());
-    if is_file(&path).await {
-        let shown = path.clone();
-        tokio::task::spawn_blocking(move || mark_recently_shown(&shown))
-            .await
-            .ok();
-        return Some(path);
-    }
     let png = png_of(item).await?;
     tokio::fs::create_dir_all(&dir).await.ok()?;
     let partial = dir.join(format!("{}.{}.tmp", item.cache_name(), process::id()));
