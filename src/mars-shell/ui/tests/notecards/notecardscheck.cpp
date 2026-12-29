@@ -57,6 +57,7 @@ private Q_SLOTS:
     void aNoteThatChangesAppIsTheOnlyOneMadeAgain();
     void anOlderNoteReplacedMovesToTheTopOfItsGroupWithItsCard();
     void aCardComesBackWhenItsDismissFails();
+    void aDismissThatFailsAfterItsCardIsGoneIsLeftAlone();
     void theOldestDroppingOutMakesOnlyTheNewCard();
     void aBurstMakesOneCardEach();
     void clearingDuringABurstMakesOnlyWhatArrived();
@@ -214,6 +215,23 @@ void NoteCardsCheck::aCardComesBackWhenItsDismissFails()
     QVERIFY(QMetaObject::invokeMethod(card, "dismiss"));
     core->setProperty("failing", false);
     QCOMPARE(card->property("broughtBack").toInt(), 1);
+}
+
+void NoteCardsCheck::aDismissThatFailsAfterItsCardIsGoneIsLeftAlone()
+{
+    QObject *core = m_engine.singletonInstance<QObject *>("Mars", "Core");
+    QVERIFY(core);
+    const QPointer<QQuickItem> card = cards().first();
+    const QString id = card->objectName().mid(kCardName.size());
+    core->setProperty("holding", true);
+    QVERIFY(QMetaObject::invokeMethod(card, "dismiss"));
+    core->setProperty("holding", false);
+    QVariantList rows = m_rows;
+    rows.removeIf([&](const QVariant &row) { return row.toMap().value(u"id"_s).toString() == id; });
+    history(rows);
+    QTRY_VERIFY(!card);
+    QTest::failOnWarning();
+    QVERIFY(QMetaObject::invokeMethod(core, "answerHeld"));
 }
 
 void NoteCardsCheck::aNoteThatChangesAppIsTheOnlyOneMadeAgain()

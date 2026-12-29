@@ -16,9 +16,9 @@ constexpr int kStart = 100;
 constexpr int kPastThreshold = 200;
 constexpr int kSettleMs = 1500;
 
-QVariantMap note(const QString &summary)
+QVariantMap note(const QString &summary, int ts = 1)
 {
-    return {{u"id"_s, u"1"_s},       {u"app"_s, u"Alice"_s}, {u"ts"_s, 1},
+    return {{u"id"_s, u"1"_s},       {u"app"_s, u"Alice"_s}, {u"ts"_s, ts},
             {u"summary"_s, summary}, {u"body"_s, u"hi"_s},   {u"actions"_s, QVariantList{}}};
 }
 
@@ -38,9 +38,11 @@ private Q_SLOTS:
     void aNoteReplacedWhileItsCardLeavesStays();
     void aNoteReplacedUnderTheFingerStays();
     void aNoteReplacedDuringATouchpadSwipeStays();
+    void aNoteSentAgainUnchangedUnderTheFingerIsDismissed();
     void aCardBroughtBackShows();
     void aTouchpadSwipeThatStaysPutDismisses();
     void aTouchpadSwipeThatLosesItsCardIsGivenUp();
+    void aTouchpadSwipeAfterAGivenUpOneDismisses();
 
 private:
     void show(const QString &summary) { m_scene->setProperty("note", note(summary)); }
@@ -152,6 +154,15 @@ void NoteSwipeCheck::aNoteReplacedDuringATouchpadSwipeStays()
     QVERIFY(resting());
 }
 
+void NoteSwipeCheck::aNoteSentAgainUnchangedUnderTheFingerIsDismissed()
+{
+    press();
+    dragTo(kStart, kStart + kPastThreshold);
+    m_scene->setProperty("note", note(u"hi"_s, 2));
+    release(kStart + kPastThreshold);
+    QTRY_COMPARE(dismissed(), 1);
+}
+
 void NoteSwipeCheck::aCardBroughtBackShows()
 {
     press();
@@ -180,6 +191,24 @@ void NoteSwipeCheck::aTouchpadSwipeThatLosesItsCardIsGivenUp()
     QTest::qWait(kSettleMs);
     QCOMPARE(dismissed(), 0);
     QTRY_VERIFY(resting());
+}
+
+void NoteSwipeCheck::aTouchpadSwipeAfterAGivenUpOneDismisses()
+{
+    scroll(0, Qt::ScrollBegin);
+    for (int i = 0; i < 10; ++i)
+        scroll(20, Qt::ScrollUpdate);
+    QQuickItem *above = m_scene->findChild<QQuickItem *>(u"above"_s);
+    above->setHeight(200);
+    QTest::qWait(kSettleMs);
+    QCOMPARE(dismissed(), 0);
+    above->setHeight(0);
+    QTRY_COMPARE(card()->y(), 0);
+    QTRY_VERIFY(resting());
+    scroll(0, Qt::ScrollBegin);
+    for (int i = 0; i < 10; ++i)
+        scroll(20, Qt::ScrollUpdate);
+    QTRY_COMPARE(dismissed(), 1);
 }
 
 QTEST_MAIN(NoteSwipeCheck)

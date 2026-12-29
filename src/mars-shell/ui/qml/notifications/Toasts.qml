@@ -213,7 +213,7 @@ LayerSurface {
                             onActivate: toasts.handlers.activate(note)
                             onAction: key => toasts.handlers.action(note, key)
                             onCopyCode: toasts.handlers.copyCode(note)
-                            onDismiss: toasts.handlers.dismiss(note, noteCard.back)
+                            onDismiss: toasts.handlers.dismiss(note, noteCard)
                             onReplied: text => toasts.handlers.reply(note, text)
                             choosing: toasts.menuFor === slot.tid
                             onChoicesAsked: button => toasts.offerChoices(note, button)

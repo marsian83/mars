@@ -41,13 +41,13 @@ Popover {
     }
     function action(note: var, key: string): void { Launch.call("notify.invoke", { id: note.id, key: key }, logged("invoke")) }
     function copyCode(note: var): void { Core.call("notify.copy_code", { id: note.id }, logged("copy")) }
-    function dismiss(note: var, failed: var): void {
+    function dismiss(note: var, card: NoteCard): void {
         replyDrafts.drop(note.id)
         const report = logged("dismiss")
         Core.call("notify.dismiss", { id: note.id }, (ok, error) => {
             report(ok, error)
-            if (!ok)
-                failed()
+            if (!ok && card.back)
+                card.back()
         })
     }
     function reply(note: var, text: string): void { Core.call("notify.reply", { id: note.id, text: text }, logged("reply")) }
@@ -198,7 +198,7 @@ Popover {
                             onActivate: center.activate(row)
                             onAction: key => center.action(row, key)
                             onCopyCode: center.copyCode(row)
-                            onDismiss: center.dismiss(row, noteCard.back)
+                            onDismiss: center.dismiss(row, noteCard)
                             onReplied: text => center.reply(row, text)
                             choosing: center.menuFor === row.id
                             onChoicesAsked: button => {
