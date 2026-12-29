@@ -37,27 +37,19 @@ Row {
         }
         Binding { target: field.input; property: "readOnly"; value: reply.sending }
     }
-    Item {
+    Button {
         anchors.bottom: parent.bottom
         width: Tokens.composeButton
         height: Tokens.composeButton
-        Button {
-            id: sendButton
-            anchors.fill: parent
-            visible: !waiting.shown
-            enabled: reply.sendable
-            kind: "icon"
-            glyph: Tokens.glyphSend
-            glyphSize: Tokens.composeGlyph
-            activeFocusOnTab: false
-            onClicked: reply.send()
-            tip: "Send (Enter)"
-        }
-        Spinner {
-            anchors.centerIn: parent
-            visible: waiting.shown
-            spinning: visible
-        }
+        enabled: reply.sendable || waiting.shown
+        kind: "icon"
+        glyph: Tokens.glyphSend
+        swap: GlyphSwap { busy: waiting.shown }
+        glyphSize: Tokens.composeGlyph
+        activeFocusOnTab: false
+        onClicked: reply.send()
+        tip: "Send (Enter)"
+
         Pending { id: waiting; active: reply.sending }
     }
 }

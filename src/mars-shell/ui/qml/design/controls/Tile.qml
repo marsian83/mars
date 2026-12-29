@@ -5,6 +5,7 @@ Nudge {
     id: tile
 
     property string glyph
+    property GlyphSwap swap: null
     property string text
     property bool chosen: false
     property int padTop: 10
@@ -55,10 +56,11 @@ Nudge {
             anchors.horizontalCenter: parent.horizontalCenter
             y: tile.padTop + (parent.height - tile.padTop - tile.padBottom - implicitHeight) / 2
             spacing: 2
-            Glyph {
-                visible: tile.glyph !== ""
+            SwapGlyph {
+                visible: wanted !== ""
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: tile.glyph
+                glyph: tile.glyph
+                swap: tile.swap
                 font.pixelSize: tile.glyphSize
                 color: tile.chosen ? Theme.bg : Theme.fg
             }

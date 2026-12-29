@@ -249,6 +249,7 @@ Item {
         NowBarControl {
             id: play
             glyph: bar.playing ? Tokens.glyphPause : Tokens.glyphPlay
+            swap: GlyphSwap { among: [Tokens.glyphPlay, Tokens.glyphPause] }
             inPill: Qt.point(bar.cx + 45, bar.pillRect.y + 98)
             inCard: Qt.point(bar.cx, bar.height - bar.controlsBottom)
             open: bar.t

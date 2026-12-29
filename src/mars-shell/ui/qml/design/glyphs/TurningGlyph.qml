@@ -1,14 +1,14 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-Glyph {
-    id: glyph
+SwapGlyph {
+    id: turner
 
     property bool turning: false
-    property bool moving: false
+    property bool spun: false
     readonly property bool mapped: OnScreen.shown
 
-    renderType: moving ? Text.QtRendering : Text.NativeRendering
+    renderType: spun ? Text.QtRendering : Text.NativeRendering
 
     RotationAnimator on rotation {
         from: 0
@@ -16,8 +16,8 @@ Glyph {
         duration: Tokens.spinMs
         loops: Animation.Infinite
         alwaysRunToEnd: true
-        running: glyph.turning && glyph.mapped
-        onStarted: glyph.moving = true
-        onStopped: glyph.moving = false
+        running: turner.turning && turner.mapped
+        onStarted: turner.spun = true
+        onStopped: turner.spun = false
     }
 }

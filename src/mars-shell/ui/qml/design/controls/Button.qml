@@ -8,6 +8,7 @@ Nudge {
     property string tone: ""
     property string text
     property string glyph
+    property GlyphSwap swap: null
     property string tip
     property bool filled: false
     property bool sinks: false
@@ -75,11 +76,12 @@ Nudge {
             id: row
             anchors.centerIn: parent
             spacing: Tokens.controlGap
-            Glyph {
+            SwapGlyph {
                 id: glyphItem
-                visible: button.glyph !== ""
+                visible: wanted !== ""
                 anchors.verticalCenter: parent.verticalCenter
-                text: button.glyph
+                glyph: button.glyph
+                swap: button.swap
                 font.pixelSize: button.glyphSize > 0 ? button.glyphSize : button.isIcon ? Tokens.secondary : Tokens.body
                 color: button.glyphColor.a > 0 ? button.glyphColor
                      : button.isPrimary ? Theme.bg

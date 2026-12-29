@@ -5,6 +5,7 @@ Nudge {
     id: button
 
     property string glyph
+    property GlyphSwap swap: null
     property int glyphSize: Tokens.glyph
     property real glyphAlpha: 1
     property real corner: Tokens.pill
@@ -18,7 +19,6 @@ Nudge {
 
     readonly property real faded: Tokens.quietAlpha
     readonly property int dartPx: 6
-    readonly property real popFrom: 0.72
     readonly property color glyphColor: on ? Theme.bg : Theme.alpha(Theme.fg, !enabled ? faded : bare && !hover.hovered && !tap.pressed ? Tokens.glyphAlpha : glyphAlpha)
 
     pressed: tap.pressed
@@ -37,7 +37,6 @@ Nudge {
     implicitHeight: Tokens.iconButton
 
     function dart(direction: int): void { mark.dart(direction, dartPx) }
-    function pop(): void { mark.pop(popFrom) }
     function settleGlyph(): void { mark.settle() }
 
     RoundedBox {
@@ -57,7 +56,8 @@ Nudge {
             anchors.centerIn: parent
             TurningGlyph {
                 turning: button.turning
-                text: button.glyph
+                glyph: button.glyph
+                swap: button.swap
                 font.pixelSize: button.glyphSize
                 color: button.glyphColor
                 Behavior on color { ColorAnimation { duration: Tokens.stateMs } }

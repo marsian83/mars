@@ -5,6 +5,7 @@ Nudge {
     id: control
 
     property string glyph
+    property GlyphSwap swap: null
     property string caption
     property bool captioned: true
     property bool on: false
@@ -40,9 +41,10 @@ Nudge {
              : control.on ? Qt.rgba(1, 1, 1, control.onAlpha)
              : Qt.rgba(1, 1, 1, tap.pressed ? control.pressAlpha : hover.hovered ? control.hoverAlpha : control.restAlpha)
         Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
-        Glyph {
+        SwapGlyph {
             anchors.centerIn: parent
-            text: control.glyph
+            glyph: control.glyph
+            swap: control.swap
             font.pixelSize: control.compact ? Tokens.glyph : Tokens.roundControlGlyph
             color: control.on && control.kind === "" ? "black" : "white"
             Behavior on color { ColorAnimation { duration: Tokens.stateMs } }

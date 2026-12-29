@@ -5,6 +5,7 @@ Item {
     id: control
 
     required property string glyph
+    property GlyphSwap swap: null
     required property point inPill
     required property point inCard
     required property real open
@@ -23,14 +24,13 @@ Item {
         return Math.abs(x - at.x) <= reach && Math.abs(y - at.y) <= reach
     }
 
-    Text {
+    SwapGlyph {
         x: control.centre.x - width / 2
         y: control.centre.y - height / 2
         scale: 1 + (control.cardScale - 1) * control.opened
-        text: control.glyph
+        glyph: control.glyph
+        swap: control.swap
         color: "white"
-        font.family: Tokens.fontGlyph
         font.pixelSize: control.glyphSize
-        renderType: Text.NativeRendering
     }
 }

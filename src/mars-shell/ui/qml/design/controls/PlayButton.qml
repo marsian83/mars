@@ -14,14 +14,8 @@ Nudge {
 
     readonly property real glyphShare: 0.64
     readonly property int glyphPx: Math.round(diameter * glyphShare)
-    readonly property real popFrom: 0.72
     readonly property real restFill: Tokens.fill + (onBubble ? Tokens.hover : 0)
     readonly property real restGlyph: onBubble ? 1 : Tokens.buttonGlyphAlpha
-
-    function play(): void {
-        mark.pop(popFrom)
-        clicked()
-    }
 
     pressed: tap.pressed
     implicitWidth: diameter
@@ -29,11 +23,11 @@ Nudge {
     activeFocusOnTab: shown
     Accessible.role: Accessible.Button
     Accessible.name: button.tip
-    Accessible.onPressAction: button.play()
+    Accessible.onPressAction: button.clicked()
     Keys.onPressed: event => {
         if (ListKeys.activates(event)) {
             event.accepted = true
-            button.play()
+            button.clicked()
         }
     }
 
@@ -48,27 +42,16 @@ Nudge {
              : Theme.alpha(Theme.fg, button.restFill)
         Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
 
-        Nudge {
-            id: mark
-            width: disc.width
-            height: disc.height
-            Glyph {
-                width: disc.width
-                height: disc.height
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                visible: !waiting.shown
-                text: button.playing ? Tokens.glyphPause : Tokens.glyphPlay
-                font.pixelSize: button.glyphPx
-                color: Theme.alpha(Theme.fg, hover.hovered || tap.pressed ? 1 : button.restGlyph)
-                Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
+        SwapGlyph {
+            anchors.centerIn: parent
+            glyph: button.playing ? Tokens.glyphPause : Tokens.glyphPlay
+            swap: GlyphSwap {
+                among: [Tokens.glyphPlay, Tokens.glyphPause]
+                busy: waiting.shown
             }
-            Spinner {
-                x: (disc.width - width) / 2
-                y: (disc.height - height) / 2
-                visible: waiting.shown
-                spinning: waiting.shown
-            }
+            font.pixelSize: button.glyphPx
+            color: Theme.alpha(Theme.fg, hover.hovered || tap.pressed ? 1 : button.restGlyph)
+            Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
         }
 
         TipHover {
@@ -83,7 +66,7 @@ Nudge {
             enabled: button.shown
             id: tap
             gesturePolicy: TapHandler.ReleaseWithinBounds
-            onTapped: button.play()
+            onTapped: button.clicked()
         }
     }
 

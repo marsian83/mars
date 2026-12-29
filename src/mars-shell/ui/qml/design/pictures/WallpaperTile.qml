@@ -40,19 +40,12 @@ Nudge {
     component CornerMark: Item {
         id: mark
         property string glyph
+        property GlyphSwap swap: null
         property color tint: "white"
-        property bool pops: false
         property int place: 0
         property string tip
         readonly property bool hovered: tipHover.hovered
         signal tapped()
-        function press(): void {
-            if (mark.pops) {
-                beat.jump(Tokens.heartPopFrom)
-                beat.target = 1
-            }
-            mark.tapped()
-        }
         x: tile.width - (width + tile.markInset) * (place + 1)
         y: tile.markInset
         width: Tokens.iconButton
@@ -62,18 +55,17 @@ Nudge {
             radius: width / 2
             color: Qt.rgba(0, 0, 0, Tokens.pictureLabelAlpha)
         }
-        InkGlyph {
-            anchors.fill: parent
-            size: Tokens.body
+        SwapGlyph {
+            anchors.centerIn: parent
+            font.pixelSize: Tokens.body
             color: mark.tint
-            text: mark.glyph
-            scale: beat.value
+            glyph: mark.glyph
+            swap: mark.swap
         }
-        Spring { id: beat; feel: Feels.pop; target: 1 }
         TipHover { id: tipHover; text: mark.tip }
         TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
-            onTapped: mark.press()
+            onTapped: mark.tapped()
         }
     }
 
@@ -98,10 +90,10 @@ Nudge {
             tile.tuneAsked()
         } else if (event.key === Qt.Key_F && plain && tile.favourable && !tile.removable) {
             event.accepted = true
-            heart.press()
+            heart.tapped()
         } else if (event.key === Qt.Key_S && plain && tile.savable) {
             event.accepted = true
-            saveMark.press()
+            saveMark.tapped()
         }
     }
 
@@ -188,23 +180,20 @@ Nudge {
         visible: tile.favourable && !tile.removable && (tile.favourite || tile.pointed || tile.activeFocus)
         tint: tile.favourite ? Theme.red : "white"
         glyph: tile.favourite ? Tokens.glyphHeart : Tokens.glyphHeartOutline
-        pops: true
+        swap: GlyphSwap { among: [Tokens.glyphHeart, Tokens.glyphHeartOutline] }
         onTapped: tile.favourited(!tile.favourite)
     }
     CornerMark {
         id: saveMark
         visible: tile.savable && (tile.pointed || tile.activeFocus || tile.saving)
         place: tile.favourable && !tile.removable ? 1 : 0
-        glyph: savingShown.shown ? "" : tile.saved ? Tokens.glyphCheck : Tokens.glyphDownloads
-        tip: tile.saved ? "Saved to Downloads/wallpapers" : "Save to Downloads/wallpapers"
-        pops: true
-        onTapped: if (!tile.saving && !tile.saved) tile.saveAsked()
-        Spinner {
-            anchors.centerIn: parent
-            visible: savingShown.shown
-            spinning: visible
-            color: "white"
+        glyph: tile.saved ? Tokens.glyphCheck : Tokens.glyphDownloads
+        swap: GlyphSwap {
+            among: [Tokens.glyphDownloads, Tokens.glyphCheck]
+            busy: savingShown.shown
         }
+        tip: tile.saved ? "Saved to Downloads/wallpapers" : "Save to Downloads/wallpapers"
+        onTapped: if (!tile.saving && !tile.saved) tile.saveAsked()
     }
     CornerMark {
         id: closeMark

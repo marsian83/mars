@@ -226,6 +226,9 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
 - `BlurFade`: one of several stacked faces swapping in place. The leaving face's sharp copy
   fades faster than a blurred copy of it (`BlurredCopy`, made visible only while moving), so it
   dissolves; the arriving one comes the same way back from 0.97 on ENTER. FADE drives both.
+- `SwapGlyph`: a glyph that can change, each pair of icons with its own animation
+  (`parts/iconswaps/CONTEXT.md`). `Button`, `GlyphButton`, `RoundControl` and `Tile` take its `swap`,
+  a `GlyphSwap`, and hand it on unread.
 - `Morph`: an item travelling between two places and sizes by its owner's spring (`at`). While
   moving it is laid out at the larger size and drawn scaled from a layer; at rest at its own size.
 - `SlideRow` of `SlideItem`s: a row whose items slide into a gap while the one leaving fades

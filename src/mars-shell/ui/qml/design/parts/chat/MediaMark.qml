@@ -24,10 +24,11 @@ RoundedBox {
         anchors.margins: mark.ringInset
         progress: mark.progress
     }
-    Glyph {
+    SwapGlyph {
         anchors.centerIn: parent
         visible: !mark.stoppable || mark.showsStop
-        text: mark.showsStop ? Tokens.glyphClose : Tokens.glyphPlay
+        glyph: mark.showsStop ? Tokens.glyphClose : Tokens.glyphPlay
+        swap: GlyphSwap { among: [Tokens.glyphPlay, Tokens.glyphClose] }
         color: "white"
         font.pixelSize: mark.glyphSize
     }

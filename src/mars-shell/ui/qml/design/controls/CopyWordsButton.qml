@@ -11,6 +11,7 @@ Button {
 
     text: copied ? "Copied" : refused ? "Couldn’t copy" : "Copy"
     glyph: copied ? Tokens.glyphCheck : Tokens.glyphCopy
+    swap: GlyphSwap { among: [Tokens.glyphCopy, Tokens.glyphCheck] }
     glyphSize: Tokens.secondary
     enabled: words !== ""
     onClicked: Core.call("clipboard.copy", { text: words }, (ok, reply) => {

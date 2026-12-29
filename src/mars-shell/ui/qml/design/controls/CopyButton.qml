@@ -9,6 +9,8 @@ GlyphButton {
     property bool sensitive: false
     signal copy()
 
+    glyph: copied ? Tokens.glyphCheck : Tokens.glyphCopy
+    swap: GlyphSwap { among: [Tokens.glyphCopy, Tokens.glyphCheck] }
     tip: copied ? "Copied" : "Copy"
     onClicked: {
         if (text !== "")
@@ -17,22 +19,6 @@ GlyphButton {
         copied = true
         reset.restart()
     }
-
-    component Face: BlurFade {
-        id: face
-        required property string mark
-        anchors.fill: parent
-        anchors.margins: -face.sigma
-        Glyph {
-            anchors.centerIn: parent
-            text: face.mark
-            font.pixelSize: button.glyphSize
-            color: button.glyphColor
-        }
-    }
-
-    Face { mark: Tokens.glyphCopy; current: !button.copied }
-    Face { mark: Tokens.glyphCheck; current: button.copied }
 
     Timer {
         id: reset

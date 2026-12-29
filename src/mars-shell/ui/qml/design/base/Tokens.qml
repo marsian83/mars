@@ -1087,7 +1087,6 @@ QtObject {
     readonly property int saveBarLift: 24
     readonly property string glyphHeart: "\u{F02D1}"
     readonly property string glyphHeartOutline: "\u{F02D5}"
-    readonly property real heartPopFrom: 0.82
     readonly property string glyphSound: "\u{F057E}"
     readonly property string glyphBell: "\u{F009A}"
     readonly property string glyphSoundLow: "\u{F057F}"

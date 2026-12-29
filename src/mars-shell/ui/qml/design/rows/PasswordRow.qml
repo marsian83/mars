@@ -28,6 +28,7 @@ SettingsRow {
                 visible: !row.editing
                 kind: "icon"
                 glyph: row.shown ? Tokens.glyphHidden : Tokens.glyphSeen
+                swap: GlyphSwap { among: [Tokens.glyphSeen, Tokens.glyphHidden] }
                 tip: row.shown ? "Hide Password" : "Show Password"
                 enabled: !row.busy
                 onClicked: row.eyeClicked()
