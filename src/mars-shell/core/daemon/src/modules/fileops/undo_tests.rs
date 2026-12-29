@@ -44,6 +44,16 @@ pub(super) fn noted_trashing_into(
     plan: Option<UndoPlan>,
     act: impl FnOnce(&Work),
 ) -> Vec<Note> {
+    noted_trashing_gated(place, request, plan, PauseGate::default(), act)
+}
+
+pub(super) fn noted_trashing_gated(
+    place: Option<TrashPlace>,
+    request: Request,
+    plan: Option<UndoPlan>,
+    pause: PauseGate,
+    act: impl FnOnce(&Work),
+) -> Vec<Note> {
     let (notes, mut noted) = tokio::sync::mpsc::unbounded_channel();
     let (_answers, answered) = mpsc::channel();
     let owner = StopOnDrop::default();
@@ -53,7 +63,7 @@ pub(super) fn noted_trashing_into(
         Arc::default(),
         Controls {
             stop: owner.flag(),
-            pause: PauseGate::default(),
+            pause,
             answers: answered,
             notes,
         },

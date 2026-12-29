@@ -1,15 +1,19 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use super::super::files::trash::steps::{self, Step};
 use super::super::files::trash::{self, TrashPlace};
 use super::job::{JobKind, ProblemCode};
 use super::tests::Scratch;
 use super::undo::Undoable;
-use super::undo_tests::{noted_trashing_into, problems, request, undoable};
+use super::undo_tests::{noted_trashing_gated, noted_trashing_into, problems, request, undoable};
 use super::work::Note;
 use super::worker;
+use crate::util::jobs::PauseGate;
 
 struct Drive {
     scratch: Scratch,
@@ -82,6 +86,17 @@ fn writable_again(path: &Path) {
             writable_again(&entry.path());
         }
     }
+}
+
+fn emptied_in_time(folder: &Path) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while fs::read_dir(folder).unwrap().next().is_some() {
+        if Instant::now() > deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    true
 }
 
 fn originals(notes: Vec<Note>) -> Vec<PathBuf> {
@@ -231,7 +246,7 @@ fn trash_timing_of_many_small_files_one_by_one_and_in_batches() {
     let place = TrashPlace::Drive {
         top: one_by_one.top.clone(),
     };
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     for path in &sources {
         let usable = trash::usable_in(place.clone(), path).unwrap();
         trash::trashed(path, &usable).unwrap();
@@ -240,13 +255,55 @@ fn trash_timing_of_many_small_files_one_by_one_and_in_batches() {
 
     let batched = Drive::new("timing-batched");
     let sources = batched.files("folder", count);
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let notes = batched.trashed(&sources);
     let together = started.elapsed();
 
     assert!(problems(&notes).is_empty());
     assert_eq!(batched.names_in("files").len(), count);
     eprintln!("{count} items: one by one {alone:.2?}, in batches {together:.2?}");
+}
+
+#[test]
+fn a_paused_batch_keeps_no_info_file_and_trashes_every_item_after_resume() {
+    let drive = Drive::new("paused");
+    let sources = drive.files("folder", 5);
+    let pause = PauseGate::default();
+    let (paused, seen) = mpsc::channel();
+    let watcher = thread::spawn({
+        let pause = pause.clone();
+        let info = drive.trash().join("info");
+        move || {
+            seen.recv().unwrap();
+            let emptied = emptied_in_time(&info);
+            pause.resume();
+            emptied
+        }
+    });
+    let mut pausing = Some((pause.clone(), paused));
+    steps::on_synced(move || {
+        if let Some((pause, paused)) = pausing.take() {
+            pause.pause();
+            paused.send(()).unwrap();
+        }
+    });
+
+    let notes = noted_trashing_gated(
+        Some(TrashPlace::Drive {
+            top: drive.top.clone(),
+        }),
+        request(JobKind::Trash, sources.clone(), None),
+        None,
+        pause,
+        worker::run,
+    );
+    steps::on_synced(|| {});
+
+    assert!(watcher.join().unwrap(), "info files stayed while paused");
+    assert!(problems(&notes).is_empty(), "{:?}", problems(&notes));
+    assert_eq!(originals(notes), sources);
+    assert_eq!(drive.names_in("info"), info_names(5));
+    assert_eq!(drive.names_in("files").len(), 5);
 }
 
 #[test]

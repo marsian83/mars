@@ -56,6 +56,11 @@ impl PauseGate {
         self.0.1.notify_all();
     }
 
+    #[must_use]
+    pub fn is_paused(&self) -> bool {
+        *self.paused()
+    }
+
     pub fn wake(&self) {
         self.0.1.notify_all();
     }

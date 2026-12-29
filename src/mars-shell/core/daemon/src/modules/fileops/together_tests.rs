@@ -100,6 +100,50 @@ fn undoing_a_copy_of_many_writes_their_info_files_together() {
 }
 
 #[test]
+fn undo_after_a_cancel_between_renames_brings_back_just_the_moved_files() {
+    let folders = Folders::new("cancel-midway", 6);
+    let from = folders.scratch.join("from");
+    let sources: Vec<_> = (0..6).map(|item| from.join(name(item))).collect();
+    let sources: Vec<&std::path::Path> = sources.iter().map(std::path::PathBuf::as_path).collect();
+    let (work, mut noted, owner) =
+        tests::work(tests::request(JobKind::Trash, &sources, None), None);
+    let work = work.trashing_into(folders.place());
+    let stop = owner.flag();
+    let mut moved = 0;
+    steps::on_moved(move || {
+        moved += 1;
+        if moved == 3 {
+            stop.set();
+        }
+    });
+
+    worker::run(&work);
+    steps::on_moved(|| {});
+
+    assert_eq!(names_in(&from).len(), 3);
+    assert_eq!(folders.trashed_names("info"), 3);
+    let mut notes = Vec::new();
+    while let Ok((_, note)) = noted.try_recv() {
+        notes.push(note);
+    }
+    let plan = UndoPlan {
+        undoes: Some(JobKind::Trash),
+        items: undoable(notes),
+    };
+    let undone = noted_trashing_into(
+        Some(folders.place()),
+        request(JobKind::Undo, Vec::new(), None),
+        Some(plan),
+        worker::run,
+    );
+
+    assert!(problems(&undone).is_empty(), "{:?}", problems(&undone));
+    assert_eq!(names_in(&from).len(), 6);
+    assert_eq!(folders.trashed_names("files"), 0);
+    assert_eq!(folders.trashed_names("info"), 0);
+}
+
+#[test]
 fn a_cancel_while_info_files_are_written_leaves_every_file_where_it_was() {
     let folders = Folders::new("cancel", 10);
     let sources = (0..10).map(|item| folders.scratch.join("from").join(name(item)));

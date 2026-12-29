@@ -106,7 +106,8 @@ hard link), the entry is renamed back and `exists` answers; if that rename back 
   `syncfs` is faster when idle but waits on every other writer of the drive). Every item of a
   batch holds its info file open, so the batch size stays well under the 1024 soft fd limit with
   several jobs at once. Then the renames
-  run in order, with cancel and pause checked before each. A batch ends early at an item whose info file can't be written, so earlier
+  run in order, with cancel and pause checked before each; either one drops the rest of the
+  batch, so a paused job holds no file open, and Resume records them again. A batch ends early at an item whose info file can't be written, so earlier
   items still move before its error. A crash between the sync and the renames leaves info
   files without entries: not rows, removed by Empty (trash/CONTEXT.md). A `Recorded` dropped
   without moving (a halt, a failed sync or rename, the rest of a batch after a failure) removes

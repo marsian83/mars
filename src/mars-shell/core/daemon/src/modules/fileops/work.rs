@@ -309,6 +309,11 @@ impl Work {
         Ok(())
     }
 
+    #[must_use]
+    pub(super) fn is_held_up(&self) -> bool {
+        self.pause.is_paused() || self.stop.is_set()
+    }
+
     pub(super) fn enter(&self, phase: Phase) {
         self.send(Note::Entered(phase));
     }

@@ -181,12 +181,16 @@ pub(super) fn trash_all(work: &Work) -> Result<(), Halt> {
     while !left.is_empty() {
         work.checkpoint()?;
         let mut batch = recorded_batch(work, &table, left);
-        left = &left[batch.len()..];
         trash::made_durable(batch.iter_mut().filter_map(|(_, step)| step.recorded()));
+        let mut done = 0;
         for (path, step) in batch {
-            work.checkpoint()?;
+            if work.is_held_up() {
+                break;
+            }
             settled(work, path, step)?;
+            done += 1;
         }
+        left = &left[done..];
     }
     Ok(())
 }
