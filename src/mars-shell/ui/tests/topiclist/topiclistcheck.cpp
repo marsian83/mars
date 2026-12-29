@@ -441,6 +441,18 @@ private Q_SLOTS:
         QCOMPARE(kept.rows()->count(), 0);
     }
 
+    void aRowThatDropsFarDownIsOneMove()
+    {
+        KeptRows kept;
+        const QAbstractItemModelTester tester(kept.rows());
+        snap(rows(0, 80));
+        kept.setFrom(topic->rows());
+        QSignalSpy moved(kept.rows(), &RowModel::rowsMoved);
+        patch({move(0, 79)});
+        QCOMPARE(moved.count(), 1);
+        QCOMPARE(kept.rows()->all(), topic->list());
+    }
+
     void anyListTurnsIntoAnyOther()
     {
         QRandomGenerator random(1);

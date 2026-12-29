@@ -196,6 +196,9 @@ void RowModel::orderAs(const QList<QVariantMap> &wanted)
     QHash<QString, int> unplaced;
     for (const QVariantMap &row : std::as_const(m_rows))
         ++unplaced[listIdOf(row)];
+    QHash<QString, int> wantedAt;
+    for (int at = 0; at < wanted.size(); ++at)
+        wantedAt.insert(listIdOf(wanted.at(at)), at);
     for (int at = 0; at < wanted.size(); ++at) {
         const QString id = listIdOf(wanted.at(at));
         if (unplaced.value(id) == 0) {
@@ -207,6 +210,13 @@ void RowModel::orderAs(const QList<QVariantMap> &wanted)
             continue;
         }
         --unplaced[id];
+        if (at + 1 < m_rows.size() && listIdOf(m_rows.at(at)) != id &&
+            listIdOf(m_rows.at(at + 1)) == id) {
+            const int home =
+                std::min(wantedAt.value(listIdOf(m_rows.at(at))), int(m_rows.size()) - 1);
+            if (home > at + 1)
+                shiftRow(at, home);
+        }
         int from = at;
         while (listIdOf(m_rows.at(from)) != id)
             ++from;
