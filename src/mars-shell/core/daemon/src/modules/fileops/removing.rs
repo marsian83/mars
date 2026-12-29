@@ -149,7 +149,7 @@ fn removed_if_chosen(
 }
 
 fn not_the_chosen_item(work: &Work, path: &Path, now: &Fingerprint) -> Option<&'static str> {
-    match work.request.print_of(path) {
+    match work.print_of_chosen(path) {
         Some(chosen) if chosen.same_item(now) => None,
         Some(_) => Some("Another item has its name now, so it was left as it is"),
         None => {

@@ -1,4 +1,5 @@
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,6 +22,7 @@ use super::job::{
 use super::journal::{self, Journal};
 use super::progress::Progress;
 use super::undo::{UndoPlan, Undoable};
+use crate::util::fingerprint::Fingerprint;
 use crate::util::jobs::{PauseGate, StopFlag};
 use crate::util::send_if_listening;
 use crate::util::wire_path;
@@ -69,6 +71,7 @@ pub(super) struct Work {
     pub runtime: Option<Handle>,
     pub unlocked: Unlocked,
     mounts: OnceCell<MountTable>,
+    chosen: OnceCell<HashMap<PathBuf, Fingerprint>>,
     #[cfg(test)]
     trashes_into: Option<TrashPlace>,
     #[cfg(test)]
@@ -106,6 +109,7 @@ impl Work {
             runtime: None,
             unlocked: Unlocked::default(),
             mounts: OnceCell::new(),
+            chosen: OnceCell::new(),
             #[cfg(test)]
             trashes_into: None,
             #[cfg(test)]
@@ -155,6 +159,16 @@ impl Work {
     pub(super) fn calling_at_trash_step(mut self, hook: impl Fn() + Send + 'static) -> Work {
         self.at_trash_step = Some(Box::new(hook));
         self
+    }
+
+    pub(super) fn print_of_chosen(&self, source: &Path) -> Option<&Fingerprint> {
+        let chosen = self.chosen.get_or_init(|| {
+            let prints = self.request.prints.iter().rev();
+            prints
+                .map(|chosen| (chosen.source.clone(), chosen.print))
+                .collect()
+        });
+        chosen.get(source)
     }
 
     pub(super) fn usable_trash(&self, path: &Path) -> Result<Usable, Untrashable> {

@@ -224,14 +224,6 @@ impl Request {
     }
 
     #[must_use]
-    pub(super) fn print_of(&self, source: &Path) -> Option<&Fingerprint> {
-        self.prints
-            .iter()
-            .find(|chosen| chosen.source == source)
-            .map(|chosen| &chosen.print)
-    }
-
-    #[must_use]
     pub(super) fn landed_as(&self, source: &Path) -> Option<&LandedAs> {
         self.partly_landed
             .iter()
