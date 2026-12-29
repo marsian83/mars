@@ -77,6 +77,8 @@ alias gctm='mars-helper-git-date-commit'
 #   →              Accept the grey suggestion
 #   ↑              Bring back what you typed before
 #   Ctrl+R         Search everything you’ve typed before
+#   Ctrl+T         Find a file and add its name to the line
+#   Alt+C          Find a folder and go to it
 #   Ctrl+C         Stop what’s running
 #   Ctrl+Shift+C   Copy the selected text
 #   Ctrl+Shift+V   Paste

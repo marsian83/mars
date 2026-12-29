@@ -17,7 +17,7 @@ setopt hist_find_no_dups
 # Completion configuration
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
-zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls --color $realpath'
+zstyle ':fzf-tab:complete:(cd|z):*' fzf-preview 'ls --color $realpath'
 zstyle ':completion:*' menu no
 
 # Colours: the terminal's own 16 are the theme's (mars-theme writes them for Ghostty, and
@@ -72,6 +72,11 @@ if [[ -r $ZSH/oh-my-zsh.sh ]]; then
 else
   autoload -Uz compinit && compinit
 fi
+
+# fzf's keys (Ctrl+R history, Ctrl+T file, Alt+C folder): after Oh My Zsh, which binds Ctrl+R
+# itself. Not `fzf --zsh`, which would also take Tab from fzf-tab. Only with a terminal: without one
+# the file prints an error
+[[ -t 0 && -r /usr/share/fzf/key-bindings.zsh ]] && source /usr/share/fzf/key-bindings.zsh
 
 # Mars's scripts, then what pip, pipx and cargo install for this account, which comes first
 export PATH="${MARS_PREFIX:-/usr}/lib/mars/bin:$PATH"
