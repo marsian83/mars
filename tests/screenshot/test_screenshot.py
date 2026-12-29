@@ -32,7 +32,7 @@ out=${@: -1}
 STUBS = {
     "grim": GRIM.replace("%SIZE%", str(PICTURE_BYTES)),
     "hyprpicker": 'echo $$ >"$RIG/freeze"\nexec sleep 30',
-    "hyprctl": """[ "$1" = layers ] && echo 'namespace: hyprpicker'
+    "hyprctl": """[ "$1" = layers ] && [ -s "$RIG/freeze" ] && echo 'namespace: hyprpicker'
 [ "$2" = monitors ] && echo '[{"name":"A-1","focused":true,"activeWorkspace":{"id":1}}]'
 true""",
     "slurp": "echo '10,20 300x200'",
