@@ -57,7 +57,7 @@ BarCard {
                 indent: true
                 iconNames: modelData.icons ?? null
                 title: modelData.title ?? ""
-                sub: popup.missed === modelData.id ? "Its window wasn't found" : (modelData.short ?? "")
+                sub: popup.missed === modelData.id ? (modelData.from_afar ? "Couldn't open it in your browser" : "Its window wasn't found") : (modelData.short ?? "")
                 subTone: "attention"
                 clickable: true
                 onClicked: popup.go(modelData)

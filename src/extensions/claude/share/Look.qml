@@ -16,4 +16,11 @@ QtObject {
     readonly property int windowMissedMs: 2500
     readonly property int waveAfterMs: 320
     readonly property int workingMark: 18
+    readonly property int remoteFoldersMax: 380
+    readonly property int usageBarWidth: 54
+    readonly property string glyphRemoteControl: "\u{F0454}"
+    readonly property string glyphUsage: "\u{F029A}"
+    function levelColour(level: string): color {
+        return Kit.tokens.batteryTone(level === "warning", level === "critical")
+    }
 }

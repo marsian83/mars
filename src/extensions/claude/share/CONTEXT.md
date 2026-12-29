@@ -3,7 +3,8 @@
 Loaded by the shell from the manifest's `[[ui]]` entries: `ClaudeItem.qml` (the bar item),
 `Claude.qml` (the panel) and `ClaudePopup.qml` (the card under the item). They import only
 QtQuick and `Mars.Kit` (`tools/extensioncheck.py`), and reach the program through `Extension`:
-topics `ext.topic("sessions")` and `ext.topic("summary")`, the card's `ext.topic("popup")`,
+topics `ext.topic("sessions")`, `ext.topic("summary")`, `ext.topic("remote_control")` and
+`ext.topic("usage")`, the card's `ext.topic("popup")`,
 commands `ext.call`.
 
 - `Look.qml` holds every number the parts share; a size in the bar is `Kit.tokens.barSized`, so
@@ -12,6 +13,10 @@ commands `ext.call`.
   its group.
 - The tooltip's step lines refresh only while it shows: the item sets `ext.claude.tooltip`
   shown on hover. A right click jumps to the session at the top.
+- `RemotePage.qml` and `UsagePage.qml` are the panel's two subpages. Every word that depends on
+  state comes from the program; the pages hold only the fixed ones.
+- The bar item also shows the percentage of the highest limit once the program publishes it (`usage.bar`),
+  and a red Clawd while signed out, even with no session.
 - The panel never sends `later` on open: the program sees `ext.claude.panel` shown.
 - The card only shows while the program publishes `popup`. The program decides when (covered,
   fullscreen, already asking at start); the card draws the rows it names.

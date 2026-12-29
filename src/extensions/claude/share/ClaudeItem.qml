@@ -6,8 +6,10 @@ Reveal {
     id: reveal
 
     readonly property var summary: summaryTopic.data
+    readonly property var usage: usageTopic.data
+    readonly property bool signedOut: !!remoteTopic.data.signed_out
 
-    open: (summary.count ?? 0) > 0
+    open: (summary.count ?? 0) > 0 || signedOut
     keepRoom: false
     roomBefore: look.barClawdGap
 
@@ -24,6 +26,8 @@ Reveal {
     Extension { id: ext }
     Look { id: look }
     Topic { id: summaryTopic; name: ext.topic("summary") }
+    Topic { id: usageTopic; name: ext.topic("usage") }
+    Topic { id: remoteTopic; name: ext.topic("remote_control") }
     Topic { id: sessions; name: ext.topic("sessions") }
 
     BarModule {
@@ -33,7 +37,8 @@ Reveal {
             Clawd {
                 size: look.barClawd
                 mode: reveal.summary.state ?? "quiet"
-                color: mode === "needs" ? look.clawdColour
+                color: reveal.signedOut ? Kit.theme.red
+                     : mode === "needs" ? look.clawdColour
                      : mode === "working" ? Kit.theme.fg
                      : Kit.theme.alpha(Kit.theme.fg, Kit.tokens.secondaryAlpha)
                 Behavior on color { ColorAnimation { duration: Kit.tokens.stateMs } }
@@ -49,6 +54,9 @@ Reveal {
                 }
             }
         }
+        hasText: !!reveal.usage.bar
+        text: reveal.usage.bar ?? ""
+        textColor: look.levelColour(reveal.usage.level ?? "")
         tooltip: reveal.summary.tooltip ?? ""
         leftClick: () => ext.toggle("panel")
         rightClick: () => reveal.jumpToTop()
