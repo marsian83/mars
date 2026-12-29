@@ -74,11 +74,12 @@ impl Picture {
             return Err(PictureError::Depth);
         }
         let (width, height) = (fields[0], fields[1]);
-        let size = width * height * RGB;
-        if bytes.len() < start + size {
-            return Err(PictureError::Short);
-        }
-        bytes.truncate(start + size);
+        let end = width
+            .checked_mul(height)
+            .and_then(|pixels| pixels.checked_mul(RGB)?.checked_add(start))
+            .filter(|&end| end <= bytes.len())
+            .ok_or(PictureError::Short)?;
+        bytes.truncate(end);
         bytes.drain(..start);
         Ok(Picture {
             width,
@@ -236,6 +237,14 @@ mod tests {
             Picture::from_ppm(picture.to_ppm()).unwrap().rgb,
             picture.rgb
         );
+    }
+
+    #[test]
+    fn a_size_the_file_has_no_room_for_is_refused() {
+        for head in ["P6\n9 9\n255\n", "P6\n9999999999999 9999999999999\n255\n"] {
+            let read = Picture::from_ppm(head.as_bytes().to_vec());
+            assert!(matches!(read, Err(PictureError::Short)), "{head:?}");
+        }
     }
 
     #[test]

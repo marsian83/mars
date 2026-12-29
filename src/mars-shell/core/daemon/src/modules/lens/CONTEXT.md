@@ -33,7 +33,9 @@ Reading ones work in a dev core: `lens.open` (grab, answer `shot`), `lens.close`
 `lens.select {x,y,w,h}`, `lens.pick {first,last}` (screen word indices), `lens.clear`,
 `lens.section {x,y}` (answer `{box: [x,y,w,h] | null}`: a tap), `lens.translate {text,
 language}`, `lens.translate_screen {language?}` (none: off), `lens.language {code}` (kept in
-`~/.local/state/mars/lens.json`). Acting ones (refused when observing): `lens.copy {text}`,
+`~/.local/state/mars/lens.json`), `lens.read_picture {path}` (a PPM file: answer `{text}`, empty when
+there is none; at most 64 MB, two at a time; needs no open lens, and runs beside whatever is open: Zen copies an image's words with
+it, `share/mars/browser`). Acting ones (refused when observing): `lens.copy {text}`,
 `lens.copy_image`, `lens.save`, `lens.search {text}`, `lens.image_search`,
 `lens.open_link {url}`. Links open through `spawn.open`, notes through `notify.post`. Commands
 are never merged (`latest_key` is none): a select and the copy right after it must both run, in

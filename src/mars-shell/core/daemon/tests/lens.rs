@@ -39,3 +39,21 @@ fn only_the_shell_opens_lens_so_no_other_client_gets_the_screen() {
     shell.call("lens.close", json!({})).unwrap().unwrap();
     std::fs::remove_file(&screen).unwrap();
 }
+
+#[test]
+fn a_picture_no_file_holds_is_refused_and_a_blank_one_has_no_words() {
+    let core = Core::start_with(&["--modules", "lens"], &[]);
+    let mut browser = core.client(Role::Ctl);
+    let missing = json!({"path": "/nonexistent.ppm"});
+    let refused = browser.call("lens.read_picture", missing).unwrap();
+    assert_eq!(refused.unwrap_err().code, "failed");
+    let endless = json!({"path": "/dev/zero"});
+    let refused = browser.call("lens.read_picture", endless).unwrap();
+    assert_eq!(refused.unwrap_err().code, "bad_request");
+    let blank = tiny_screen("blank");
+    let read = browser
+        .call("lens.read_picture", json!({"path": blank}))
+        .unwrap();
+    assert_eq!(read.unwrap(), json!({"text": ""}));
+    std::fs::remove_file(&blank).unwrap();
+}

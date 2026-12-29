@@ -3,9 +3,11 @@ use std::sync::Arc;
 use mars_core_proto::Role;
 use serde_json::{Value, json};
 use tokio::fs;
+use tokio::sync::Semaphore;
 
 use super::acts;
 use super::language;
+use super::ocr;
 use super::picture::{self, Picture};
 use super::sections::SectionFinder;
 use super::selection::{self, Chosen, Selection};
@@ -14,6 +16,9 @@ use super::shot::{self, Area};
 use super::translate;
 use crate::mailbox::{Cmd, CmdError};
 use crate::util::xdg;
+
+const LARGEST_PICTURE_BYTES: u64 = 64 << 20;
+static READING_FILES: Semaphore = Semaphore::const_new(2);
 
 fn number(args: &Value, key: &str) -> Result<f64, CmdError> {
     args.get(key)
@@ -55,8 +60,30 @@ async fn cropped(shot: Arc<shot::Shot>, area: Area) -> Result<Picture, CmdError>
         .map_err(|e| failed(&e))
 }
 
+async fn text_in_file(args: &Value) -> Result<Value, CmdError> {
+    let path = text(args, "path")?;
+    let _turn = READING_FILES.acquire().await.map_err(|e| failed(&e))?;
+    let file = fs::metadata(path).await.map_err(|e| failed(&e))?;
+    if !file.is_file() || file.len() > LARGEST_PICTURE_BYTES {
+        return Err(CmdError::bad_request(
+            "path: a PPM file of at most 64 MB".into(),
+        ));
+    }
+    let bytes = fs::read(path).await.map_err(|e| failed(&e))?;
+    let picture = tokio::task::spawn_blocking(move || Picture::from_ppm(bytes))
+        .await
+        .map_err(|e| failed(&e))?
+        .map_err(|e| failed(&e))?;
+    let words = ocr::read(Arc::new(picture)).await.map_err(|e| failed(&e))?;
+    Ok(json!({"text": ocr::text_of(&words)}))
+}
+
 impl Lens {
     pub(super) async fn command(&mut self, cmd: Cmd) {
+        if cmd.verb == "lens.read_picture" {
+            tokio::spawn(async move { cmd.reply.send(text_in_file(&cmd.args).await) });
+            return;
+        }
         let answer = match cmd.verb.as_str() {
             "lens.open" if cmd.from.role != Some(Role::Ui) => Err(CmdError::denied(
                 "only the shell opens lens: its picture is shown, never handed out".into(),
