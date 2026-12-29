@@ -15,8 +15,9 @@ Item {
 
     readonly property var note: ({ app: "WhatsApp", summary: "Mom", body: "Did you eat? Call me when you are free", ts: Clock.minute * 60000,
         actions: [["reply", "Reply"], ["read", "Mark read"]] })
+    readonly property int dockReach: dockTopic.data.shown ? Tokens.dockSlab + Tokens.dockEdge : 0
     readonly property rect usable: Qt.rect(Tokens.hyprGapsOut, Tokens.barReach + Tokens.hyprGapsOut,
-        width - 2 * Tokens.hyprGapsOut, height - Tokens.barReach - 2 * Tokens.hyprGapsOut)
+        width - 2 * Tokens.hyprGapsOut, height - Tokens.barReach - dockReach - 2 * Tokens.hyprGapsOut)
     readonly property real splitX: usable.x + Math.round(usable.width * Tokens.deskSplit)
     readonly property real splitY: usable.y + Math.round(usable.height / 2)
     readonly property rect codeRect: Qt.rect(usable.x, usable.y, splitX - Tokens.hyprGapsIn - usable.x, usable.height)

@@ -18,7 +18,8 @@ Item {
 
     ShaderEffectSource {
         id: seenBehind
-        visible: false
+        width: standIn.width
+        height: standIn.height
         sourceItem: standIn.blurs ? standIn.behind : null
         sourceRect: standIn.seen
         textureSize: Qt.size(Math.max(1, Math.round(standIn.width)), Math.max(1, Math.round(standIn.height)))
@@ -30,7 +31,6 @@ Item {
         width: standIn.width
         height: standIn.height
         source: seenBehind
-        hidesSource: false
         sigma: standIn.blur * standIn.blurMostShare * standIn.behind.width
         shrink: standIn.blurShrink
     }
