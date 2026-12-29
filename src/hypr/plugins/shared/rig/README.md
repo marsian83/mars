@@ -37,6 +37,7 @@ make -C ../../mars-swipe                       # build the plugin(s) first
   |---|---|
   | `a X Y` | move there at once |
   | `d` / `u` | left button down / up |
+  | `dr` / `ur` | right button down / up |
   | `s MS` | wait |
   | `g X Y MS N` | glide from where it is to X,Y over MS ms in N even steps |
   | `r DX DY MS N` | move by DX,DY over MS ms in N even relative steps |

@@ -1,4 +1,4 @@
-// A scripted virtual pointer for the rig: stdin lines move it, press and release the left button, wait, glide and scroll (README.md).
+// A scripted virtual pointer for the rig: stdin lines move it, press and release its buttons, wait, glide and scroll (README.md).
 #define _POSIX_C_SOURCE 200809L
 #include <linux/input-event-codes.h>
 #include <stdio.h>
@@ -53,8 +53,8 @@ static void moveTo(double x, double y) {
     wl_display_flush(display);
 }
 
-static void press(int down) {
-    zwlr_virtual_pointer_v1_button(pointer, nowMs(), BTN_LEFT, down ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
+static void press(int down, int right) {
+    zwlr_virtual_pointer_v1_button(pointer, nowMs(), right ? BTN_RIGHT : BTN_LEFT, down ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
     zwlr_virtual_pointer_v1_frame(pointer);
     wl_display_flush(display);
 }
@@ -119,7 +119,7 @@ static void run(const char* line) {
     if (sscanf(line, "a %lf %lf", &x, &y) == 2)
         moveTo(x, y);
     else if (line[0] == 'd' || line[0] == 'u')
-        press(line[0] == 'd');
+        press(line[0] == 'd', line[1] == 'r');
     else if (sscanf(line, "s %lf", &ms) == 1)
         sleepMs(ms);
     else if (sscanf(line, "g %lf %lf %lf %d", &x, &y, &ms, &steps) == 4)
