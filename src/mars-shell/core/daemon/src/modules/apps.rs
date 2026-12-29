@@ -24,6 +24,7 @@ use crate::util::inotify::{Inotify, dir_changes};
 
 mod installed;
 mod tinted_icons;
+mod web_app;
 
 const TOPIC: &str = "apps";
 const ZEN_PROGRAM: &str = "zen-browser";
@@ -39,7 +40,7 @@ const BROWSER_SWITCHES: [&str; 3] = [FOLLOW_THEME, TRANSLUCENT, SITES];
 const SITE: &str = "site";
 const FEATURE: &str = "feature";
 const FEATURES_BROWSER: &str = "zen-browser";
-const BROWSER_FEATURE_IDS: [&str; 7] = [
+const BROWSER_FEATURE_IDS: [&str; 8] = [
     "picture_in_picture",
     "automatic_picture_in_picture",
     "pull_to_reload",
@@ -47,6 +48,7 @@ const BROWSER_FEATURE_IDS: [&str; 7] = [
     "finished_downloads",
     "sign_in_codes",
     "copy_image_text",
+    "web_apps",
 ];
 const SITES_FOLDER: &str = "browser-sites";
 const SITE_EXTENSION: &str = "css";
@@ -106,6 +108,7 @@ impl Module for Apps {
                         }
                         "apps.scroll_to_top" => look.set(&ctx, cmd, scroll_to_top_change).await,
                         "apps.theme_apps" => look.set(&ctx, cmd, theme_apps_change).await,
+                        "apps.remove_web_app" => web_app::remove(&ctx, cmd).await,
                         "apps.icon_color" => look.set_icon_color(&ctx, cmd).await,
                         verb => cmd
                             .reply

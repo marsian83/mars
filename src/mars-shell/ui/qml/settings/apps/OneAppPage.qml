@@ -46,6 +46,13 @@ SettingsSubpage {
                         onCancelled: subpage.removal.cancel()
                     },
                     Button {
+                        id: removeWebAppButton
+                        objectName: "apps.remove_web_app"
+                        visible: subpage.app.from === "web"
+                        text: "Remove…"
+                        onClicked: subpage.menu.confirm(removeWebAppButton, "Remove", `Remove ${subpage.app.name}? You stay signed in to the site in Zen.`, () => subpage.changes.removeWebApp(subpage.app))
+                    },
+                    Button {
                         objectName: "apps.open"
                         text: "Open"
                         filled: true

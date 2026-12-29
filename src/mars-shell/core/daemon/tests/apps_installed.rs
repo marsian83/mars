@@ -15,7 +15,7 @@ use common::{Core, LONG_WAIT, eventually, is_published_snap, remove_dir_if_prese
 use mars_core_proto::Role;
 use mars_core_proto::client::Client;
 use mars_core_proto::mirror::Mirror;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const TOPIC: &str = "apps.installed";
 const LONGER_THAN_CORE_WAITS: Duration = Duration::from_millis(600);
@@ -35,9 +35,13 @@ impl Machine {
     }
 
     fn core(&self) -> Core {
+        self.core_with(&["--modules", "apps", "--observe"])
+    }
+
+    fn core_with(&self, args: &[&str]) -> Core {
         let path = |name: &str| self.root.join(name).to_str().unwrap().to_string();
         Core::start_with(
-            &["--modules", "apps", "--observe"],
+            args,
             &[
                 ("MARS_STORE_PACMAN_DB", &path("pacman")),
                 ("XDG_DATA_DIRS", &path("share")),
@@ -174,4 +178,36 @@ fn nothing_is_watched_while_nobody_follows() {
     eventually(LONG_WAIT, || inotify_queues(&core) > closed);
     client.unsub(&[TOPIC]).unwrap();
     eventually(LONG_WAIT, || inotify_queues(&core) == closed);
+}
+
+#[test]
+fn a_website_that_is_an_app_is_removed_by_its_launcher_and_nothing_else_is() {
+    let machine = Machine::new("web");
+    let core = machine.core_with(&["--modules", "apps"]);
+    let folder = machine.root.join("data/applications");
+    let site = "zen.webapp-6d652e08.desktop";
+    let text = "[Desktop Entry]\nType=Application\nName=Vimeo\nExec=\"/bin/sh\" \"-taskbar-tab\" \"6d652e08\"\n";
+    fs::write(folder.join(site), text).unwrap();
+    machine.launcher("data", "pad.webapp-1.desktop", "Pad");
+    let mut follower = Follower::of(&core);
+    follower.sees(&[("Pad", None), ("Vimeo", None)]);
+    let rows = follower.mirror.get(TOPIC).unwrap();
+    assert_eq!(
+        (rows[0]["from"].as_str(), rows[1]["from"].as_str()),
+        (Some("hand"), Some("web"))
+    );
+
+    let mut client = core.client(Role::Ctl);
+    for other in ["pad.webapp-1.desktop", "../zen.webapp-6d652e08.desktop"] {
+        let refused = client
+            .call("apps.remove_web_app", json!({"id": other}))
+            .unwrap();
+        assert_eq!(refused.unwrap_err().code, "not_found", "{other}");
+    }
+    client
+        .call("apps.remove_web_app", json!({"id": site}))
+        .unwrap()
+        .unwrap();
+    assert!(!folder.join(site).exists());
+    follower.sees(&[("Pad", None)]);
 }

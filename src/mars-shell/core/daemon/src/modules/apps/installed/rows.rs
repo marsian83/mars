@@ -4,6 +4,7 @@ use mars_pacman::{OwnPackages, shown_version};
 use serde_json::{Value, json};
 
 use super::super::themed_browser;
+use super::super::web_app::is_web_app;
 use super::packages::{Package, Packages};
 use crate::util::desktop::{AppIndex, Entry};
 use crate::util::steam::game;
@@ -103,6 +104,7 @@ impl Listing<'_> {
             "from": match package {
                 Some(_) => "package",
                 None if is_from_flatpak(entry) => "flatpak",
+                None if is_web_app(entry) => "web",
                 None => "hand",
             },
         })

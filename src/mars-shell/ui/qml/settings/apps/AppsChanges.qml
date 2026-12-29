@@ -31,6 +31,9 @@ QtObject {
     function setScrollToTop(place: string, done: var): void {
         host.run("apps.scroll_to_top", { place: place }, done)
     }
+    function removeWebApp(app: var): void {
+        host.runFor(`app.${app.id}`, "apps.remove_web_app", { id: app.id }, null)
+    }
     function open(app: var): void {
         host.launch("spawn.app", { desktop_id: app.id }, null)
     }

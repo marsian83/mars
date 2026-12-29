@@ -87,7 +87,7 @@ Item {
         return installed.filter(app => app.themed_browser)
     }
     function sourceOf(app: var): string {
-        return app.from === "package" ? `From ${app.package}` : app.from === "flatpak" ? "From Flatpak" : "Added by hand"
+        return app.from === "package" ? `From ${app.package}` : app.from === "flatpak" ? "From Flatpak" : app.from === "web" ? "From Zen" : "Added by hand"
     }
     function opensWords(app: var): string {
         const opened = rolesOf[app.id] ?? []
@@ -115,6 +115,8 @@ Item {
             return [facts, "Comes with Mars"].filter(words => words !== "").join(". ")
         if (app.from === "flatpak")
             return "Installed with Flatpak. Remove it there."
+        if (app.from === "web")
+            return "A website, in a window of its own"
         return app.from === "hand" ? "Added by hand. Delete its files to remove it." : facts
     }
 

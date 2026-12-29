@@ -32,3 +32,10 @@ and Always solid each keep their own topic (`handlers.defaults`, `startup.entrie
 4. Installed on purpose, or needed by a bundle (a package without files, such as a whole desktop's
    apps) that was: `asked`.
 5. Everything else: `with_others`.
+
+## Websites as apps (web_app.rs)
+
+Zen makes them (`share/mars/browser/features/web-apps.sys.mjs`): a launcher `zen.webapp-UUID.desktop`
+in the user's folder that starts Zen with `-taskbar-tab UUID`. Removing one here takes the launcher
+only. Zen keeps its own list and the icon, in its profile, which no other program may write while it
+runs; it lets go of an app whose launcher is gone the next time it starts, or when a site is made an app.
