@@ -21,6 +21,7 @@ const FILES = {
   scroll_to_top: "scroll-to-top.sys.mjs",
   send_to_device: "send-to-device.sys.mjs",
   sign_in_codes: "sign-in-codes.sys.mjs",
+  web_apps: "web-apps.sys.mjs",
 };
 
 // one that runs only with another, which is before it in FILES

@@ -29,9 +29,9 @@ hl.window_rule({
 -- App-specific tweaks
 -- lookupfor existing ones
 
--- the Firefox family: pages stay solid in front (Zen's sidebar is see-through by its own pref)
+-- the Firefox family, and a site that is an app of its own: pages stay solid in front (Zen's sidebar is see-through by its own pref)
 hl.window_rule({
-    match = { class = "^(zen|firefox|firefox-developer-edition|librewolf|floorp|waterfox)$" },
+    match = { class = "^(zen|firefox|firefox-developer-edition|librewolf|floorp|waterfox)(\\.webapp-.*)?$" },
     opacity = "1 override 1",
 })
 

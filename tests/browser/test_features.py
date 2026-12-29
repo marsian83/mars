@@ -6,8 +6,9 @@ import socket
 import subprocess
 import time
 import unittest
+from pathlib import Path
 
-from desktop import SCREEN, Desktop
+from desktop import SCREEN, ZEN, Desktop
 from marionette import eventually
 
 LONG = "<body style='margin:0;height:20000px;background:linear-gradient(#dde,#456)'><h1>A long page</h1>"
@@ -898,6 +899,249 @@ class SignInCodes(unittest.TestCase):
         desktop.core.tell_code("123456")
         time.sleep(0.5)
         self.assertEqual(browser.browser("return document.querySelectorAll('.mars-sign-in-code').length;"), 0)
+
+
+APP = """
+    const app = [...Services.wm.getEnumerator("navigator:browser")].find(
+        window => window.document.documentElement.hasAttribute("taskbartab") && !window.closed);
+"""
+INSTALL_AS_APP = """
+    const popup = document.getElementById("tabContextMenu");
+    popup.openPopup(gBrowser.selectedTab, "after_start", 0, 0, true);
+    await new Promise(shown => popup.addEventListener("popupshown", shown, { once: true }));
+    const item = popup.querySelector(".mars-install-as-app");
+    const label = !item.hidden && item.getAttribute("label");
+    // the tab goes, and with it what this script is asked through
+    if (label && arguments[0]) window.setTimeout(() => item.doCommand(), 100);
+    popup.hidePopup();
+    return label;
+"""
+
+
+def to_a_window(browser, of_an_app):
+    """Scripts run there from here on."""
+    for tab in browser.tabs():
+        browser.call("WebDriver:SwitchToWindow", {"handle": tab})
+        if browser.browser("return document.documentElement.hasAttribute('taskbartab');") == of_an_app:
+            return
+    raise AssertionError("no such window is open")
+
+
+class WebApps(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(self.remove_all)
+        browser.open(desktop.page("stays.html", "<p>stays in the browser</p>"))
+        desktop.page("inside.html", "<h1>inside</h1>", "vimeo.com")
+        self.site = desktop.page("mail.html", "<link rel=icon href='green.png'><h1>Mail</h1>", "vimeo.com")
+
+    @staticmethod
+    def remove_all():
+        to_a_window(browser, of_an_app=False)
+        browser.browser("""
+            const { TaskbarTabs } = ChromeUtils.importESModule("moz-src:///browser/components/taskbartabs/TaskbarTabs.sys.mjs");
+            const list = PathUtils.join(PathUtils.profileDir, "taskbartabs", "taskbartabs.json");
+            for (const window of Services.wm.getEnumerator("navigator:browser")) {
+                if (window.document.documentElement.hasAttribute("taskbartab")) window.close();
+            }
+            await new Promise(saved => window.setTimeout(saved, 1500));
+            for (const { id } of (await IOUtils.exists(list)) ? (await IOUtils.readJSON(list)).taskbarTabs : []) {
+                await TaskbarTabs.removeTaskbarTab(id);
+            }
+        """)
+        eventually(lambda: not desktop.launchers(), "the apps went")
+
+    @staticmethod
+    def apps():
+        return [window for window in desktop.windows() if ".webapp-" in window["class"]]
+
+    def make_app(self):
+        browser.open(self.site)
+        self.assertEqual(browser.browser(INSTALL_AS_APP, True), "Install as App")
+        (window,) = eventually(self.apps, "the app opened")
+        to_a_window(browser, of_an_app=False)
+        browser.until(APP + "return Boolean(app?.document.querySelector('.mars-web-app-strip'));", what="it has its strip")
+        eventually(desktop.launchers, "it has a launcher")
+        return window
+
+    def test_a_site_becomes_an_app_with_a_name_and_an_icon(self):
+        window = self.make_app()
+        (launcher,) = desktop.launchers()
+        self.assertEqual(window["class"], launcher.stem, "the dock finds the launcher by the window")
+        entry = dict(line.split("=", 1) for line in launcher.read_text().splitlines() if "=" in line)
+        self.assertEqual(entry["Name"], "Vimeo")
+        eventually(lambda: Path(entry["Icon"]).exists(), "its icon is there")
+        eventually(lambda: self.apps()[0]["title"] == "mail.html — Vimeo", "the browser's name isn't in its title")
+        self.assertEqual(browser.browser("return [...gBrowser.tabs].some(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);", self.site), False)
+        shown = browser.browser(APP + """
+            const seen = id => app.document.getElementById(id).getBoundingClientRect().width > 0;
+            return ["navigator-toolbox", "tabbrowser-tabpanels"].map(seen);
+        """)
+        self.assertEqual(shown, [False, True], "no sidebar beside the page")
+        desktop.shot("web-app")
+
+    def test_another_site_is_named_and_the_way_back_works(self):
+        self.make_app()
+        go = APP + "app.gBrowser.selectedBrowser.loadURI(Services.io.newURI(arguments[0]), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });"
+        says = APP + """
+            const strip = app.document.querySelector(".mars-web-app-strip");
+            return [strip.querySelector(".site").textContent, strip.checkVisibility({ opacityProperty: true }) && strip.getBoundingClientRect().bottom <= app.document.getElementById("tabbrowser-tabpanels").getBoundingClientRect().top + 1];
+        """
+        browser.browser(go, desktop.page("inside.html", "<h1>inside</h1>", "vimeo.com"))
+        time.sleep(1)
+        self.assertEqual(browser.browser(says), ["Vimeo", False])
+        browser.browser(go, desktop.page("away.html", "<h1>away</h1>", "www.youtube.com"))
+        eventually(lambda: browser.browser(says) == ["youtube.com", True], "it says where it is")
+        desktop.shot("web-app-away")
+        browser.browser(APP + "app.document.querySelector('.mars-web-app-strip .back').click();")
+        eventually(lambda: browser.browser(says) == ["Vimeo", False], "it is home again")
+
+    def test_a_site_that_is_an_app_goes_to_its_window(self):
+        window = self.make_app()
+        browser.open(self.site)
+        browser.browser(INSTALL_AS_APP, True)
+        time.sleep(3)
+        self.assertEqual([app["address"] for app in self.apps()], [window["address"]])
+        self.assertEqual(len(desktop.launchers()), 1)
+
+    def test_one_removed_elsewhere_can_be_made_again(self):
+        self.make_app()
+        browser.browser(APP + "app.close();")
+        eventually(lambda: not self.apps(), "it closed")
+        desktop.launchers()[0].unlink()
+        to_a_window(browser, of_an_app=False)
+        self.make_app()
+
+    def test_it_goes_back_to_the_browser(self):
+        self.make_app()
+        browser.browser(APP + "app.document.querySelector('#mars-web-app-menu menuitem').doCommand();")
+        eventually(lambda: not self.apps(), "its window closed")
+        browser.until("return [...gBrowser.tabs].some(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);", self.site, what="its page is a tab")
+        self.assertEqual(len(desktop.launchers()), 1, "it is still an app")
+
+    def test_its_menu_removes_it(self):
+        self.make_app()
+        to_a_window(browser, of_an_app=True)
+        # from here on only the question is asked about: anything else would dismiss it
+        browser.browser("window.setTimeout(() => document.querySelector('#mars-web-app-menu menuitem:last-child').doCommand(), 200);")
+        self.assertIn("Vimeo", eventually(browser.question, "it asks"))
+        desktop.shot("web-app-remove")
+        browser.call("WebDriver:AcceptAlert")
+        to_a_window(browser, of_an_app=False)
+        eventually(lambda: not self.apps() and not desktop.launchers(), "it went, launcher and all")
+
+    def test_what_cant_be_an_app_isnt_offered(self):
+        browser.browser("gBrowser.selectedTab = gBrowser.addTrustedTab('about:support');")
+        time.sleep(1)
+        self.assertFalse(browser.browser(INSTALL_AS_APP, False))
+
+
+class InstallOffer(unittest.TestCase):
+    CARD = "const card = gBrowser.selectedBrowser.closest('.browserStack').querySelector('.mars-install-card:not([leaving])');"
+    # longer than a page is watched before it is asked about
+    CONSIDERED = 10
+
+    def setUp(self):
+        self.addCleanup(WebApps.remove_all)
+        (desktop.pages / "app.webmanifest").write_text(json.dumps({
+            "name": "Red Planet Mail", "start_url": "/", "display": "standalone",
+            "icons": [{"src": "/green.png", "sizes": "640x360", "type": "image/png"}],
+        }))  # fmt: skip
+        self.forget()
+        self.known_for(5)
+
+    @staticmethod
+    def forget():
+        browser.browser("""
+            const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+            await PlacesUtils.history.clear();
+            Cc["@mozilla.org/content-pref/service;1"].getService(Ci.nsIContentPrefService2).removeAllDomains(null);
+        """)
+
+    @staticmethod
+    def known_for(visits):
+        browser.browser("""
+            const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+            const visits = Array.from({ length: arguments[1] }, (_, at) => ({ date: new Date(Date.now() - (at + 1) * 3600e3) }));
+            await PlacesUtils.history.insert({ url: arguments[0], visits });
+        """, desktop.page("known.html", "", "vimeo.com"), visits)
+
+    def visit(self, head="<link rel=manifest href=/app.webmanifest>"):
+        browser.open(desktop.page("pwa.html", head + "<link rel=icon href=green.png><h1>Mail</h1>", "vimeo.com"))
+
+    def card(self):
+        return browser.browser(self.CARD + "return card && [card.querySelector('.title').textContent, card.querySelector('.site').textContent];")
+
+    def assert_none(self):
+        time.sleep(self.CONSIDERED)
+        self.assertIsNone(self.card())
+
+    def test_a_site_that_works_as_an_app_is_offered_and_installed(self):
+        self.visit()
+        self.assertEqual(eventually(self.card, "it is offered"), ["Red Planet Mail", "vimeo.com"])
+        desktop.shot("install-offer")
+        browser.browser(self.CARD + "window.setTimeout(() => card.querySelector('.install').click(), 100);")
+        eventually(WebApps.apps, "the app opened")
+        eventually(desktop.launchers, "it has a launcher")
+        self.assertIn("Name=Red Planet Mail", desktop.launchers()[0].read_text())
+        to_a_window(browser, of_an_app=False)
+        browser.browser("Cc['@mozilla.org/content-pref/service;1'].getService(Ci.nsIContentPrefService2).removeAllDomains(null);")
+        self.visit()
+        self.assert_none()
+
+    def test_closed_it_doesnt_come_again(self):
+        self.visit()
+        eventually(self.card, "it is offered")
+        browser.browser(self.CARD + "card.querySelector('.close').click();")
+        eventually(lambda: self.card() is None, "it went")
+        browser.open(desktop.page("elsewhere.html", "<p>elsewhere</p>"))
+        self.visit()
+        self.assert_none()
+
+    def test_not_for_a_site_nobody_comes_back_to_or_that_is_a_page(self):
+        self.forget()
+        self.visit()
+        self.assert_none()
+        self.known_for(5)
+        self.visit(head="")
+        self.assert_none()
+
+    def test_it_goes_with_its_page(self):
+        self.visit()
+        eventually(self.card, "it is offered")
+        browser.open(desktop.page("elsewhere.html", "<p>elsewhere</p>"))
+        time.sleep(1)
+        self.assertEqual(browser.browser("return document.querySelectorAll('.mars-install-card').length;"), 0)
+
+
+class WebAppsAlone(unittest.TestCase):
+    """With a browser of its own, as it is closed and started again."""
+
+    def test_it_starts_by_itself_and_once(self):
+        own = Desktop(**{"zen.view.compact.enable-at-startup": False})
+        self.addCleanup(own.close)
+        own.start_bus()
+        other = own.page("other.html", "<p>a page</p>")
+        own.browser.open(own.page("index.html", "<h1>Mail</h1>", "vimeo.com").removesuffix("index.html"))
+        own.browser.browser(INSTALL_AS_APP, True)
+        (launcher,) = eventually(own.launchers, "it has a launcher")
+        to_a_window(own.browser, of_an_app=False)
+        own.browser.browser("window.setTimeout(() => Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit), 200);")
+        own.zen.wait(60)
+        own.browser.link.close()
+        own.browser = None
+        classes = lambda: sorted(window["class"] for window in own.windows())
+
+        own.zen = own.launch(launcher)
+        eventually(lambda: classes() == [launcher.stem], "the app alone, and nothing of the browser", 60)
+        sockets = own.runtime / "mars-browser/zen"
+        eventually(lambda: sockets.exists() and list(sockets.iterdir()), "Mars's part runs in it")
+        own.shot("web-app-alone")
+        subprocess.run([ZEN, "--profile", str(own.home / "profile"), other], env=own.env, timeout=30)
+        eventually(lambda: classes() == ["zen", launcher.stem], "a link opens in the browser")
+        self.assertEqual(json.loads(own.rig("h", "-j", "activewindow"))["class"], "zen")
+        own.launch(launcher).wait(30)
+        eventually(lambda: json.loads(own.rig("h", "-j", "activewindow"))["class"] == launcher.stem, "it came to the front")
+        self.assertEqual(classes(), ["zen", launcher.stem], "and there is still one")
 
 
 class AutomaticPictureInPicture(unittest.TestCase):

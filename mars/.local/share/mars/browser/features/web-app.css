@@ -1,0 +1,126 @@
+/* The window of a website that is an app (web-app-window.sys.mjs). The colours are the theme's
+ * (theme/templates/zen.css), the browser's own while it isn't followed. A user sheet, so that it is
+ * there before the window is: hence the !important. */
+
+/* the browser's own way to make one: its words are about a taskbar */
+#taskbar-tabs-button {
+  display: none !important;
+}
+
+:root[taskbartab] {
+  /* tabs, spaces and the address bar: an app has none of them */
+  & #navigator-toolbox,
+  & #zen-sidebar-splitter {
+    display: none !important;
+  }
+
+  & #zen-appcontent-navbar-container > :not(.mars-web-app-strip) {
+    display: none !important;
+  }
+
+  &:not([zen-compact-mode="true"]) #zen-appcontent-navbar-wrapper,
+  &[mars-away] #zen-appcontent-navbar-wrapper {
+    height: var(--zen-toolbar-height, 34px) !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+
+    & > #zen-appcontent-navbar-container {
+      opacity: 1 !important;
+    }
+  }
+
+  &[inDOMFullscreen="true"] #zen-appcontent-navbar-wrapper {
+    height: 0 !important;
+    visibility: collapse !important;
+  }
+}
+
+.mars-web-app-strip {
+  --ink: var(--mars-fg, var(--toolbox-textcolor, currentColor));
+
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  height: var(--zen-toolbar-height, 34px);
+  padding: 0 8px;
+  color: var(--ink);
+  font: menu;
+  -moz-window-dragging: drag;
+
+  & .site {
+    flex: 1;
+    overflow: hidden;
+    font-size: 13px;
+    opacity: 0.7;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :root[mars-away] & .site {
+    font-weight: 600;
+    opacity: 1;
+  }
+
+  & button {
+    appearance: none;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    -moz-window-dragging: no-drag;
+    transition: background-color 120ms ease-out;
+
+    &::before {
+      content: "";
+      width: 16px;
+      height: 16px;
+      background: var(--icon) center / 16px no-repeat;
+      -moz-context-properties: fill, fill-opacity;
+      fill: currentColor;
+    }
+
+    &:hover {
+      background: color-mix(in srgb, var(--ink) 12%, transparent);
+    }
+
+    &:disabled {
+      background: transparent;
+      opacity: 0.35;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--mars-accent, var(--zen-primary-color));
+      outline-offset: -2px;
+    }
+  }
+
+  & .back {
+    --icon: url("chrome://browser/skin/back.svg");
+  }
+
+  & .forward {
+    --icon: url("chrome://browser/skin/forward.svg");
+  }
+
+  & .reload {
+    --icon: url("chrome://global/skin/icons/reload.svg");
+  }
+
+  & .more {
+    --icon: url("chrome://global/skin/icons/more.svg");
+  }
+
+  & .close {
+    --icon: url("chrome://global/skin/icons/close.svg");
+  }
+}

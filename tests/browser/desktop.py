@@ -4,6 +4,7 @@ test pages, and a stand-in for mars-core. Nothing of the person's own is read or
 
 import json
 import os
+import shlex
 import shutil
 import socket
 import subprocess
@@ -173,6 +174,7 @@ class Desktop:
         self.pages.mkdir()
         self.browser: Marionette | None = None
         self.zen: subprocess.Popen | None = None
+        self.bus: subprocess.Popen | None = None
         self.server: ThreadingHTTPServer | None = None
         try:
             self._start()
@@ -250,7 +252,7 @@ class Desktop:
         prefix.mkdir(parents=True)
         shutil.copytree(HOOK, prefix / "browser")
         self.log = self.folder / "zen.log"
-        env = {
+        self.env = env = {
             "HOME": str(self.home),
             "PATH": "/usr/bin",
             "LANG": "C.UTF-8",
@@ -266,6 +268,26 @@ class Desktop:
             self.zen = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
         # a machine busy with builds takes most of a minute to start it
         self.browser = Marionette(port, timeout=90)
+
+    def start_bus(self) -> None:
+        """A second Zen finds the one that runs over a bus. This one starts no programs."""
+        address = f"unix:path={self.runtime}/bus"
+        settings = self.folder / "bus.conf"
+        settings.write_text(
+            f"<busconfig><type>session</type><listen>{address}</listen><auth>EXTERNAL</auth>"
+            '<policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>'
+        )
+        self.bus = subprocess.Popen(["dbus-daemon", f"--config-file={settings}", "--nofork"], env={"XDG_RUNTIME_DIR": str(self.runtime)})
+        self.env["DBUS_SESSION_BUS_ADDRESS"] = address
+
+    def launchers(self) -> list[Path]:
+        return sorted((self.home / ".local/share/applications").glob("*.webapp-*.desktop"))
+
+    def launch(self, launcher: Path) -> subprocess.Popen:
+        """As the dock and the launcher start an app."""
+        (command,) = [line[5:] for line in launcher.read_text().splitlines() if line.startswith("Exec=")]
+        with self.log.open("a") as log:
+            return subprocess.Popen(shlex.split(command), env=self.env, stdout=log, stderr=log)
 
     def apply_settings(self, text: str) -> None:
         """What a change in Settings leads to: settings.toml, then mars-theme, which writes the
@@ -358,5 +380,8 @@ class Desktop:
                 self.zen.wait(20)
             except subprocess.TimeoutExpired:
                 self.zen.kill()
+        if self.bus:
+            self.bus.terminate()
+            self.bus.wait()
         self.rig("stop")
         shutil.rmtree(self.folder, ignore_errors=True)
