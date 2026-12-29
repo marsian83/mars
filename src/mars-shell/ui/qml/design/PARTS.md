@@ -523,6 +523,8 @@ Made for Settings > Activity; any page showing levels or a table of rows can opt
   turns it red. `SpaceHero` puts the free space above it and one line under it, whose square
   (`keyed`) has the marked part's colour. `DriveSplit` is a drive's partitions side by side by size,
   each wide enough for its name; `used` fills a part from the left.
+- `LevelBar`: a level as a bar, or as `steps`. `mark` (0 to 1, -1 for none) is a line across it that the
+  level is read against, cut out of the bar so it shows on the filled part too.
 - `ProgressLine`: the thin accent bar of something still arriving, a `LevelBar` that glides on
   `GLIDE` and starts where it is when made. `RingButton`: a small tappable `ProgressRing`,
   gone with the ring at progress -1.

@@ -50,6 +50,8 @@ QML module of its own, compiled into `mars-ui` as a static plugin (`Q_IMPORT_QML
   `otherwise`; `shown`), `AccessoryCycle` (`accessory`, `control`, `modes`, `picked`, `atLeast`)
   and `AccessoryBattery` (`levels`, `charging`, `objectPrefix`), which the header draws. The page
   passes every word of its own.
+- `LevelBar` is a level drawn as a bar (`value` 0 to 1, `color`, `mark`: a thin line at that share, for
+  something the level is read against; -1 for none).
 - `Swatch` is one round colour to pick (`colour`, `tip`, `chosen`, `busy`, `picked()`).
 - `ProgressButton` is a button for a job with progress (`label`, `busy`, `progress` 0 to 1 or -1,
   `cancellable`, `clicked`, `cancelled`). It keeps the room of its widest state with the pill at

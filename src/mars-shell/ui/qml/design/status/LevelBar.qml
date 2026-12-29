@@ -6,6 +6,7 @@ Item {
     property real value: 0
     property real thick: 5
     property int steps: 0
+    property real mark: -1
     property real fillAlpha: 1
     property color color: Theme.fg
     property Flash lit: null
@@ -21,6 +22,9 @@ Item {
     }
 
     readonly property real _gap: 4
+    readonly property int _markWidth: 2
+    readonly property int _markPastBar: 3
+    readonly property int _markClear: 2
     readonly property int _n: Math.max(1, steps)
     readonly property real _seg: steps > 0 ? (width - _gap * (steps - 1)) / steps : width
     readonly property real _v: Math.min(1, Math.max(0, value))
@@ -61,6 +65,25 @@ Item {
                 radius: height / 2
                 color: Theme.alpha(bar.color, (bar.steps > 0 ? 1 : bar.fillAlpha) * Math.min(1, seg.fillW / bar.thick))
             }
+        }
+    }
+
+    Item {
+        visible: bar.mark >= 0
+        x: Math.round((bar.width - width) * Tokens.unit(bar.mark))
+        y: (bar.height - height) / 2
+        width: bar._markWidth
+        height: bar.thick + 2 * bar._markPastBar
+        Rectangle {
+            anchors.centerIn: parent
+            width: parent.width + 2 * bar._markClear
+            height: bar.thick
+            color: Theme.bg
+        }
+        RoundedBox {
+            anchors.fill: parent
+            radius: width / 2
+            color: Theme.fg
         }
     }
 }
