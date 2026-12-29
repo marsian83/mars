@@ -220,7 +220,9 @@ pub(super) fn in_view(
     if fullscreen & HYPRLAND_FULLSCREEN_BIT != 0 {
         return InView::Fullscreen;
     }
-    let looking = if session.in_vscode() {
+    let looking = if session.started_from_afar() {
+        false
+    } else if session.in_vscode() {
         shows_the_chat(session, title, active, home)
     } else {
         clients
@@ -251,7 +253,9 @@ pub(super) fn window_for(
     home: &str,
 ) -> Option<Window> {
     let windows = clients.as_array()?;
-    if session.in_vscode() {
+    if session.started_from_afar() {
+        None
+    } else if session.in_vscode() {
         vscode_window(session, title, windows, home)
     } else {
         terminal_window(session, title, windows)

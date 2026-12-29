@@ -41,6 +41,8 @@ impl Scratch {
         let dir = self.root.join(name);
         let places = Places {
             claude_config: dir.join("claude"),
+            claude_json: dir.join("claude.json"),
+            remote_folders: dir.join("remote-folders.json"),
             home: PathBuf::from("/home/someone"),
             state: dir.join("state"),
             runtime: dir.join("run"),
@@ -98,10 +100,11 @@ fn served<F: Future<Output = ()>>(
 fn local_sessions(runtime: &Runtime, scratch: &Scratch) {
     let places = scratch.places("local");
     let sessions = places.claude_config.join("sessions");
-    let (mut editor, mut terminal) = (sleeper(), sleeper());
+    let (mut editor, mut terminal, mut afar) = (sleeper(), sleeper(), sleeper());
     let done_at = now_ms() - DONE_AGO_MS;
     write_session(&sessions, &editor, "s-editor", "claude-vscode", done_at);
     write_session(&sessions, &terminal, "s-terminal", "cli", done_at);
+    write_session(&sessions, &afar, "s-afar", "sdk-cli", done_at);
     write_title(&places.claude_config, "s-editor", "Fix the login test");
     let seen = places.state.join("claude-seen.json");
     served(runtime, &places, |mut core| async move {
@@ -113,7 +116,7 @@ fn local_sessions(runtime: &Runtime, scratch: &Scratch) {
         jump_finds_each_kind_of_window(&mut core, &scratch.code_log).await;
         seen_is_kept_in_its_file(&mut core, &seen, done_at).await;
     });
-    for child in [&mut editor, &mut terminal] {
+    for child in [&mut editor, &mut terminal, &mut afar] {
         child.kill().unwrap();
         child.wait().unwrap();
     }
@@ -147,6 +150,15 @@ async fn jump_finds_each_kind_of_window(core: &mut FakeCore, code_log: &Path) {
         1,
         "a terminal session sends no link"
     );
+
+    let found = core.call("jump", json!({"id": "s-afar"})).await.unwrap();
+    assert_eq!(found, json!({"found": true}));
+    assert_eq!(
+        core.asked_for("spawn.open"),
+        [&json!({"uri": "https://claude.ai/code/session_safar"})],
+        "its own page: VS Code on its folder can't show it, and its server's terminal doesn't"
+    );
+    assert_eq!(code_calls(code_log, 1).await.len(), 1);
 
     let missed = core.call("jump", json!({"id": "nobody"})).await.unwrap();
     assert_eq!(missed, json!({"found": false}));
@@ -306,7 +318,7 @@ fn write_session(sessions: &Path, child: &Child, id: &str, entrypoint: &str, sta
     let file = json!({"pid": child.id(), "sessionId": id, "cwd": "/home/someone/proj",
         "startedAt": 1_700_000_000_000_i64, "procStart": proc_start(child.id()),
         "kind": "interactive", "entrypoint": entrypoint, "status": "idle",
-        "statusUpdatedAt": status_at});
+        "statusUpdatedAt": status_at, "bridgeSessionId": format!("cse_{}", id.replace('-', ""))});
     fs::write(
         sessions.join(format!("{}.json", child.id())),
         file.to_string(),

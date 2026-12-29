@@ -5,6 +5,9 @@ use serde_json::Value;
 
 const FRESH_WITHIN_S: f64 = 2.0;
 const MS_PER_S: f64 = 1000.0;
+const REMOTE_CONTROL_ENTRYPOINT: &str = "sdk-cli";
+const WEB_PAGE: &str = "https://claude.ai/code/session_";
+const WEB_ID_PREFIXES: [&str; 2] = ["session_", "cse_"];
 const PERMISSION_PROMPT: &str = "permission prompt";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +46,7 @@ pub(super) struct Session {
     pub waiting_for: String,
     pub since: f64,
     pub entrypoint: String,
+    pub web_id: String,
     pub name: String,
     pub named_by_user: bool,
     pub proc_start: String,
@@ -96,6 +100,7 @@ impl Session {
                 .or_else(|| seconds("startedAt"))
                 .unwrap_or(0.0),
             entrypoint: text("entrypoint"),
+            web_id: text("bridgeSessionId"),
             name: text("name"),
             named_by_user: file.get("nameSource").and_then(Value::as_str) == Some("user"),
             proc_start: text("procStart"),
@@ -107,6 +112,20 @@ impl Session {
     #[must_use]
     pub(super) fn in_vscode(&self) -> bool {
         self.entrypoint.starts_with("claude-vscode")
+    }
+
+    #[must_use]
+    pub(super) fn started_from_afar(&self) -> bool {
+        self.entrypoint == REMOTE_CONTROL_ENTRYPOINT
+    }
+
+    #[must_use]
+    pub(super) fn web_page(&self) -> Option<String> {
+        let own = WEB_ID_PREFIXES
+            .iter()
+            .find_map(|prefix| self.web_id.strip_prefix(prefix))?;
+        let plain = !own.is_empty() && own.bytes().all(|byte| byte.is_ascii_alphanumeric());
+        plain.then(|| format!("{WEB_PAGE}{own}"))
     }
 
     #[must_use]

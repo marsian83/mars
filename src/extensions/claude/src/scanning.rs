@@ -1,5 +1,8 @@
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::mem;
+use std::path::Path;
+use std::path::PathBuf;
 
 use mars_ext::util::now_s;
 use mars_ext::util::process_exit;
@@ -7,6 +10,8 @@ use mars_ext::util::send_if_listening;
 
 use super::Watcher;
 use super::awake::LID_TOPIC;
+use super::claude_code::Heard;
+use super::claude_code::InUse;
 use super::files;
 use super::session::Session;
 use super::session::Status;
@@ -67,6 +72,9 @@ impl Watcher {
         session.unseen = unseen(session, &self.seen);
         if was.is_some_and(|was| was != session.status) && session.needs_you() {
             self.needed_you += 1;
+            if session.status == Status::Idle && session.host.is_empty() {
+                self.claude_code.tell(Heard::TurnEnded);
+            }
             self.questions += u64::from(session.status == Status::Waiting);
         }
     }
@@ -84,7 +92,10 @@ impl Watcher {
             return;
         };
         let now = now_s();
-        let mut list: Vec<Session> = found.into_values().collect();
+        let mut list: Vec<Session> = found
+            .into_values()
+            .filter(|session| self.paths.own != Path::new(&session.cwd))
+            .collect();
         list.extend(self.remotes.sessions());
         for session in &mut list {
             self.note_status(session, now);
@@ -92,10 +103,23 @@ impl Watcher {
         self.last_status = list.iter().map(|s| (s.id.clone(), s.status)).collect();
         list.sort_by(Session::order);
         self.list = list;
+        self.claude_code.tell(Heard::InUse(self.folders_in_use()));
         self.refresh_awake().await;
         self.wait_for_exits();
         self.titles.keep(&self.list);
         self.publish().await;
+    }
+
+    fn folders_in_use(&self) -> Vec<InUse> {
+        let mut from_afar: BTreeMap<PathBuf, usize> = BTreeMap::new();
+        for session in self.list.iter().filter(|s| s.host.is_empty()) {
+            let count = from_afar.entry(PathBuf::from(&session.cwd)).or_default();
+            *count += usize::from(session.started_from_afar());
+        }
+        from_afar
+            .into_iter()
+            .map(|(folder, from_afar)| InUse { folder, from_afar })
+            .collect()
     }
 
     pub(super) fn wait_for_exits(&mut self) {

@@ -16,6 +16,7 @@ use super::session::Status;
 
 const CODE_PROGRAM: &str = "code";
 const FOCUS_WINDOW: &str = "hypr.focus_window";
+const OPEN_PAGE: &str = "spawn.open";
 
 impl Watcher {
     pub(super) async fn command(&mut self, op: &str, args: &Value) -> Result<Value, Failure> {
@@ -37,7 +38,8 @@ impl Watcher {
             return Ok(json!({"found": false}));
         };
         let Some(window) = self.window_of(&session).await else {
-            return Ok(json!({"found": false}));
+            let opened = self.open_web_page(&session).await;
+            return Ok(json!({"found": opened}));
         };
         self.popup.went_to(&session);
         self.publish_popup();
@@ -54,6 +56,19 @@ impl Watcher {
             }
         }
         Ok(json!({"found": true}))
+    }
+
+    async fn open_web_page(&mut self, session: &Session) -> bool {
+        let Some(page) = session.web_page() else {
+            return false;
+        };
+        if let Err(failure) = self.core.call(OPEN_PAGE, json!({"uri": page})).await {
+            log::warn!("opening {page}: {}", failure.msg);
+            return false;
+        }
+        self.popup.went_to(session);
+        self.publish_popup();
+        true
     }
 
     async fn window_of(&mut self, session: &Session) -> Option<jump::Window> {

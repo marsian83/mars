@@ -247,9 +247,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "env_logger",
+ "jiff 0.2.43",
  "log",
  "mars-ext",
  "rustix",
+ "serde",
  "serde_json",
  "tokio",
 ]

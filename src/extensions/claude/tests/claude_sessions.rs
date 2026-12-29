@@ -35,6 +35,8 @@ fn places(name: &str) -> Places {
     fs::remove_dir_all(&dir).ok();
     let places = Places {
         claude_config: dir.join("claude"),
+        claude_json: dir.join("claude.json"),
+        remote_folders: dir.join("remote-folders.json"),
         home: PathBuf::from("/home/someone"),
         state: dir.join("state"),
         runtime: dir.join("run"),

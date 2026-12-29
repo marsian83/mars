@@ -12,17 +12,18 @@ in. Goldens in `goldens/claude.jsonl`.
   connection. Logs go to stderr (the journal), at info unless `MARS_EXT_LOG` says otherwise.
 - `serve(core, events, &places)` (lib.rs) is the whole program; tests drive it over
   `mars_ext::connect` on a socket pair.
-- Published (core names them `ext.claude.NAME`): `sessions` (list), `summary` and `popup`
-  (states).
-- Its verbs (`Event::Call`, op without prefix): `jump`, `mark_seen`, `later`, `lid_awake`; codes
+- Published (core names them `ext.claude.NAME`): `sessions` (list), `summary`, `popup`,
+  `remote_control` and `usage` (states).
+- Its verbs (`Event::Call`, op without prefix): `jump`, `mark_seen`, `later`, `lid_awake`, and those
+  the desk answers (below): `remote_switch`, `remote_trust`, `remote_allow`, `sign_in`; codes
   `bad_request`, `failed`, `unknown`. A running extension always acts: a dev core never starts
   one.
 - Followed core topics (`Event::Topic`, sent whole on connecting and on each change, `null` while
   unpublished, kept in `CoreTopics`): `hypr.clients` (rows `{id: address, class, title, pid,
   focus_history, ...}`), `hypr.active` (`{window, class, title, fullscreen, pid}`),
-  `arrangement.lid`.
-- Core commands it calls: `hypr.focus_window {address}` (jump), `power.inhibit`, `power.release`
-  (awake). The hold belongs to the connection: core drops it when the connection ends, so a
+  `arrangement.lid`, `internet`.
+- Core commands it calls: `hypr.focus_window {address}` (jump), `spawn.cmd` (a terminal, desk),
+  `power.inhibit`, `power.release` (awake). The hold belongs to the connection: core drops it when the connection ends, so a
   crash or an exit ends the hold, and while connected it lasts until released (so nothing
   watches `power.inhibitors`).
 - Shown (`Event::Shown`): the panel is `ext.claude.panel`, the bar tooltip `ext.claude.tooltip`.
@@ -36,6 +37,10 @@ in. Goldens in `goldens/claude.jsonl`.
 - Its own folder (`state`): `$RUNTIME_DIRECTORY` (the unit's `RuntimeDirectory=mars-ext-%I`,
   kept between runs), else `$XDG_RUNTIME_DIR/mars-ext-claude`; made when missing. It holds
   `claude-seen.json` and `lid-awake`. The unit can't see `%t/mars-shell`, so nothing goes there.
+- `$XDG_STATE_HOME/mars/claude/remote-folders.json`: the Remote Control folders. It must outlive a
+  reboot, so it is not in the runtime folder.
+- Claude's own `.claude.json`: in `$CLAUDE_CONFIG_DIR` when that is set, else in the home folder,
+  beside `~/.claude` and not in it. Only read, never written.
 - The runtime dir (`$XDG_RUNTIME_DIR`): where VS Code's `vscode-*-main.sock` files are.
 - The XDG data dirs: where VS Code's desktop entry is found for its icon.
 
@@ -92,8 +97,13 @@ in. Goldens in `goldens/claude.jsonl`.
   `vscode-*-VER4-main.sock` exists in the runtime dir (VER4: the first 4 characters of the
   version in its `product.json`; a version that can't be read counts as reachable). A terminal:
   the window whose pid is an ancestor of the session's; several: the one whose title holds the
-  session's title, else the used last. Not found: `found: false`, nothing focused or started. A
-  terminal session of another machine isn't found (its pid isn't here).
+  session's title, else the used last. A
+  terminal session of another machine has no window here (its pid isn't here). A session started from
+  the Claude app has no window either, and none is looked for: the terminal its server runs in has nothing to
+  do with the chat, no open terminal can switch to another session, and VS Code (2.1.358) leaves
+  transcripts with the entrypoint `sdk-cli` out, so its link opens an empty new chat instead. Without a window, the session's page opens in the browser
+  (`https://claude.ai/code/session_...`, from the session file's `bridgeSessionId`, there while the
+  session has Remote Control). Without that id too: `found: false`, nothing focused or started.
 - `mark_seen {ids}`: finished sessions get their status time written to the seen file (temp
   file + rename), entries of sessions no longer listed dropped.
 - `later`: the pop-up's Later.
@@ -132,6 +142,50 @@ in. Goldens in `goldens/claude.jsonl`.
   the hold covers the lid too. It lasts one shut: when `arrangement.lid` goes from shut to open,
   the toggle goes off, held or not. An ask or a release that failed keeps the hold it had and
   is tried again at the next rescan or lid change.
+
+## Remote Control and usage (`claude_code/`)
+
+`desk.rs` is a task of its own: it runs `claude`, `systemctl` and `systemd-run`, which may take
+seconds, and the session list never waits for them.
+
+- Remote Control has two halves. A session's own is Claude Code's `remoteControlAtStartup` setting,
+  which is the user's. A folder's is the server `claude remote-control`, which lets new sessions
+  start there from the Claude app. Only the second is kept up here.
+- A folder joins by a session or a server run by hand in it, is on until 14 days pass unused, and
+  a choice made with its switch outlasts that. The home folder (Claude Code never saves its trust), what is
+  above it, temporary folders, `$XDG_RUNTIME_DIR`, `~/.cache`, Claude's own folder and git worktrees never join.
+- Each server is a transient user unit, `mars-claude-remote-HASH.service` (FNV-1a of the path, so a
+  folder keeps its name), not a child of this program: a restart or an update of the extension must not
+  end the sessions in it. `PartOf=mars-ext@claude.socket` ties it to the extension being on: core
+  stops that socket when the extension is switched off or removed, and only then. Transient units
+  are gone after a boot, so the first look starts them from the saved folders.
+- `--no-create-session-in-dir`: without it every server also holds an idle session (about 120 MB
+  beside the server's 77 MB). Its price: sessions of a server that is stopped are archived,
+  so `--continue` can't bring them back.
+- `OOMPolicy=continue`, or one build killed for memory would end every session of the folder.
+- What `claude remote-control` does without a terminal (2.1.325): not signed in or an untrusted
+  folder ends it with 1, a folder already served ends it with 69 after 45 s, and about 10 minutes without
+  internet ends it too. So it is started only where it can serve (`Facts::step`), and systemd
+  tries again from 5 s up to every 5 min for the rest. Coming online, opening the panel and signing
+  in try at once. A running server is stopped only by its folder going off.
+- Trust is inherited: a folder inside a trusted one is trusted. Trust and the one-time "Enable Remote
+  Control?" (`remoteDialogSeen`) are Claude Code's questions to the user, so the buttons open them in a
+  terminal; nothing here answers them.
+- A server run by hand is a `claude rc` or `claude remote-control` process outside those units; a
+  pidfd on it says when the folder is free again. Its folder is read by a `readlink` that
+  systemd runs (`Units::folder_of`, once per server): `InaccessiblePaths` puts this program in a user
+  namespace of its own, from which the kernel refuses `/proc/PID/cwd` of anything outside.
+- Asking for the usage runs Claude Code in this extension's own folder, which leaves a session file for
+  that moment: sessions there are left out of the list (`rescan`).
+- A session started from the Claude app has the entrypoint `sdk-cli` (`from_afar`).
+- Usage is asked of Claude Code (`get_usage`, a control request marked experimental), never of Anthropic's
+  own address, so no login token is read here. It costs one short `claude -p` run and no
+  tokens: when the panel opens (at most once a minute), when a session finishes (at most every 5
+  min, for the bar's percentage) and when a limit resets. `five_hour` may be null: that limit is then left out.
+- `week_gone` counts from the limit's own reset, 7 days back. The warning and critical levels come
+  with the answer (75 and 90 when they don't).
+- Sign-in is asked of `claude auth status` at start, when `.credentials.json` changes and when the panel opens.
+  An answer that doesn't come counts as signed in: the server finds out itself.
 
 ## The pop-up (`popup.rs`)
 

@@ -1,5 +1,6 @@
 mod acts;
 mod awake;
+mod claude_code;
 mod core_topics;
 mod files;
 #[cfg(test)]

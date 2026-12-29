@@ -1318,6 +1318,11 @@ The pixel crab on the Claude extension's bar item (`src/extensions/claude`). It 
 stays orange until it is answered.
 _Avoid_: Claude icon, mascot
 
+**Remote Control folder**:
+A folder the Claude extension keeps open to new Claude Code sessions from the Claude app (its server runs as a
+user unit). It joins by Claude running in it, and has a switch in the Claude panel.
+_Avoid_: phone folder, remote folder (that is a folder on another machine)
+
 **Claude pop-up**:
 The card (a `BarCard`) that comes down from the Claude extension's bar item when a session needs the user, naming the
 sessions that wait.

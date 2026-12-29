@@ -8,6 +8,7 @@ pub(super) struct Paths {
     pub(super) sessions: PathBuf,
     pub(super) projects: PathBuf,
     pub(super) seen: PathBuf,
+    pub(super) own: PathBuf,
     pub(super) home: String,
     pub(super) runtime: PathBuf,
 }
@@ -19,6 +20,7 @@ impl Paths {
             sessions: places.claude_config.join("sessions"),
             projects: places.claude_config.join("projects"),
             seen: places.state.join(SEEN_FILE_NAME),
+            own: places.state.clone(),
             home: places.home.to_string_lossy().into_owned(),
             runtime: places.runtime.clone(),
         }

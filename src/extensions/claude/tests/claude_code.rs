@@ -1,0 +1,363 @@
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test stops at the first value it didn't expect, at the line that met it"
+)]
+
+pub mod common;
+
+use std::env;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::path::PathBuf;
+use std::process;
+use std::process::Child;
+use std::process::Command;
+use std::process::Stdio;
+use std::time::Duration;
+
+use common::FakeCore;
+use mars_ext_claude::Places;
+use serde_json::Value;
+use serde_json::json;
+use tokio::net::UnixStream;
+
+const SETTLED: Duration = Duration::from_millis(600);
+const USAGE: &str = r#"{"type":"control_response","response":{"response":{"rate_limits":{"limits":[{"group":"weekly","percent":80,"resets_at":"2126-12-31T13:00:00+00:00","scope":null}]}}}}"#;
+
+struct Machine {
+    root: PathBuf,
+    places: Places,
+}
+
+impl Machine {
+    fn new(name: &str) -> Machine {
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", process::id()));
+        fs::remove_dir_all(&root).ok();
+        for folder in ["claude/sessions", "state", "run", "bin", "units", "home"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let machine = Machine {
+            places: Places {
+                claude_config: root.join("claude"),
+                claude_json: root.join("claude.json"),
+                home: root.join("home"),
+                state: root.join("state"),
+                remote_folders: root.join("remote-folders.json"),
+                runtime: root.join("run"),
+                data_dirs: Vec::new(),
+                program_dirs: vec![root.join("bin")],
+            },
+            root,
+        };
+        machine.signed_in(true);
+        machine.claude_knows(true, &[]);
+        machine.program(
+            "claude",
+            r#"if [ "$1" = auth ]; then cat ROOT/login; else cat >/dev/null; cat ROOT/usage; fi"#,
+        );
+        machine.program(
+            "systemctl",
+            r#"case $2 in
+show)
+  for unit in ROOT/units/*; do
+    [ -e "$unit" ] || continue
+    printf 'Id=%s\nActiveState=%s\n\n' "${unit##*/}" "$(cat "$unit")"
+  done
+  ;;
+stop)
+  rm -f "ROOT/units/$3"
+  echo "stop $3" >>ROOT/log
+  ;;
+restart)
+  echo active >"ROOT/units/$3"
+  echo "restart $3" >>ROOT/log
+  ;;
+esac"#,
+        );
+        machine.program(
+            "systemd-run",
+            r#"case "$*" in *" readlink "*)
+  while [ "$1" != -- ]; do shift; done
+  shift
+  exec "$@"
+  ;;
+esac
+for word; do
+  case $word in --unit=*) echo active >"ROOT/units/${word#--unit=}" ;; esac
+done
+echo "start $*" >>ROOT/log"#,
+        );
+        fs::write(machine.root.join("usage"), USAGE).unwrap();
+        machine
+    }
+
+    fn program(&self, name: &str, body: &str) {
+        let path = self.root.join("bin").join(name);
+        let body = body.replace("ROOT", self.root.to_str().unwrap());
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn signed_in(&self, signed_in: bool) {
+        let login = json!({"loggedIn": signed_in, "authMethod": "claude.ai"});
+        fs::write(self.root.join("login"), login.to_string()).unwrap();
+    }
+
+    fn claude_knows(&self, allowed: bool, trusted: &[&Path]) {
+        let projects: serde_json::Map<String, Value> = trusted
+            .iter()
+            .map(|folder| {
+                let trust = json!({"hasTrustDialogAccepted": true});
+                (folder.to_str().unwrap().to_string(), trust)
+            })
+            .collect();
+        let file = json!({"remoteDialogSeen": allowed, "projects": projects});
+        fs::write(&self.places.claude_json, file.to_string()).unwrap();
+    }
+
+    fn folder(&self, name: &str) -> PathBuf {
+        let folder = self.root.join("home").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    fn session_in(&self, folder: &Path) -> Child {
+        let child = Command::new("sleep").arg("60").spawn().unwrap();
+        let file = json!({"pid": child.id(), "sessionId": format!("s-{}", child.id()),
+            "cwd": folder, "kind": "interactive", "entrypoint": "cli", "status": "busy"});
+        let path = self.places.claude_config.join("sessions");
+        fs::write(path.join(format!("{}.json", child.id())), file.to_string()).unwrap();
+        child
+    }
+
+    fn log(&self) -> String {
+        fs::read_to_string(self.root.join("log")).unwrap_or_default()
+    }
+
+    fn units(&self) -> usize {
+        fs::read_dir(self.root.join("units")).unwrap().count()
+    }
+}
+
+impl Drop for Machine {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.root).ok();
+    }
+}
+
+fn server_by_hand_in(folder: &Path) -> Child {
+    fs::write(folder.join("rc"), "read -r line\n").unwrap();
+    Command::new("sh")
+        .arg0("claude")
+        .arg("rc")
+        .current_dir(folder)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+async fn served<F: Future<Output = ()>>(places: &Places, script: impl FnOnce(FakeCore) -> F) {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let (core, events) = mars_ext::connect(ours);
+    let ((), served) = tokio::join!(
+        script(FakeCore::on(theirs)),
+        mars_ext_claude::serve(core, events, places)
+    );
+    served.unwrap();
+}
+
+fn folder_row<'core>(core: &'core FakeCore, title: &str) -> &'core Value {
+    core.published("remote_control")
+        .and_then(|topic| topic["folders"].as_array())
+        .and_then(|folders| folders.iter().find(|row| row["title"] == title))
+        .unwrap_or(&Value::Null)
+}
+
+fn says(core: &FakeCore, title: &str, sub: &str) -> bool {
+    folder_row(core, title)["sub"] == sub
+}
+
+#[tokio::test]
+async fn a_folder_claude_runs_in_is_served_until_switched_off() {
+    let machine = Machine::new("served");
+    let site = machine.folder("site");
+    machine.claude_knows(true, &[&site]);
+    let mut session = machine.session_in(&site);
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.shown(&["ext.claude.panel"]).await;
+        core.until("the server is ready", |core| says(core, "site", "Ready"))
+            .await;
+        let started = machine.log();
+        assert_eq!(started.matches("start ").count(), 1, "{started}");
+        assert!(started.contains("PartOf=mars-ext@claude.socket"));
+        assert!(started.contains("--no-create-session-in-dir"));
+
+        let off = json!({"folder": site, "on": false});
+        core.call("remote_switch", off).await.unwrap();
+        core.until("it is off", |core| says(core, "site", "Off"))
+            .await;
+        core.heard_for(SETTLED).await;
+        assert_eq!(machine.units(), 0, "its server stopped and stayed so");
+
+        let unknown = json!({"folder": "/etc", "on": true});
+        let refused = core.call("remote_switch", unknown).await;
+        assert_eq!(refused.unwrap_err(), "bad_request");
+    })
+    .await;
+    session.kill().unwrap();
+    session.wait().unwrap();
+}
+
+#[tokio::test]
+async fn a_server_you_run_yourself_is_left_to_it_until_it_ends() {
+    let machine = Machine::new("by-hand");
+    let garden = machine.folder("garden");
+    machine.claude_knows(true, &[&garden]);
+    let mut session = machine.session_in(&garden);
+    let mut yours = server_by_hand_in(&garden);
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.until("it says so", |core| {
+            says(core, "garden", "Running in a terminal")
+        })
+        .await;
+        core.heard_for(SETTLED).await;
+        assert_eq!(machine.units(), 0, "no second server beside it");
+
+        yours.kill().unwrap();
+        yours.wait().unwrap();
+        core.shown(&["ext.claude.panel"]).await;
+        core.until("the folder has one again", |core| {
+            says(core, "garden", "Ready")
+        })
+        .await;
+        assert_eq!(machine.units(), 1);
+    })
+    .await;
+    session.kill().unwrap();
+    session.wait().unwrap();
+}
+
+#[tokio::test]
+async fn asking_for_the_usage_is_no_session_of_yours() {
+    let machine = Machine::new("asking");
+    let own = machine.places.state.clone();
+    machine.claude_knows(true, &[&own]);
+    let mut asking = machine.session_in(&own);
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.heard_for(SETTLED).await;
+        assert_eq!(core.published("sessions"), Some(&json!([])));
+        assert_eq!(machine.units(), 0);
+    })
+    .await;
+    asking.kill().unwrap();
+    asking.wait().unwrap();
+}
+
+#[tokio::test]
+async fn a_folder_nobody_trusted_waits_for_you() {
+    let machine = Machine::new("untrusted");
+    let recipes = machine.folder("recipes");
+    let mut session = machine.session_in(&recipes);
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.until("it says so", |core| {
+            says(core, "recipes", "Not trusted yet")
+        })
+        .await;
+        core.heard_for(SETTLED).await;
+        assert_eq!(machine.units(), 0);
+        core.call("remote_trust", json!({"folder": recipes}))
+            .await
+            .unwrap();
+        let opened = core.asked_for("spawn.cmd");
+        assert_eq!(opened[0]["argv"], json!(["claude"]));
+        assert_eq!(opened[0]["folder"], json!(recipes));
+
+        machine.claude_knows(true, &[&recipes]);
+        core.shown(&["ext.claude.panel"]).await;
+        core.until("it is served once trusted", |core| {
+            says(core, "recipes", "Ready")
+        })
+        .await;
+    })
+    .await;
+    session.kill().unwrap();
+    session.wait().unwrap();
+}
+
+#[tokio::test]
+async fn signed_out_pauses_folders_until_the_sign_in_returns() {
+    let machine = Machine::new("signin");
+    machine.signed_in(false);
+    let site = machine.folder("site");
+    machine.claude_knows(true, &[&site]);
+    let mut session = machine.session_in(&site);
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.until("it pauses", |core| {
+            says(core, "site", "Paused")
+                && core.published("remote_control").unwrap()["notice"]["call"] == "sign_in"
+        })
+        .await;
+        assert_eq!(core.published("usage").unwrap()["signed_out"], true);
+
+        machine.signed_in(true);
+        fs::write(machine.places.claude_config.join(".credentials.json"), "{}").unwrap();
+        core.until("the usage reaches the bar", |core| {
+            core.published("usage")
+                .is_some_and(|usage| usage["bar"] == "80%")
+        })
+        .await;
+        core.heard_for(SETTLED).await;
+        assert_eq!(machine.units(), 1);
+    })
+    .await;
+    session.kill().unwrap();
+    session.wait().unwrap();
+}
+
+#[tokio::test]
+async fn servers_outlive_the_extension_and_start_again_after_a_boot() {
+    let machine = Machine::new("boot");
+    let site = machine.folder("site");
+    machine.claude_knows(true, &[&site]);
+    let mut session = machine.session_in(&site);
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.heard_for(SETTLED).await;
+        assert_eq!(machine.units(), 1);
+    })
+    .await;
+    session.kill().unwrap();
+    session.wait().unwrap();
+    assert_eq!(machine.units(), 1, "the server goes on without it");
+
+    fs::remove_dir_all(machine.root.join("units")).unwrap();
+    fs::create_dir_all(machine.root.join("units")).unwrap();
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.heard_for(SETTLED).await;
+        assert_eq!(machine.units(), 1, "started with no session open");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn without_claude_code_nothing_is_offered() {
+    let mut machine = Machine::new("absent");
+    machine.places.program_dirs = vec![env::temp_dir().join("no-programs-here")];
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.until("it says so", |core| {
+            core.published("remote_control")
+                .is_some_and(|topic| topic["installed"] == false)
+        })
+        .await;
+    })
+    .await;
+}

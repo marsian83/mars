@@ -21,6 +21,8 @@ use tokio::time::Instant;
 use tokio::time::Interval;
 
 use super::awake::{Awake, LID_TOPIC};
+use super::claude_code::ClaudeCode;
+use super::claude_code::Heard;
 use super::core_topics::CoreTopics;
 use super::files;
 use super::jump::CLIENTS_TOPIC;
@@ -48,6 +50,7 @@ const VSCODE_DESKTOP_IDS: [&str; 4] = [
 const VSCODE_FALLBACK_ICON: &str = "com.visualstudio.code";
 const PANEL: &str = "ext.claude.panel";
 const TOOLTIP: &str = "ext.claude.tooltip";
+const INTERNET_TOPIC: &str = "internet";
 const NOTIFY_INCOMING: &str = "notify.incoming";
 
 pub(super) struct Watcher {
@@ -57,6 +60,7 @@ pub(super) struct Watcher {
     pub(super) dir_watches: Inotify,
     pub(super) sessions_watch: Option<i32>,
     pub(super) awake: Awake,
+    pub(super) claude_code: ClaudeCode,
     pub(super) transcript_watches: Inotify,
     pub(super) followed: HashMap<PathBuf, i32>,
     pub(super) exits_tx: UnboundedSender<i32>,
@@ -92,6 +96,7 @@ impl Watcher {
             dir_watches: Inotify::new()?,
             sessions_watch: None,
             awake: Awake::new(places.state.clone(), core.clone()),
+            claude_code: ClaudeCode::start(core.clone(), places)?,
             transcript_watches: Inotify::new()?,
             followed: HashMap::new(),
             exits_tx,
@@ -161,6 +166,9 @@ impl Watcher {
 
     async fn took(&mut self, event: Event) {
         match event {
+            Event::Call { id, op, args } if ClaudeCode::answers(&op) => {
+                self.claude_code.tell(Heard::Call { id, op, args });
+            }
             Event::Call { id, op, args } => {
                 let reply = self.command(&op, &args).await;
                 self.core.reply(id, reply);
@@ -188,6 +196,10 @@ impl Watcher {
     async fn topic_changed(&mut self, topic: String, value: Value) {
         let windows = topic == CLIENTS_TOPIC;
         let lid = topic == LID_TOPIC;
+        if topic == INTERNET_TOPIC {
+            self.claude_code
+                .tell(Heard::Online(value["online"] != false));
+        }
         self.core_topics.set(topic, value);
         if windows {
             self.windows_changed();
@@ -213,6 +225,9 @@ impl Watcher {
         if open && !self.panel_open {
             self.popup.later();
             self.publish_popup();
+        }
+        if open != self.panel_open {
+            self.claude_code.tell(Heard::Shown(open));
         }
         self.panel_open = open;
     }

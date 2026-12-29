@@ -98,6 +98,7 @@ fn row(shown: &Shown, now: f64, folder_in_header: bool, vscode_icons: &[String])
         "status": session.status.name(),
         "permission": session.wants_permission(),
         "vscode": session.in_vscode(),
+        "from_afar": session.started_from_afar(),
         "unseen": session.unseen,
         "needs_you": session.needs_you(),
         "working": session.status == Status::Busy && !session.unseen,
