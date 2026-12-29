@@ -4,7 +4,7 @@
 .mars-scroll-to-top {
   --face: var(--mars-surface, var(--arrowpanel-background));
   --ink: var(--mars-fg-bright, var(--arrowpanel-color));
-  --edge: var(--mars-edge, var(--arrowpanel-border-color));
+  --edge: var(--mars-edge, var(--arrowpanel-border-color, rgb(128 128 128 / 0.35)));
   --lit: var(--mars-accent, var(--zen-primary-color));
 
   box-sizing: border-box;
@@ -83,6 +83,73 @@
   }
 }
 
+/* under the field that asks for a code (sign-in-codes.sys.mjs) */
+.mars-sign-in-code {
+  --face: var(--mars-surface, var(--arrowpanel-background));
+  --ink: var(--mars-fg-bright, var(--arrowpanel-color));
+  --edge: var(--mars-edge, var(--arrowpanel-border-color, rgb(128 128 128 / 0.35)));
+
+  appearance: none;
+  box-sizing: border-box;
+  display: grid;
+  gap: 2px;
+  align-self: start;
+  justify-self: start;
+  max-width: min(320px, calc(100% - 16px));
+  margin: 0;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 12px;
+  background: var(--face);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 4px 16px rgb(0 0 0 / 0.28);
+  font: menu;
+  text-align: start;
+  transform-origin: top left;
+  transition:
+    opacity 140ms ease-out,
+    scale 200ms cubic-bezier(0.34, 1.3, 0.64, 1),
+    background-color 120ms ease-out;
+
+  & .code {
+    font-size: 15px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  & .source {
+    overflow: hidden;
+    font-size: 12px;
+    opacity: 0.7;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:hover {
+    background: color-mix(in srgb, var(--ink) 12%, var(--face));
+  }
+
+  &[over] {
+    transform-origin: bottom left;
+  }
+
+  &[out-of-sight] {
+    visibility: hidden;
+  }
+
+  @starting-style {
+    opacity: 0;
+    scale: 0.92;
+  }
+
+  &[leaving] {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
 /* a pulled page moves within its own place, and the gap over it is behind it */
 .browserStack[mars-pulled] {
   overflow: clip;
@@ -149,6 +216,11 @@
   .mars-scroll-to-top {
     transition: opacity 180ms ease-out;
     translate: none;
+    scale: none;
+  }
+
+  .mars-sign-in-code {
+    transition: opacity 140ms ease-out;
     scale: none;
   }
 

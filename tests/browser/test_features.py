@@ -95,6 +95,14 @@ def click_notice(button=None):
     )
 
 
+def middle_of(selector):
+    return browser.page(
+        "const box = document.querySelector(arguments[0]).getBoundingClientRect();"
+        "return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)];",
+        selector,
+    )
+
+
 def over_page(selector):
     return browser.browser(
         "return Boolean(gBrowser.selectedBrowser.closest('.browserStack').querySelector(arguments[0]));", selector
@@ -498,6 +506,212 @@ class SendToDevice(unittest.TestCase):
         self.items("p", "Continue Video on Pixel")
         eventually(notices, "it said so")
         self.assertFalse(browser.page("return document.querySelector('video').paused;"))
+
+
+class SignInCodes(unittest.TestCase):
+    ONE = "<body style='padding:200px'><label for=c>Code</label> <input id=c autocomplete=one-time-code><input id=other name=address>"
+    SIX = "<body style='padding:200px'><div>" + "<input class=box maxlength=1 size=1>" * 6 + "</div>"
+    OFFER = "const offer = gBrowser.selectedBrowser.closest('.browserStack').querySelector('.mars-sign-in-code:not([leaving])');"
+
+    def setUp(self):
+        desktop.core.tell_code(None)
+
+    def ask(self, body, selector="input", **at):
+        browser.open(desktop.page("sign-in.html", body, **at))
+        self.focus(selector)
+
+    @staticmethod
+    def focus(selector):
+        browser.page("document.querySelector(arguments[0]).focus();", selector)
+
+    def offer(self):
+        return browser.browser(self.OFFER + "return offer && [...offer.children].map(line => line.textContent);")
+
+    def offered(self):
+        return eventually(self.offer, "the code is offered")
+
+    def assert_none(self):
+        time.sleep(0.5)
+        self.assertIsNone(self.offer())
+
+    def click(self):
+        time.sleep(0.5)
+        browser.browser(self.OFFER + "offer.click();")
+
+    @staticmethod
+    def values():
+        return browser.page("return [...document.querySelectorAll('input')].map(field => field.value);")
+
+    def test_one_that_comes_while_the_field_waits_is_filled_by_a_click(self):
+        self.ask(self.ONE)
+        self.assert_none()
+        browser.page("Cu.waiveXrays(window).eval(`heard = []; const field = document.querySelector('#c'); field.addEventListener('input', () => heard.push(field.value))`);")
+        desktop.core.tell_code("123456")
+        self.assertEqual(self.offered(), ["123 456", "Mail · Example"])
+        desktop.shot("sign-in-code")
+        self.assertEqual(self.values()[0], "", "nothing before the click")
+        self.click()
+        eventually(lambda: self.values()[0] == "123456", "it was filled in")
+        self.assertEqual(browser.page("return Cu.waiveXrays(window).heard.join();"), "123456")
+        self.assertEqual(browser.page("return document.activeElement.id;"), "c")
+        browser.page("document.querySelector('#c').value = '';")
+        self.focus("#other")
+        self.focus("#c")
+        self.assert_none()
+
+    def test_it_stands_under_the_field(self):
+        for zoom in (1, 1.5):
+            with self.subTest(zoom):
+                desktop.core.tell_code("123456")
+                self.ask(self.ONE)
+                browser.browser("ZoomManager.zoom = arguments[0];", zoom)
+                self.focus("#other")
+                time.sleep(0.5)
+                self.focus("#c")
+                self.offered()
+                time.sleep(0.5)
+                box = browser.page("const box = document.querySelector('#c').getBoundingClientRect(); return [box.left, box.bottom];")
+                x, y = browser.browser(self.OFFER + "const page = gBrowser.selectedBrowser.getBoundingClientRect(), box = offer.getBoundingClientRect(); return [box.left - page.left, box.top - page.top];")
+                self.assertAlmostEqual(x, box[0] * zoom, delta=2)
+                self.assertAlmostEqual(y, box[1] * zoom + 6, delta=2)
+                browser.browser("ZoomManager.zoom = 1;")
+
+    def test_it_stands_over_a_field_at_the_bottom_and_moves_with_it(self):
+        desktop.core.tell_code("123456")
+        self.ask("<body style='height:4000px;margin:0'><input autocomplete=one-time-code style='position:absolute;top:1200px'>")
+        self.offered()
+        place = self.OFFER + "return offer.getBoundingClientRect().top;"
+        browser.page("scrollTo(0, 900); await new Promise(done => setTimeout(done, 400));")
+        before = browser.browser(place)
+        browser.page("scrollTo(0, 1000); await new Promise(done => setTimeout(done, 400));")
+        self.assertAlmostEqual(before - browser.browser(place), 100, delta=2)
+        browser.page("scrollTo(0, 1200 - innerHeight + 40); await new Promise(done => setTimeout(done, 400));")
+        self.assertTrue(browser.browser(self.OFFER + "return offer.hasAttribute('over');"))
+
+    def test_six_boxes_get_a_number_each(self):
+        desktop.core.tell_code("123456")
+        self.ask(self.SIX)
+        self.offered()
+        self.focus(".box:nth-child(2)")
+        self.offered()
+        self.click()
+        eventually(lambda: self.values() == list("123456"), "each has its own")
+
+    def test_which_fields_ask_for_a_code(self):
+        desktop.core.tell_code("123456")
+        for field, asks in (
+            ("name=loginOtp", True),
+            ("placeholder='Enter the verification code'", True),
+            ("name=code maxlength=6", True),
+            ("name=code", False),
+            ("name=otc", True),
+            ("name=otp style=opacity:0", False),
+            ("name=otp style=width:1px;height:1px;border:0;padding:0", False),
+            ("name=zip_code maxlength=5", False),
+            ("name=promo_code maxlength=8", False),
+            ("name=security_code maxlength=4 autocomplete=cc-csc", False),
+            ("name=email", False),
+            ("name=otp readonly", False),
+        ):
+            with self.subTest(field):
+                self.ask(f"<body style='padding:200px'><input {field}>")
+                if asks:
+                    self.offered()
+                else:
+                    self.assert_none()
+
+    def test_one_for_a_site_is_offered_there_alone(self):
+        desktop.core.tell_code("123456", domain="vimeo.com")
+        self.ask(self.ONE)
+        self.assert_none()
+        self.ask(self.ONE, host="vimeo.com")
+        self.offered()
+
+    def test_a_field_in_a_frame_of_another_site(self):
+        desktop.core.tell_code("123456")
+        inner = desktop.page("inner.html", self.ONE, "vimeo.com")
+        browser.open(desktop.page("outer.html", f"<body style='margin:0'><iframe src='{inner}' width=700 height=500 style='border:0;margin:50px'></iframe>"))
+        time.sleep(1)
+        with browser.frame(0):
+            self.focus("#c")
+        self.assertEqual(self.offered(), ["123 456", "For vimeo.com"])
+        x = browser.browser(self.OFFER + "return offer.getBoundingClientRect().left - gBrowser.selectedBrowser.getBoundingClientRect().left;")
+        self.assertGreater(x, 240, "past the frame's own margin and the page's")
+
+    def test_it_goes_with_the_field_the_code_and_what_is_typed(self):
+        desktop.core.tell_code("123456")
+        self.ask(self.ONE)
+        self.offered()
+        self.focus("#other")
+        self.assert_none()
+        self.focus("#c")
+        self.offered()
+        desktop.core.tell_code(None)
+        eventually(lambda: self.offer() is None, "it no longer works")
+        desktop.core.tell_code("654321")
+        self.offered()
+        browser.type("6")
+        eventually(lambda: self.offer() is None, "they type it themselves")
+
+    def test_a_click_already_on_its_way_isnt_one_on_it(self):
+        self.ask(self.ONE)
+        desktop.core.tell_code("123456")
+        self.offered()
+        browser.browser(self.OFFER + "offer.click();")
+        time.sleep(0.3)
+        self.assertEqual(self.values()[0], "")
+
+    def test_a_click_on_one_the_page_moved_under_it_isnt_one(self):
+        desktop.core.tell_code("123456")
+        self.ask(self.ONE)
+        self.offered()
+        time.sleep(0.6)
+        browser.page("document.body.style.paddingTop = '300px'; window.dispatchEvent(new Event('resize'));")
+        time.sleep(0.1)
+        browser.browser(self.OFFER + "offer.click();")
+        time.sleep(0.3)
+        self.assertEqual(self.values()[0], "")
+
+    def test_it_goes_when_the_site_takes_the_field_away_or_the_page_is_left(self):
+        desktop.core.tell_code("123456")
+        self.ask(self.ONE)
+        self.offered()
+        browser.page("document.querySelector('#c').remove();")
+        eventually(lambda: self.offer() is None, "the field is gone")
+        self.ask(self.ONE)
+        self.offered()
+        browser.page("location.href = arguments[0];", desktop.page("next.html", "<p>next</p>"))
+        eventually(lambda: self.offer() is None, "the page is gone")
+
+    def test_not_on_a_page_anyone_can_listen_to(self):
+        desktop.core.tell_code("123456")
+        self.ask(self.ONE, host="www.twitch.tv")
+        self.assert_none()
+
+    def test_its_switch_works_while_a_field_asks(self):
+        desktop.core.tell_code("123456")
+        self.ask(self.ONE)
+        self.offered()
+        choices = desktop.home / "codes.json"
+        choices.write_text(json.dumps({"sign_in_codes": False}))
+        browser.browser(APPLY_CHOICES, str(choices))
+        eventually(lambda: self.offer() is None, "it went with its switch")
+        choices.write_text("{}")
+        browser.browser(APPLY_CHOICES, str(choices))
+        self.ask(self.ONE)
+        self.offered()
+
+    def test_others_who_see_the_screen_dont_see_it(self):
+        desktop.core.tell_code("123456", hidden=True)
+        self.ask(self.ONE)
+        self.assertEqual(self.offered(), ["Fill in code", "From Mail"])
+
+    def test_none_in_a_tab_behind(self):
+        self.ask(self.ONE)
+        browser.open(desktop.page("front.html", "<p>in front</p>"))
+        desktop.core.tell_code("123456")
+        time.sleep(0.5)
+        self.assertEqual(browser.browser("return document.querySelectorAll('.mars-sign-in-code').length;"), 0)
 
 
 class AutomaticPictureInPicture(unittest.TestCase):
