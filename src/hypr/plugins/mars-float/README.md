@@ -10,8 +10,8 @@ How it behaves:
   kept inside the screen (Scrolling columns off the screen come to the middle, each a step
   down and right of the last). All the spots are read before any window floats, since
   floating one lays out the rest again. The window in use stays on top (the newly floated
-  ones would otherwise cover it, Settings among them). Fullscreen windows stay as they are and
-  float when they leave fullscreen.
+  ones would otherwise cover it, Settings among them). A maximized or fullscreen window stays
+  filled, and floats where it was tiled once it is restored.
 - **Out of Floating.** Only the windows Floating floated tile again: they carry the tag
   `mars-float-floated`. A window floating on its own account (a dialog, an app with a float
   rule of its own, one floated with SUPER+T) and a pinned window stay as they are.
@@ -36,6 +36,16 @@ How it behaves:
   puts it back in front of them; its own dialogs stay over it, and so does a window that dims
   the rest (the file picker). Pointing at it is not enough, though that gives it the keyboard
   where focus follows the pointer. A window sent to its workspace goes over it too.
+- **Several maximized or fullscreen windows.** Filling a window leaves the ones already filled
+  as they are, behind it, any number of them, maximized and fullscreen mixed. Going to one brings
+  it to the front as it was, and the bar shows or hides with it: leave a fullscreen video for a
+  maximized app and the bar is back, return and the video is still fullscreen. Restoring the one
+  in front puts it back at its old size on top of the next one down; closing or minimizing it
+  shows that one. Only the front one is drawn. The next one down stays in sight while the one in
+  front grows, so the wallpaper never shows between them. An app that fills its window while
+  another one is in use doesn't cover the one in use. A filled window sent to a floating workspace
+  that has one goes in front of it, both filled. On tiled and special workspaces, and when a
+  workspace leaves Floating, one window at most is filled, as Hyprland has it: the front one stays.
 - **Carried in and out.** A tiled window moved onto a floating workspace floats and is
   placed like a new one; one Floating floated, moved onto a tiled workspace, tiles again.
   Special workspaces (the scratchpad) are left out.
@@ -81,7 +91,8 @@ shrinks a little toward the bottom middle of its screen instead. Bringing it bac
 path in reverse, landing without overshoot. Either one can be caught midway by the other
 and turns around from where the window is. The app is never told about a new size: only the
 drawing is scaled. With `animations:enabled = false`, or the `windowsOut` / `windowsIn`
-animation turned off, windows hide and come back at once.
+animation turned off, windows hide and come back at once. So does a window minimized as it
+opens, before anything of it was drawn: it never flashes up.
 
 ## Lua
 
@@ -104,6 +115,11 @@ and nothing polls, except while a window is minimizing or coming back: then two 
 listeners draw it, and they go away when the last such window settles. The window buttons add
 one render listener while they show. Their shaders compile the first time Super is held.
 
+Four of Hyprland's fullscreen functions are hooked while some workspace floats, and unhooked with
+the listeners. With no filled window or one, they count and call the original. With more, asking
+which is in front walks the window list from the top, without allocating. While a window grows over
+another filled one, a timer looks every 30 ms whether it has got there, for 2 s at most.
+
 ## Settings
 
 Set by `window-choices.lua` from Settings > Windows (the loader is
@@ -119,11 +135,13 @@ Set by `window-choices.lua` from Settings > Windows (the loader is
 Every way into the plugin runs inside a guard. An error turns the plugin off until it is
 loaded again, brings back every minimized window and shows a notification naming where it
 failed; Hyprland keeps running. Unloading leaves the windows where they are (floating ones
-stay floating) and brings back minimized ones, at once, a window mid-animation included.
+stay floating) and brings back minimized ones, at once, a window mid-animation included. Either way
+only the front one of several filled windows on a workspace stays filled. If Hyprland's fullscreen
+functions can't be hooked, a notification says so and filling a window restores the last one, as
+in Hyprland itself; the rest works.
 
 ## Files
 
-- `choice.cpp`: the `workspaces` option read into the workspaces it names.
 - `modes.cpp`: the state machine: each workspace Tiled or Floating, changed in `transition()`.
 - `windows.cpp`: floating in place, tiling again, settling a window that arrived or left
   fullscreen, remembering a spot.
@@ -132,17 +150,14 @@ stay floating) and brings back minimized ones, at once, a window mid-animation i
   shared with mars-hyprskeleton's launch card), and which windows float on their own account.
 - `expected.cpp`: a window counted as floating before its app is asked for a size.
 - `stacking.cpp`: which windows sit over a maximized or fullscreen one.
+- `filled.cpp`: several filled windows on one workspace: the hooks that keep them filled, and what
+  follows when another one comes to the front.
 - `places.cpp`: the remembered spots and their file.
 - `minimize.cpp`: hiding, bringing back, and where focus goes.
 - `motion.cpp`: the minimize animation and the dock icons it aims at.
-- `springs.cpp`: a feel made into a spring Hyprland animates on.
 - `drawing.cpp`: what the minimize animation and the window buttons share to draw.
-- `controls/hold.cpp`: the window buttons' state: Super held, which window, which button.
-- `controls/aim.cpp`: the window under the pointer, if it may show buttons.
-- `controls/corners.cpp`: every corner on screen, drawn each frame and dropped once faded.
-- `controls/buttons.cpp`: which windows take buttons, where each button is and what it does.
-- `controls/corner.cpp`: one window's buttons: their fade, and the shade and hover they are drawn with.
-- `controls/paint.cpp`, `controls/shader.cpp`: drawing them.
+- `window_buttons.cpp`: which windows show window buttons and what each button does. The buttons
+  themselves are `../shared/mars_hypr/window_buttons/`, shared with mars-hyprskeleton's launch cards.
 - `listen.cpp`: the listeners, on only while something floats, and the work put off until
   Hyprland has finished a change.
 - `main.cpp`: the option, turning on and off, `PLUGIN_*`.

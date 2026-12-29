@@ -76,6 +76,10 @@ namespace mars_float {
         return Fullscreen::controller()->isFullscreen(w, mode);
     }
 
+    inline Fullscreen::eFullscreenMode fillOf(const PHLWINDOW& w) {
+        return Fullscreen::controller()->getFullscreenModes(w).internal;
+    }
+
     inline void setFilled(const PHLWINDOW& w, bool filled) {
         Fullscreen::controller()->setFullscreenMode(w, filled ? Fullscreen::FSMODE_MAXIMIZED : Fullscreen::FSMODE_NONE);
     }

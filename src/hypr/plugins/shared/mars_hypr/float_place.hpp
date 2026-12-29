@@ -24,6 +24,9 @@ namespace mars_hypr::float_place {
     inline constexpr double CASCADE_STEP_PX = 32.0;
     inline constexpr double SHOWING_PX      = 24.0;
 
+    // on a window while it opens: its launch card was put there by hand, so its spot is chosen
+    inline const std::string PLACED_BY_HAND_TAG = "mars-placed-by-hand";
+
     struct SPlace {
         Vector2D offset;
         Vector2D size;

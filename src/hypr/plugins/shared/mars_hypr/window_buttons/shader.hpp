@@ -1,15 +1,35 @@
-#include "shader.hpp"
-#include "buttons.hpp"
+// mars_hypr: the shaders the window buttons are drawn with, compiled the first time they show.
+#pragma once
+
+#include "host.hpp"
+#include "layout.hpp"
 
 #include <hyprland/src/render/OpenGL.hpp>
+#include <hyprland/src/render/Shader.hpp>
 
 #include <format>
+#include <string>
+#include <utility>
 
-namespace mars_float::controls {
+#pragma GCC visibility push(hidden)
 
-    namespace {
+namespace mars_hypr::window_buttons {
 
-        const char* VERT = R"#(#version 300 es
+    inline constexpr int TONE_COLUMNS = 16;
+    inline constexpr int TONE_ROWS    = 6;
+
+    struct STonePass {
+        SP<CShader> shader;
+        GLint       frame = -1, from = -1, step = -1;
+    };
+
+    struct SCornerPass {
+        SP<CShader> shader;
+        GLint       tone = -1, pixels = -1, alpha = -1, marks = -1, press = -1, radius = -1, power = -1;
+        GLint       count = -1, hover = -1, filled = -1;
+    };
+
+    inline constexpr const char* VERT = R"#(#version 300 es
 uniform mat3 proj;
 in vec2 pos;
 in vec2 texcoord;
@@ -19,7 +39,7 @@ void main() {
     v_texcoord = texcoord;
 })#";
 
-        const char* TONE_FRAG = R"#(
+    inline constexpr const char* TONE_FRAG = R"#(
 precision highp float;
 uniform sampler2D uFrame;
 uniform vec2 uFrom;
@@ -35,7 +55,7 @@ void main() {
     fragColor = vec4(step(0.5, light / float(SAMPLES.x * SAMPLES.y)));
 })#";
 
-        const char* CORNER_FRAG = R"#(
+    inline constexpr const char* CORNER_FRAG = R"#(
 precision highp float;
 in vec2 v_texcoord;
 uniform sampler2D uTone;
@@ -142,76 +162,93 @@ void main() {
     mirrorColor = fragColor;
 })#";
 
-        std::string withSizes(const char* frag) {
-            return std::format("#version 300 es\n"
-                               "#define SIZE vec2({:.1f}, {:.1f})\n"
-                               "#define INSET {:.1f}\n"
-                               "#define SLOT {:.1f}\n"
-                               "#define BUTTONS {}.0\n"
-                               "#define SAMPLES ivec2({}, {})\n"
-                               "{}",
-                               CORNER_W, CORNER_H, INSET, SLOT, BUTTONS, TONE_COLUMNS, TONE_ROWS, frag);
-        }
-
-        SP<CShader> built(const char* frag) {
-            auto shader = makeShared<CShader>();
-            return shader->createProgram(VERT, withSizes(frag), true) ? shader : nullptr;
-        }
-
-        STonePass tonePass(SP<CShader> shader) {
-            const auto PROGRAM = shader->program();
-            const auto AT      = [&](const char* name) { return glGetUniformLocation(PROGRAM, name); };
-            return {.shader = std::move(shader), .frame = AT("uFrame"), .from = AT("uFrom"), .step = AT("uStep")};
-        }
-
-        SCornerPass cornerPass(SP<CShader> shader) {
-            const auto PROGRAM = shader->program();
-            const auto AT      = [&](const char* name) { return glGetUniformLocation(PROGRAM, name); };
-            return {
-                .shader = std::move(shader),
-                .tone   = AT("uTone"),
-                .pixels = AT("uPixels"),
-                .alpha  = AT("uAlpha"),
-                .marks  = AT("uMarks"),
-                .press  = AT("uPress"),
-                .radius = AT("uRadius"),
-                .power  = AT("uPower"),
-                .count  = AT("uCount"),
-                .hover  = AT("uHover"),
-                .filled = AT("uFilled"),
-            };
-        }
-
-        bool g_failed = false;
-
+    inline std::string withSizes(const char* frag) {
+        return std::format("#version 300 es\n"
+                           "#define SIZE vec2({:.1f}, {:.1f})\n"
+                           "#define INSET {:.1f}\n"
+                           "#define SLOT {:.1f}\n"
+                           "#define BUTTONS {}.0\n"
+                           "#define SAMPLES ivec2({}, {})\n"
+                           "{}",
+                           CORNER_W, CORNER_H, INSET, SLOT, BUTTONS, TONE_COLUMNS, TONE_ROWS, frag);
     }
 
-    bool ensureShaders() {
-        if (g_cornerPass.shader)
+    inline SP<CShader> built(const char* frag) {
+        auto shader = makeShared<CShader>();
+        return shader->createProgram(VERT, withSizes(frag), true) ? shader : nullptr;
+    }
+
+    inline STonePass tonePass(SP<CShader> shader) {
+        const auto PROGRAM = shader->program();
+        const auto AT      = [&](const char* name) { return glGetUniformLocation(PROGRAM, name); };
+        return {.shader = std::move(shader), .frame = AT("uFrame"), .from = AT("uFrom"), .step = AT("uStep")};
+    }
+
+    inline SCornerPass cornerPass(SP<CShader> shader) {
+        const auto PROGRAM = shader->program();
+        const auto AT      = [&](const char* name) { return glGetUniformLocation(PROGRAM, name); };
+        return {
+            .shader = std::move(shader),
+            .tone   = AT("uTone"),
+            .pixels = AT("uPixels"),
+            .alpha  = AT("uAlpha"),
+            .marks  = AT("uMarks"),
+            .press  = AT("uPress"),
+            .radius = AT("uRadius"),
+            .power  = AT("uPower"),
+            .count  = AT("uCount"),
+            .hover  = AT("uHover"),
+            .filled = AT("uFilled"),
+        };
+    }
+
+    class CShaders {
+      public:
+        explicit CShaders(SP<const SHost> host) : m_host(std::move(host)) {}
+        ~CShaders() {
+            if (!m_corner.shader || !Render::GL::g_pHyprOpenGL)
+                return;
+            Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+            m_tone.shader->destroy();
+            m_corner.shader->destroy();
+        }
+
+        CShaders(const CShaders&)            = delete;
+        CShaders& operator=(const CShaders&) = delete;
+
+        bool ready() {
+            if (m_corner.shader)
+                return true;
+            if (m_failed)
+                return false;
+            Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+            auto tone   = built(TONE_FRAG);
+            auto corner = built(CORNER_FRAG);
+            if (!tone || !corner) {
+                m_failed = true;
+                HyprlandAPI::addNotification(m_host->handle, std::string{"["} + m_host->plugin + "] the window buttons' shader failed to compile, see the Hyprland log",
+                                             CHyprColor{1.0, 0.3, 0.3, 1.0}, 5000);
+                return false;
+            }
+            m_tone   = tonePass(std::move(tone));
+            m_corner = cornerPass(std::move(corner));
             return true;
-        if (g_failed)
-            return false;
-        Render::GL::g_pHyprOpenGL->makeEGLCurrent();
-        auto tone   = built(TONE_FRAG);
-        auto corner = built(CORNER_FRAG);
-        if (!tone || !corner) {
-            g_failed = true;
-            HyprlandAPI::addNotification(PHANDLE, "[mars-float] the window controls' shader failed to compile, see the Hyprland log", CHyprColor{1.0, 0.3, 0.3, 1.0}, 5000);
-            return false;
         }
-        g_tonePass   = tonePass(std::move(tone));
-        g_cornerPass = cornerPass(std::move(corner));
-        return true;
-    }
 
-    void destroyShaders() {
-        if (!g_cornerPass.shader || !Render::GL::g_pHyprOpenGL)
-            return;
-        Render::GL::g_pHyprOpenGL->makeEGLCurrent();
-        g_tonePass.shader->destroy();
-        g_cornerPass.shader->destroy();
-        g_tonePass   = {};
-        g_cornerPass = {};
-    }
+        const STonePass& tone() const {
+            return m_tone;
+        }
+        const SCornerPass& corner() const {
+            return m_corner;
+        }
+
+      private:
+        SP<const SHost> m_host;
+        STonePass       m_tone;
+        SCornerPass     m_corner;
+        bool            m_failed = false;
+    };
 
 }
+
+#pragma GCC visibility pop

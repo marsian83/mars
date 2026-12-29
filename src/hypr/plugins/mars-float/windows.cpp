@@ -5,6 +5,7 @@
 #include "placement.hpp"
 #include "places.hpp"
 #include "screens.hpp"
+#include "mars_hypr/above_windows.hpp"
 
 namespace mars_float {
 
@@ -19,8 +20,36 @@ namespace mars_float {
             CBox                box;
         };
 
+        struct SRestored {
+            PHLWINDOW                   window;
+            Fullscreen::eFullscreenMode fill;
+        };
+
         bool tiledHere(const PHLWINDOW& w) {
-            return !w->isFloating() && !isFullscreen(w) && (!w->isHidden() || w->grouping().group());
+            return !w->isFloating() && (!w->isHidden() || w->grouping().group());
+        }
+
+        std::vector<SRestored> restoreFilled(const std::vector<PHLWINDOW>& windows) {
+            std::vector<SRestored> restored;
+            for (const auto& w : windows) {
+                const auto TARGET = tiledHere(w) ? w->layoutTarget() : nullptr;
+                const auto SHOWN  = TARGET && TARGET->space() ? TARGET->window() : nullptr;
+                if (!SHOWN || !isFullscreen(SHOWN))
+                    continue;
+                restored.push_back({.window = SHOWN, .fill = fillOf(SHOWN)});
+                setFilled(SHOWN, false);
+            }
+            return restored;
+        }
+
+        void fillInFront(const std::vector<SRestored>& restored) {
+            for (const auto& r : restored) {
+                r.window->fullscreenPolicy().clearExpectedMaximizeEcho();
+                if (!r.window->isFloating())
+                    continue;
+                Desktop::windowState()->raise(r.window);
+                Fullscreen::controller()->setFullscreenMode(r.window, r.fill);
+            }
         }
 
         void floatAndPlace(const PHLWINDOW& w) {
@@ -32,6 +61,7 @@ namespace mars_float {
     }
 
     void floatInPlace(const std::vector<PHLWINDOW>& windows) {
+        const auto          RESTORED = restoreFilled(windows);
         std::vector<SClaim> claims;
         for (const auto& w : windows) {
             if (!tiledHere(w))
@@ -57,6 +87,7 @@ namespace mars_float {
             }
             g_layoutManager->setTargetGeom(clampInto(box, *AREA), claim.target);
         }
+        fillInFront(RESTORED);
     }
 
     void tileAgain(const PHLWINDOW& w) {
@@ -77,7 +108,11 @@ namespace mars_float {
         if (isPinned(w) || floatsOnItsOwn(w))
             return;
         markFloatedByMode(w, true);
-        if (!w->grouping().group())
+        if (w->grouping().group())
+            return;
+        if (w->m_ruleApplicator->m_tagKeeper.isTagged(float_place::PLACED_BY_HAND_TAG, true))
+            later(w, eLater::PLACED_BY_HAND);
+        else
             placeArrival(w);
     }
 
@@ -94,10 +129,13 @@ namespace mars_float {
         }
         if (!tiledHere(w))
             return;
-        if (how == eArrival::IN_PLACE)
+        if (how == eArrival::IN_PLACE) {
             floatInPlace({w});
-        else
-            floatAndPlace(w);
+            return;
+        }
+        const auto RESTORED = restoreFilled({w});
+        floatAndPlace(w);
+        fillInFront(RESTORED);
     }
 
     void tileStrays() {
@@ -105,6 +143,13 @@ namespace mars_float {
         for (const auto& w : WINDOWS)
             if (w && w->mapped() && floatedByMode(w) && !onFloatingWorkspace(w))
                 tileAgain(w);
+    }
+
+    PHLWINDOW windowUnder(const Vector2D& pos) {
+        using namespace Desktop::View;
+        if (mars_hypr::aboveWindowsAt(pos))
+            return nullptr;
+        return Desktop::viewState()->hitTest().windowAt(pos, RESERVED_EXTENTS | INPUT_EXTENTS | ALLOW_FLOATING);
     }
 
     void rememberPlace(const PHLWINDOW& w) {

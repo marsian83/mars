@@ -1,7 +1,8 @@
+// The window buttons on floating windows: which windows take them, and what each one does. How they look and answer is shared (mars_hypr/window_buttons).
 #pragma once
-#include "../common.hpp"
+#include "common.hpp"
 
-namespace mars_float::controls {
+namespace mars_float::buttons {
 
     void start();
     void stop();

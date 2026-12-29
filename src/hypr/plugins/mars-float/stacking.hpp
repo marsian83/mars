@@ -1,5 +1,5 @@
 // Which windows sit over a maximized or fullscreen one on a floating workspace: those opened or used
-// after it. Going back to it puts it in front of them again.
+// after it. Going back to it puts it in front of them again. With several filled, that is the front one.
 #pragma once
 #include "common.hpp"
 

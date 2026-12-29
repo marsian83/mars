@@ -1,6 +1,7 @@
 // The state machine: each workspace is Tiled or Floating, and moves between the two in transition().
 #pragma once
 #include "common.hpp"
+#include "mars_hypr/floating_workspaces.hpp"
 
 namespace mars_float {
 
@@ -14,7 +15,8 @@ namespace mars_float {
         eMode           mode = eMode::TILED;
     };
 
-    inline std::vector<SWorkspaceMode> g_modes;
+    inline std::vector<SWorkspaceMode>     g_modes;
+    inline mars_hypr::SFloatingWorkspaces g_floating;
 
     eMode modeOf(const PHLWORKSPACE& ws);
     void  transition(const PHLWORKSPACE& ws, eMode wanted);

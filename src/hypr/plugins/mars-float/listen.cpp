@@ -1,12 +1,13 @@
 #include "listen.hpp"
-#include "controls/hold.hpp"
 #include "expected.hpp"
+#include "filled.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
 #include "motion.hpp"
 #include "placement.hpp"
 #include "screens.hpp"
 #include "stacking.hpp"
+#include "window_buttons.hpp"
 #include "windows.hpp"
 
 #include <hyprland/src/devices/Tablet.hpp>
@@ -34,7 +35,7 @@ namespace mars_float {
                     settle(w, eArrival::IN_PLACE);
                     fitToScreen(w);
                     break;
-                case eLater::DRAG_ENDED:
+                case eLater::PLACED_BY_HAND:
                     placedByHand(w);
                     rememberPlace(w);
                     break;
@@ -93,7 +94,7 @@ namespace mars_float {
             rememberPlace(w);
             forgetStep(w);
             forgetScreen(w);
-            controls::forget(w);
+            buttons::forget(w);
             forgetClosed(w);
             unwatch(w);
         }
@@ -105,7 +106,7 @@ namespace mars_float {
             }
             const auto TARGET = g_layoutManager->dragController()->target();
             if (const auto W = TARGET ? TARGET->window() : nullptr)
-                later(W, eLater::DRAG_ENDED);
+                later(W, eLater::PLACED_BY_HAND);
         }
 
         template <typename Fn>
@@ -122,7 +123,11 @@ namespace mars_float {
             auto& bus = Event::bus()->m_events;
             events.push_back(bus.window.create.listen(when("a window being made", [](PHLWINDOW w) { expectFloating(w); })));
             events.push_back(bus.window.openEarly.listen(when("a window about to open", [](PHLWINDOW w) { confirmFloating(w); })));
-            events.push_back(bus.window.open.listen(when("a window opening", [](PHLWINDOW w) { onOpened(w); })));
+            events.push_back(bus.window.open.listen(when("a window opening", [](PHLWINDOW w) {
+                openingNow(w);
+                onOpened(w);
+            })));
+            events.push_back(bus.window.openLate.listen(when("a window that opened", [](PHLWINDOW) { openingNow(nullptr); })));
             events.push_back(bus.window.close.listen(when("a window closing", [](PHLWINDOW w) { onClosed(w); })));
             events.push_back(bus.window.destroy.listen(when("a window going away", [](PHLWINDOWREF w) { unwatch(w); })));
             events.push_back(bus.window.moveToWorkspace.listen(when("a window moving", [](PHLWINDOW w, PHLWORKSPACE) {
@@ -142,15 +147,15 @@ namespace mars_float {
             })));
             events.push_back(bus.input.mouse.button.listen(when("a mouse button", [](IPointer::SButtonEvent e, Event::SCallbackInfo& info) {
                 onButton(e);
-                info.cancelled |= controls::onButton(e);
+                info.cancelled |= buttons::onButton(e);
             })));
-            events.push_back(bus.input.mouse.move.listen(when("pointer motion", [](Vector2D pos, Event::SCallbackInfo& info) { info.cancelled |= controls::onMove(pos); })));
+            events.push_back(bus.input.mouse.move.listen(when("pointer motion", [](Vector2D pos, Event::SCallbackInfo& info) { info.cancelled |= buttons::onMove(pos); })));
             events.push_back(bus.input.touch.down.listen(when("a touch", [](ITouch::SDownEvent e, Event::SCallbackInfo&) { stackTouched(e); })));
             events.push_back(bus.input.tablet.tip.listen(when("a pen tip", [](CTablet::STipEvent e, Event::SCallbackInfo&) {
                 if (e.in)
                     stackPressed(g_pInputManager->getMouseCoordsInternal());
             })));
-            events.push_back(bus.input.keyboard.key.listen(when("a key", [](IKeyboard::SKeyEvent e, Event::SCallbackInfo&) { controls::onKey(e); })));
+            events.push_back(bus.input.keyboard.key.listen(when("a key", [](IKeyboard::SKeyEvent e, Event::SCallbackInfo&) { buttons::onKey(e); })));
             events.push_back(bus.monitor.layoutChanged.listen(when("a screen change", [] { fitEveryWindowLater(); })));
             events.push_back(bus.workspace.moveToMonitor.listen(when("a workspace changing screens", [](PHLWORKSPACE, PHLMONITOR) { fitEveryWindowLater(); })));
             events.push_back(bus.layer.opened.listen(when("a bar or the dock opening", [](PHLLS) { fitPushedLater(); })));
@@ -174,8 +179,9 @@ namespace mars_float {
                 runDue();
         }, nullptr);
         g_pEventLoopManager->addTimer(g_listening->dueTimer);
+        startLayering();
         listenToEvents(g_listening->events);
-        controls::start();
+        buttons::start();
         for (const auto& w : Desktop::windowState()->windows())
             if (w && w->mapped())
                 watch(w);
@@ -186,7 +192,8 @@ namespace mars_float {
         dropExpected();
         forgetSteps();
         forgetScreens();
-        controls::stop();
+        buttons::stop();
+        stopLayering();
         if (g_listening && g_listening->dueTimer)
             g_pEventLoopManager->removeTimer(g_listening->dueTimer);
         g_listening.reset();

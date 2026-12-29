@@ -1,13 +1,13 @@
 // mars-float: workspaces chosen in `workspaces` float their windows; off, the plugin listens to nothing but its option.
 #include "common.hpp"
-#include "choice.hpp"
-#include "controls/hold.hpp"
 #include "expected.hpp"
+#include "filled.hpp"
 #include "listen.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
 #include "motion.hpp"
 #include "places.hpp"
+#include "window_buttons.hpp"
 #include "windows.hpp"
 #include "mars_hypr/motion.hpp"
 #include "mars_hypr/version.hpp"
@@ -42,8 +42,8 @@ namespace mars_float {
             if (TEXT == g_appliedChoice)
                 return;
             g_appliedChoice = TEXT;
-            g_choice        = readChoice(TEXT);
-            if (g_choice.none()) {
+            g_floating      = mars_hypr::readFloatingWorkspaces(TEXT);
+            if (g_floating.none()) {
                 if (listening())
                     turnOff();
                 else
@@ -59,8 +59,9 @@ namespace mars_float {
         void stopAfterError() {
             dropLater();
             dropExpected();
-            controls::hideAll();
+            buttons::hideAll();
             restoreEveryMinimized();
+            keepFrontOnlyEverywhere();
         }
 
         std::string addressOf(const PHLWINDOW& w) {
@@ -147,6 +148,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     g_optionListener.reset();
     try {
         restoreEveryMinimized();
+        keepFrontOnlyEverywhere();
         stopListening();
         places::drop();
         g_modes.clear();

@@ -16,5 +16,6 @@ namespace mars_float {
     void settle(const PHLWINDOW& w, eArrival how);
     void rememberPlace(const PHLWINDOW& w);
     void tileStrays();
+    PHLWINDOW windowUnder(const Vector2D& pos);
 
 }

@@ -77,6 +77,7 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   it. The focused window, dialogs of the filled one and `dim_around` windows are raised instead,
   even without the flag (filling clears it, and `rawWindowFocus`, which switches a group's tab,
   never sets it). It runs a moment later (`later()`), after Hyprland has handled the change.
+  A filled window behind the front one is never raised by it, unless it is the one in use.
 - **`FOCUS_REASON_CLICK` is not a click.** Every `refocus()` passes it: a menu closing, the screen
   unlocking, a swipe ending, a panel going away. A click is the plugin's own hit test at the
   button press, touch or pen tip (`stackPressed`), which also covers what Hyprland's raise
@@ -117,6 +118,46 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   the same edges taken off); a grown reserve only moves a window already pulled in.
   Hyprland announces no change of a reserve, so `layer.opened` stands in for it: the shell's dock
   opens anew on every screen it moves to.
+
+## Several filled windows (`filled.cpp`)
+
+- **The window list is the only record.** The last filled window in it is the front one; every other
+  filled one is a covered window that happens to be maximized: flag off, input blocked, fullscreen
+  alpha 0. Its mode in Hyprland's handler and its xdg state stay, so the app is told the truth.
+- **Hyprland's floating fullscreen handler already holds several** (`m_fsTargets`, by target), and
+  moving a window between workspaces relies on that. Four functions assume one, and are hooked:
+  - `setFullscreenMode`: `setWindowFullscreenModeInternal` unfills the covering window through it, and
+    `mapWindow` does too, before a window opening filled fills itself (between `window.open` and
+    `window.openLate`). Those calls (mode NONE, no client mode, for another window than the one
+    filling or opening, which isn't filled yet) are dropped. The transfer context can't stand in for this: it
+    also changes how the client's own mode is synced. The window in use is raised before it fills,
+    since the first look at the list decides who is in front; one filling out of use stays where it
+    is, and the window in use is raised over it if it would be covered.
+  - `getFullscreen`: answers in hash order. Hooked, it answers the front one, hidden windows (a
+    swallowed one) skipped. Everything in Hyprland that asks what covers a workspace goes through it.
+  - `syncTargetSizeAndPosition`: keeps one filled window at its size when the bar, scale or monitor
+    changes; hooked, all of them. The compiler inlines `getFullscreen` into it, so it needs its own.
+  - `setNoMembersAboveFullscreen`: takes the flag from every window that isn't filled, which would
+    put a window being restored under the next filled one and drop its focus. Hooked, the flag
+    follows the list.
+- **A change of front by raising tells Hyprland nothing.** `showFront()` compares with the last
+  front one and does what filling does: layers and alphas (`setFullscreenFadeAnimation`, always
+  IN; Hyprland's own OUT after an unfill shows everything, so it runs after that too), the scanout
+  tranche, VRR, `on_workspace` rules, idle inhibitors, damage. Direct scanout, tearing and HDR are
+  worked out each frame from the front window.
+- **`LAYER_FLAG_ABOVE_FULLSCREEN`** is set on a layer that opens over a fullscreen window and only
+  cleared when a window fills, so `showFront()` clears it when a fullscreen one comes forward.
+- **No wallpaper between two filled windows.** One coming forward is opaque at once (its alpha was
+  0). One that is growing, fading in or pulled by the fullscreen gesture keeps the next one down at
+  alpha 1, input blocked, until it covers its box (`g_covered`).
+- **Tiled filled windows are floated filled.** They live in the tiled handlers, which always count as
+  under a floating one, so one could never come in front. `restoreFilled` and `fillInFront` unfill
+  them, float them from their tile and fill them again within one event.
+- **After an error** three hooks only call the original; `getFullscreen` goes on answering the front
+  one, for the moment until the others are unfilled. Hooks are never taken out from inside a hook:
+  `m_original` would be gone.
+- `g_modes` is changed before a workspace leaves Floating, so what `keepFrontOnly` unfills there takes
+  Hyprland's own path.
 
 ## State
 
@@ -181,39 +222,10 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   the option emptied, an error, unload. `stopEveryMotion()` runs first in
   `restoreEveryMinimized()`.
 
-## Window buttons (`controls/`)
+## Window buttons (`window_buttons.cpp`)
 
-- **Super is read by its key symbol**, on every keyboard: `input.keyboard.key` fires before
-  Hyprland updates the modifiers. The modifiers are read when the 200 ms timer fires, so
-  Super with another modifier already down shows nothing.
-- **Claiming the pointer.** Hyprland emits `input.mouse.button` and `input.mouse.move` before
-  its binds, its drags and the app, so cancelling them there is enough: SUPER + left drag works
-  everywhere but on a button. Cancelled motion leaves the app's hover stale;
-  `simulateMouseMovement()` refreshes it once the buttons let go of the pointer, always from the
-  0 ms `nudge` timer, since that can happen while a frame is drawn.
-- **The plugin sees the pointer before the lock screen does.** Cancelling it there would hand a
-  locked desktop's buttons to anyone, so `windowUnder` asks `g_pSessionLockManager`.
-  `InputManager::isLocked()` is something else: an app holding the pointer (a game).
-- **Pointing at a button takes pointer focus from the app.** Otherwise the app, still thinking
-  itself hovered, could open a tooltip whose popup (`CPopup::onMap` simulates a pointer move)
-  lands on the corner and takes the buttons away under the click.
-- **The cursor** is set as `CURSOR_OVERRIDE_SPECIAL_ACTION`, which outranks the resize cursor
-  Hyprland sets over a window's edge.
+How they look, follow the pointer and take a press is `../shared/mars_hypr/window_buttons/`
+(`../shared/CONTEXT.md`, "Window buttons"). Here is only what is about a window.
+
 - **Popups are drawn before `RENDER_POST_WINDOW`**, so the buttons would cover a menu: a window
   with one over its corner takes none.
-- **Not an `IHyprWindowDecoration`**: adding one recalculates the window's layout, and
-  Hyprland keeps raw pointers to every decoration. A pass element at `RENDER_POST_WINDOW` costs
-  neither.
-- **Light or dark** is measured on the GPU and never read back: a one-pixel framebuffer gets
-  the corner's mean brightness, thresholded, the first time the buttons draw, and the buttons'
-  shader reads that pixel. It is kept until they have faded, so a page that changes under them
-  doesn't flip them. Framebuffer pixels are already in the monitor's rotated space, y down, so a
-  box in monitor pixels is a texture coordinate as it is, on rotated screens too.
-- **Sizes live in `buttons.hpp`** and reach the shader as `#define`s, so what is drawn and what
-  is clicked agree.
-- **Filling goes through `setFilled`**, not layout-aware: Hyprland's default fullscreen handler,
-  the only one a floating window gets, doesn't layer, so filling one window unfills the last.
-- **Destroying.** A `CCorner` is never destroyed from its own animation's callback: it asks for
-  the 0 ms sweep timer in `corners.cpp`, which also drops the render listener with the last corner.
-- **`libeis-1.0` in the Makefile** is only for a header `InputCapture.hpp` includes; Hyprland
-  depends on it.

@@ -2,7 +2,7 @@
 #include "drawing.hpp"
 #include "listen.hpp"
 #include "minimize.hpp"
-#include "springs.hpp"
+#include "mars_hypr/minimize_end.hpp"
 #include "mars_hypr/motion.hpp"
 #include "mars_hypr/reach.hpp"
 #include "mars_hypr/icon_rect.hpp"
@@ -44,7 +44,6 @@ namespace mars_float {
 
         using Clock = std::chrono::steady_clock;
 
-        constexpr double      PLAIN_SCALE       = 0.85;
         constexpr double      DAMAGE_MARGIN     = 2;
         constexpr double      REST_PROGRESS     = 0.0005;
         constexpr double      REST_SPEED        = 0.01;
@@ -68,11 +67,6 @@ namespace mars_float {
         struct SPose {
             double scale  = 1;
             double travel = 0;
-        };
-
-        struct SEnd {
-            Vector2D centre;
-            double   scale = 1;
         };
 
         struct SMap {
@@ -222,18 +216,6 @@ namespace mars_float {
                 m.target = TARGET;
         }
 
-        SEnd endOf(const SMotion& m, const PHLWINDOW& w, const CBox& main) {
-            const Vector2D CENTRE = main.middle();
-            if (m.target)
-                return {.centre = m.target->middle(), .scale = std::min({m.target->w / main.w, m.target->h / main.h, 1.0})};
-            const auto MONITOR = w->m_monitor.lock();
-            if (!MONITOR)
-                return {.centre = CENTRE, .scale = PLAIN_SCALE};
-            const CBox     AREA  = MONITOR->logicalBox();
-            const Vector2D PIVOT = {AREA.x + AREA.w / 2, AREA.y + AREA.h};
-            return {.centre = PIVOT + (CENTRE - PIVOT) * PLAIN_SCALE, .scale = PLAIN_SCALE};
-        }
-
         double goalOf(const SMotion& m) {
             return m.way == eWay::LEAVING ? 1 : 0;
         }
@@ -272,7 +254,7 @@ namespace mars_float {
                 moving.stepped = Clock::now();
         }
 
-        SPose poseOf(const SMotion& m, const SEnd& end) {
+        SPose poseOf(const SMotion& m, const mars_hypr::SMinimizeEnd& end) {
             if (mars_hypr::reducedMotion())
                 return {};
             return {.scale = 1 + (end.scale - 1) * m.progress, .travel = std::clamp(m.progress, 0.0, 1.0)};
@@ -286,7 +268,7 @@ namespace mars_float {
             return mars_hypr::springOf(FEEL_ENTER.response, 1.0);
         }
 
-        SMap mapOf(const CBox& main, const SEnd& end, const SPose& pose) {
+        SMap mapOf(const CBox& main, const mars_hypr::SMinimizeEnd& end, const SPose& pose) {
             const Vector2D MIDDLE = main.middle();
             const Vector2D CENTRE = MIDDLE + (end.centre - MIDDLE) * pose.travel;
             return {.scale = pose.scale, .shift = CENTRE - MIDDLE * pose.scale};
@@ -304,7 +286,7 @@ namespace mars_float {
             for (const auto& mon : State::monitorState()->monitors()) {
                 if (!showsOn(mon, global))
                     continue;
-                const CBox LOCAL = monitorPixels(global, mon);
+                const CBox LOCAL = mars_hypr::monitorPixels(global, mon);
                 if (mon == rendering)
                     mon->m_damage.damage(LOCAL);
                 else
@@ -319,9 +301,10 @@ namespace mars_float {
                 m.map.reset();
                 return;
             }
-            const SEnd  END  = endOf(m, w, MAIN);
-            const SPose POSE = poseOf(m, END);
-            const SMap  MAP  = mapOf(MAIN, END, POSE);
+            const auto  SCREEN = w->m_monitor.lock();
+            const auto  END    = mars_hypr::minimizeEnd(MAIN, m.target, SCREEN ? std::optional{SCREEN->logicalBox()} : std::nullopt);
+            const SPose POSE   = poseOf(m, END);
+            const SMap  MAP    = mapOf(MAIN, END, POSE);
             if (POSE.scale == 1 && POSE.travel == 0)
                 m.map.reset();
             else
@@ -407,7 +390,7 @@ namespace mars_float {
         void onWindowStart(Render::CRenderContext& ctx, const PHLMONITOR& mon) {
             moving.open.reset();
             const auto     W = ctx.m_data.currentWindow.lock();
-            const SMotion* m = W && drawsToScreen(ctx) ? motionOf(W) : nullptr;
+            const SMotion* m = W && mars_hypr::drawsToScreen(ctx) ? motionOf(W) : nullptr;
             if (!m || !m->map)
                 return;
             moving.open          = makeShared<SModifierBefore>();
@@ -427,7 +410,7 @@ namespace mars_float {
         void keepFramesComing(const PHLMONITOR& mon) {
             for (const auto& m : moving.motions)
                 if (!atRest(m) && showsOn(mon, m.drawn))
-                    mon->addDamage(monitorPixels(m.drawn, mon));
+                    mon->addDamage(mars_hypr::monitorPixels(m.drawn, mon));
         }
 
         void onStage(const Event::SRenderStageEvent& e) {
@@ -493,7 +476,7 @@ namespace mars_float {
             if (std::abs(GOAL - START) < SETTLED)
                 return false;
             const auto FEEL   = LEAVING ? FEEL_LEAVE : FEEL_FADE;
-            const auto CONFIG = springOn(LEAVING ? "windowsOut" : "windowsIn", LEAVING ? LEAVE_SPRING : ARRIVE_SPRING, mars_hypr::springOf(FEEL.response, FEEL.damping));
+            const auto CONFIG = mars_hypr::springOn(LEAVING ? "windowsOut" : "windowsIn", LEAVING ? LEAVE_SPRING : ARRIVE_SPRING, mars_hypr::springOf(FEEL.response, FEEL.damping));
             if (!CONFIG)
                 return false;
             m.config = CONFIG;
@@ -578,7 +561,8 @@ namespace mars_float {
     }
 
     bool playLeaving(const PHLWINDOW& w) {
-        if (!canPlay(w, "windowsOut"))
+        const bool UNSEEN = w->presentation().alphaValue(Desktop::View::WINDOW_ALPHA_FADE) <= 0;
+        if (UNSEEN || !canPlay(w, "windowsOut"))
             return false;
         const CBox MAIN = drawnBox(w);
         if (MAIN.w < 1 || MAIN.h < 1)
@@ -652,7 +636,7 @@ namespace mars_float {
             forget(m, true);
         moving.open.reset();
         releaseSoon();
-        dropQueuedElements({SCALE_PASS_NAME, RESTORE_PASS_NAME});
+        mars_hypr::dropQueuedElements({SCALE_PASS_NAME, RESTORE_PASS_NAME});
     }
 
 }

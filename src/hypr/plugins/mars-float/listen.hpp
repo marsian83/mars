@@ -9,7 +9,7 @@ namespace mars_float {
         ARRIVED,
         FULLSCREEN_CHANGED,
         FLOATING_CHANGED,
-        DRAG_ENDED,
+        PLACED_BY_HAND,
         FOCUSED_WHILE_MINIMIZED,
         LEFT,
         RESTORED_FILLED,

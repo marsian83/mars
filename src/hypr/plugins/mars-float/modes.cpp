@@ -1,5 +1,5 @@
 #include "modes.hpp"
-#include "choice.hpp"
+#include "filled.hpp"
 #include "minimize.hpp"
 #include "windows.hpp"
 
@@ -13,7 +13,7 @@ namespace mars_float {
         }
 
         eMode chosenMode(const PHLWORKSPACE& ws) {
-            return g_choice.floats(ws) ? eMode::FLOATING : eMode::TILED;
+            return g_floating.includes(ws) ? eMode::FLOATING : eMode::TILED;
         }
 
         void enter(const PHLWORKSPACE& ws) {
@@ -25,6 +25,7 @@ namespace mars_float {
 
         void leave(const PHLWORKSPACE& ws) {
             restoreMinimizedOn(ws);
+            keepFrontOnly(ws);
             for (const auto& w : windowsOn(ws))
                 tileAgain(w);
         }

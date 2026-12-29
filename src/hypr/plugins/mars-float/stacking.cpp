@@ -1,7 +1,8 @@
 #include "stacking.hpp"
-#include "controls/aim.hpp"
+#include "filled.hpp"
 #include "listen.hpp"
 #include "modes.hpp"
+#include "windows.hpp"
 
 #include <hyprland/src/desktop/view/Group.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
@@ -43,6 +44,19 @@ namespace mars_float {
             return w->mapped() && w->m_workspace == filled->m_workspace && !isPinned(w) && !isOverrideRedirect(w) && !(GROUP && GROUP->has(w));
         }
 
+        bool comesForwardWith(const PHLWINDOW& w, const PHLWINDOW& filled) {
+            return !isFullscreen(w) && (w == Desktop::focusState()->window() || belongsTo(w, filled) || dimsTheRest(w));
+        }
+
+        PHLWINDOW frontFilled(const PHLWORKSPACE& ws) {
+            const auto FRONT = filledOn(ws);
+            const auto USED  = Desktop::focusState()->window();
+            if (!FRONT || !USED || USED == FRONT || USED->m_workspace != ws || !stacks(USED) || !isFullscreen(USED))
+                return FRONT;
+            Desktop::windowState()->raise(USED);
+            return filledOn(ws);
+        }
+
         void putUnder(const PHLWINDOW& w) {
             w->fullscreenPolicy().setAllowedOverFullscreen(false);
             w->updateFullscreenInputState();
@@ -59,10 +73,9 @@ namespace mars_float {
     }
 
     void restack(const PHLWINDOW& w) {
-        const auto FILLED = filledOn(w->m_workspace);
+        const auto FILLED = frontFilled(w->m_workspace);
         if (!FILLED)
             return;
-        const auto FOCUSED = Desktop::focusState()->window();
         const auto WINDOWS = Desktop::windowState()->windows();
         bool       behind  = true;
         for (const auto& other : WINDOWS) {
@@ -75,11 +88,12 @@ namespace mars_float {
             const bool OVER = other->fullscreenPolicy().allowedOverFullscreen();
             if (OVER && !behind)
                 continue;
-            if (other == FOCUSED || belongsTo(other, FILLED) || dimsTheRest(other))
+            if (comesForwardWith(other, FILLED))
                 Desktop::windowState()->raise(other);
             else if (OVER)
                 putUnder(other);
         }
+        showFront(w->m_workspace);
     }
 
     void bringForward(const PHLWINDOW& w) {
@@ -98,7 +112,7 @@ namespace mars_float {
     }
 
     void stackPressed(const Vector2D& pos) {
-        const auto PRESSED = controls::anyWindowUnder(pos);
+        const auto PRESSED = windowUnder(pos);
         if (PRESSED && filledOn(PRESSED->m_workspace) == PRESSED)
             later(PRESSED, eLater::BROUGHT_FORWARD);
     }
@@ -114,7 +128,7 @@ namespace mars_float {
         const auto FILLED = filledOn(w->m_workspace);
         if (!FILLED)
             return;
-        if (w != FILLED && w->isFloating() && stacksWith(w, FILLED))
+        if (w == FILLED || (w->isFloating() && stacksWith(w, FILLED)))
             Desktop::windowState()->raise(w);
         restack(w);
     }

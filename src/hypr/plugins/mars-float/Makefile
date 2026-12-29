@@ -8,9 +8,9 @@ PKGS     = pixman-1 libdrm hyprland libeis-1.0 libinput libudev wayland-server x
 PREFIX  ?= /usr
 DEST     = $(DESTDIR)$(PREFIX)/lib/mars/plugins
 
-SRC    := $(wildcard *.cpp controls/*.cpp)
-HDR    := $(wildcard *.hpp controls/*.hpp)
-SHARED := $(wildcard ../shared/mars_hypr/*.hpp)
+SRC    := $(wildcard *.cpp)
+HDR    := $(wildcard *.hpp)
+SHARED := $(wildcard ../shared/mars_hypr/*.hpp ../shared/mars_hypr/*/*.hpp)
 
 all: mars-float.so
 
