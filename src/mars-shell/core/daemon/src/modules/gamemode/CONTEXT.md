@@ -137,6 +137,11 @@ display (`render:direct_scanout = 2`, games only); the tag switches variable ref
 (`vrr = 3`), which XWayland games can't ask for. Native Linux games have classes of their own
 and get neither.
 
+Where the game runs on another chip than the one that drives the screen (NVIDIA beside AMD), the
+screen may refuse those frames. Hyprland composites them then, and mars-scanout
+(src/hypr/plugins/mars-scanout) stops it from trying each refused frame again, which cost the
+game half its frame rate or more.
+
 ## The games
 
 `gamemode.games` is read when the page opens, after each change of Steam's files, each transaction

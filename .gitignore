@@ -51,6 +51,9 @@ src/hypr/plugins/mars-clicks/mars-clicks.so
 # built by src/hypr/plugins/mars-fonts/Makefile
 src/hypr/plugins/mars-fonts/mars-fonts.so
 
+# built by src/hypr/plugins/mars-scanout/Makefile
+src/hypr/plugins/mars-scanout/mars-scanout.so
+
 # built by src/hypr/plugins/mars-zoom/Makefile
 src/hypr/plugins/mars-zoom/mars-zoom.so
 

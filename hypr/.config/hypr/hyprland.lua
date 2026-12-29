@@ -134,6 +134,8 @@ source("mars-clicks")
 source("mars-fonts")
 -- the zoom keys go on from where the screen is (src/hypr/plugins/mars-zoom)
 source("mars-zoom")
+-- a fullscreen game keeps its frame rate when the screen refuses its frames (src/hypr/plugins/mars-scanout)
+source("mars-scanout")
 
 -------------------
 --- PERMISSIONS ---
