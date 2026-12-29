@@ -16,8 +16,8 @@ with an app password. A thread is a chat, a mail a message.
   NOOP before reuse; one that doesn't answer is replaced.
 - The shell repeats Viewing while a chat is on screen; after `VIEWING_FOR` (50 s) it no
   longer counts as on screen (no notification is shown for it).
-- `Gm` fields: `inbox` maps the newest inbox mails (by UID) to their thread, as of the last
-  look. `wanted`, `looked`, `want` are threads opened that the store holds only a part of
+- `Gm` fields: `inbox` (`sync::Tail`) maps the newest inbox mails (by UID) to their thread, as
+  of the last look. `wanted`, `looked`, `want` are threads opened that the store holds only a part of
   (see `find::want`), the ones already asked for this run, and the wake for the working
   connection. `fresh` is the kept mails of a thread seen read as now and whole, so a look
   doesn't parse them again. `arrived_after` is All Mail's newest UID before this look: only a
@@ -74,8 +74,12 @@ with an app password. A thread is a chat, a mail a message.
 - `look` does everything at once when there is no earlier look to go on (the first time,
   after one failed, after Gmail renumbered All Mail), else only what changed.
 - `FIRST_THREADS` inbox threads are kept from the first look; later ones come as they arrive.
-  `INBOX_TAIL` bounds the inbox mails tracked (an inbox nobody archives holds tens of
-  thousands). The first look tells the shell to list again every `SHOWN_EVERY` threads.
+  `Tail` holds the newest `MOST` inbox mails (an inbox nobody archives holds tens of
+  thousands). The first search of a run asks for the whole inbox; later ones for
+  `UID floor:*`, the tail's lowest, and for the whole inbox again once the tail is shorter than
+  `REFILL_BELOW` with older mails left out. A UID range ending in `*` always takes in the newest
+  mail, even one below its start, so what is below the floor is dropped from the answer. A mail
+  pushed past the window has not left the inbox. The first look tells the shell to list again every `SHOWN_EVERY` threads.
 - A mail is known by its Message-ID, whatever UIDs Gmail gives it, so a first look cut short
   goes on where it stopped instead of fetching every mail again; the list fills in as it goes.
 - Meta `newest uid`: a mail above it is new, one below it only changed (an old thread

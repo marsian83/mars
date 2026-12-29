@@ -13,6 +13,7 @@ use super::APP;
 use super::imap::{self, Folders, Refused, Session};
 use super::login::Login;
 use super::mail::Mail;
+use super::sync::Tail;
 use crate::bus::{Bus, State};
 use crate::chat_notes;
 use crate::store::Store;
@@ -45,7 +46,7 @@ pub(crate) struct Gm {
     pub(super) work: tokio::sync::Mutex<Option<Kept>>,
     pub(super) folders: Mutex<Folders>,
     pub(super) signing_in: Mutex<Option<oneshot::Sender<()>>>,
-    pub(super) inbox: Mutex<HashMap<u32, u64>>,
+    pub(super) inbox: Mutex<Tail>,
     pub(super) viewing: Mutex<(String, Instant)>,
     pub(super) changed: Notify,
     pub(super) wanted: Mutex<Vec<String>>,
@@ -186,7 +187,7 @@ impl Gm {
         info!("signed in as {address}");
         if self.store.meta("account").is_some_and(|was| was != address) {
             self.store.wipe()?;
-            lock(&self.inbox).clear();
+            *lock(&self.inbox) = Tail::default();
             lock(&self.fresh).clear();
         }
         self.store.set_meta("account", &address)?;

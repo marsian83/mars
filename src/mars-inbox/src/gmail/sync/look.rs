@@ -1,16 +1,15 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
 use anyhow::Result;
 
-use super::Arrival;
 use super::thread::look_at_thread;
+use super::{Arrival, Tail};
 use crate::gmail::imap::{self, Folders, Session, THREADS, uid_set};
 use crate::gmail::{Gm, drafts, labels};
 use crate::lock::lock;
 
 const FIRST_THREADS: usize = 100;
-const INBOX_TAIL: usize = 1000;
 const SHOWN_EVERY: usize = 10;
 const MODSEQ: &str = "modseq";
 const NEWEST_UID: &str = "newest uid";
@@ -51,37 +50,11 @@ pub(crate) async fn look(gm: &Gm, arrival: Arrival) -> Result<()> {
 }
 
 async fn inbox_threads(gm: &Gm, session: &mut Session) -> Result<(Vec<u64>, HashSet<u64>)> {
-    let inbox = imap::search(session, &imap::gmail_search("in:inbox")).await?;
-    let tail = &inbox[inbox.len().saturating_sub(INBOX_TAIL)..];
-    let unknown: Vec<u32> = {
-        let known = lock(&gm.inbox);
-        tail.iter()
-            .filter(|uid| !known.contains_key(uid))
-            .copied()
-            .collect()
-    };
-    let found = imap::fetch(session, &uid_set(&unknown), THREADS, "").await?;
-    let mut known = lock(&gm.inbox);
-    known.extend(found.iter().map(|row| (row.uid, row.thread)));
-    let now: HashMap<u32, u64> = tail
-        .iter()
-        .filter_map(|uid| Some((*uid, *known.get(uid)?)))
-        .collect();
-    let left = known
-        .iter()
-        .filter(|(uid, _)| !now.contains_key(uid))
-        .map(|(_, thread)| *thread)
-        .collect();
-    let mut threads = Vec::new();
-    for uid in tail.iter().rev() {
-        if let Some(thread) = now.get(uid)
-            && !threads.contains(thread)
-        {
-            threads.push(*thread);
-        }
-    }
-    *known = now;
-    Ok((threads, left))
+    let criteria = lock(&gm.inbox).criteria();
+    let found = imap::search(session, &criteria).await?;
+    let unknown = lock(&gm.inbox).unknown(&found);
+    let rows = imap::fetch(session, &uid_set(&unknown), THREADS, "").await?;
+    Ok(lock(&gm.inbox).slide(&found, rows.iter().map(|row| (row.uid, row.thread))))
 }
 
 fn kept_threads_outside(gm: &Gm, inbox: &[u64]) -> Result<Vec<u64>> {
@@ -98,7 +71,7 @@ fn kept_threads_outside(gm: &Gm, inbox: &[u64]) -> Result<Vec<u64>> {
 }
 
 async fn first_look(gm: &Gm, session: &mut Session, folders: &Folders) -> Result<()> {
-    lock(&gm.inbox).clear();
+    *lock(&gm.inbox) = Tail::default();
     let (inbox, _) = inbox_threads(gm, session).await?;
     let mut threads: Vec<u64> = inbox.iter().take(FIRST_THREADS).copied().collect();
     threads.extend(kept_threads_outside(gm, &inbox)?);
