@@ -218,6 +218,7 @@ DarkStage {
             compact: true
             captioned: false
             glyph: stage.card.collapsed ? Tokens.glyphExpand : Tokens.glyphCollapse
+            swap: GlyphSwap { among: [Tokens.glyphExpand, Tokens.glyphCollapse] }
             tip: stage.card.collapsed ? "Make the call bigger" : "Make the call small"
             onClicked: stage.card.setCollapsed(!stage.card.collapsed)
         }

@@ -25,6 +25,7 @@ InstallStep {
             width: Tokens.installerKeyTile
             height: Tokens.installerKeyTile
             glyph: page.got ? Tokens.glyphCheck : Tokens.glyphKeyboard
+            swap: GlyphSwap { among: [Tokens.glyphCheck, Tokens.glyphKeyboard] }
             text: InstallerWords.copilot.key
             chosen: page.got
             Accessible.name: InstallerWords.copilot.keyName(page.got)

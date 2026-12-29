@@ -114,6 +114,7 @@ Item {
                 id: starButton
                 kind: "icon"
                 glyph: head.starred ? Tokens.glyphStar : Tokens.glyphStarred
+                swap: GlyphSwap { among: [Tokens.glyphStar, Tokens.glyphStarred] }
                 glyphColor: head.starred ? Theme.accent : "transparent"
                 activeFocusOnTab: false
                 onClicked: head.chatView.act("star", { message: head.message.id, starred: !head.starred }, null, null)

@@ -17,8 +17,6 @@ Item {
     signal lyricsToggled()
     signal wallpaperToggled()
 
-    readonly property string playGlyph: playing ? Tokens.glyphPause : Tokens.glyphPlay
-
     implicitHeight: Math.max(buttons.implicitHeight, toggle.implicitHeight, wallpaperToggle.implicitHeight)
 
     function skip(direction: int): void {
@@ -29,8 +27,6 @@ Item {
         for (const b of [previous, play, next, toggle, wallpaperToggle])
             b.settleGlyph()
     }
-
-    onPlayGlyphChanged: play.pop()
 
     Row {
         id: buttons
@@ -56,7 +52,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: Tokens.mediaPlay
             height: Tokens.mediaPlay
-            glyph: transport.playGlyph
+            glyph: transport.playing ? Tokens.glyphPause : Tokens.glyphPlay
+            swap: GlyphSwap { among: [Tokens.glyphPlay, Tokens.glyphPause] }
             glyphSize: Tokens.mediaPlayGlyph
             enabled: transport.reachable && (transport.can.play === true || transport.can.pause === true)
             onClicked: transport.acted("play-pause")

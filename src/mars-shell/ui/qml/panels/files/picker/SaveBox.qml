@@ -193,6 +193,7 @@ Item {
                 id: grow
                 anchors.verticalCenter: field.verticalCenter
                 glyph: box.grown ? Tokens.glyphUp : Tokens.glyphDown
+                swap: GlyphSwap { among: [Tokens.glyphUp, Tokens.glyphDown] }
                 tip: box.grown ? "Back to the small box" : "Show every folder"
                 onClicked: box.grownWanted(!box.grown)
             }

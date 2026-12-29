@@ -261,6 +261,7 @@ Item {
                 objectName: "inbox.archived"
                 visible: !side.host.callsView
                 glyph: side.host.archived ? Tokens.glyphBack : Tokens.glyphArchive
+                swap: GlyphSwap { among: [Tokens.glyphBack, Tokens.glyphArchive] }
                 text: side.host.archived ? "Back to chats" : "Archived"
                 onClicked: side.host.showArchived(!side.host.archived)
             }

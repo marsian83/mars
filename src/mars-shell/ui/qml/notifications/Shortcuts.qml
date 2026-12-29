@@ -66,6 +66,7 @@ Column {
         ShortcutButton {
             objectName: "notifications.shortcut.record"
             glyph: shortcuts.recording ? Tokens.glyphStop : Tokens.glyphRecord
+            swap: GlyphSwap { among: [Tokens.glyphStop, Tokens.glyphRecord] }
             on: shortcuts.recording
             tip: shortcuts.recording ? "Stop recording" : "Record the screen"
             tipKeys: shortcuts.keys["capture.record"] ?? ""

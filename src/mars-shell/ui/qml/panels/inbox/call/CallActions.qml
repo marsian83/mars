@@ -16,6 +16,7 @@ SlideRow {
     component CallControl: SlideItem {
         id: slot
         property alias glyph: control.glyph
+        property alias swap: control.swap
         property alias on: control.on
         property alias caption: control.caption
         property alias tip: control.tip
@@ -35,6 +36,7 @@ SlideRow {
         id: mic
         present: !actions.card.ringing && !actions.card.ended && (!actions.phone || !!actions.call.here)
         glyph: actions.call.muted ? Tokens.glyphMicOff : Tokens.glyphMic
+        swap: GlyphSwap { among: [Tokens.glyphMicOff, Tokens.glyphMic] }
         on: !!actions.call.muted
         caption: actions.call.muted ? "Muted" : "Mic"
         tip: actions.call.muted ? "Turn the microphone on" : "Mute the microphone"
@@ -43,6 +45,7 @@ SlideRow {
     CallControl {
         present: actions.card.active && !actions.card.bar && !actions.phone
         glyph: actions.call.camera ? Tokens.glyphVideoCall : Tokens.glyphVideoOff
+        swap: GlyphSwap { among: [Tokens.glyphVideoCall, Tokens.glyphVideoOff] }
         on: !actions.call.camera && !!actions.call.video
         caption: !actions.call.camera && !!actions.call.video ? "Camera off" : "Camera"
         tip: actions.card.cameraNote?.tip

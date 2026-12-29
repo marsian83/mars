@@ -42,6 +42,7 @@ Column {
             Button {
                 kind: "icon"
                 glyph: statusTop.viewer.paused ? Tokens.glyphPlay : Tokens.glyphPause
+                swap: GlyphSwap { among: [Tokens.glyphPlay, Tokens.glyphPause] }
                 glyphColor: statusTop.viewer.ink
                 onClicked: statusTop.viewer.setPaused(!statusTop.viewer.paused)
             }
