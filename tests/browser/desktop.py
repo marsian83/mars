@@ -35,8 +35,8 @@ PREFS = {
     "media.autoplay.default": 0,
     "zen.welcome-screen.seen": True,
     # the video sites are played by our own server, which has no https
-    "network.dns.localDomains": "www.youtube.com,vimeo.com,www.twitch.tv",
-    "dom.securecontext.allowlist": "vimeo.com",
+    "network.dns.localDomains": "www.youtube.com,vimeo.com,www.twitch.tv,accounts.bank.example.vimeo.com",
+    "dom.securecontext.allowlist": "vimeo.com,accounts.bank.example.vimeo.com",
     "network.stricttransportsecurity.preloadlist": False,
     "dom.security.https_first": False,
     "dom.security.https_first_schemeless": False,

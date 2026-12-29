@@ -119,6 +119,17 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* words of a stranger can't turn the line around */
+  & span {
+    unicode-bidi: isolate;
+  }
+
+  /* never cut short: its end is what tells whose site it is */
+  & .site {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
   & .source {
     overflow: hidden;
     font-size: 12px;

@@ -644,7 +644,7 @@ class SignInCodes(unittest.TestCase):
         self.assert_none()
         browser.page("Cu.waiveXrays(window).eval(`heard = []; const field = document.querySelector('#c'); field.addEventListener('input', () => heard.push(field.value))`);")
         desktop.core.tell_code("123456")
-        self.assertEqual(self.offered(), ["123 456", "Mail · Example"])
+        self.assertEqual(self.offered(), ["123 456", "Fill in on 127.0.0.1", "From Example · Mail"])
         desktop.shot("sign-in-code")
         self.assertEqual(self.values()[0], "", "nothing before the click")
         self.click()
@@ -694,6 +694,73 @@ class SignInCodes(unittest.TestCase):
         self.click()
         eventually(lambda: self.values() == list("123456"), "each has its own")
 
+    # Ways sites and the libraries they use build the boxes of a code: what is written on each box, and
+    # what their script does with a letter. "late" takes it in a moment later, as frameworks do, and
+    # knows only what it had when the box was drawn.
+    ALIKE = "type=text style='width:48px;height:48px;font-size:20px;box-sizing:border-box'"
+    TAKES = {
+        "nothing": "",
+        "late": """box.addEventListener("input", () => {
+            if (box.value.length > 1) { box.value = ""; return; }
+            const next = [...known]; next[at] = box.value;
+            setTimeout(() => { known = next; boxes[at + 1]?.focus(); }, 5); });""",
+        "slowly": """box.addEventListener("input", () => setTimeout(() => boxes[at + 1]?.focus(), 90));""",
+    }
+
+    def boxes(self, says, attributes, takes, depth=1, count=4):
+        box = "<div>" * depth + f"<input {self.ALIKE} {attributes}>" + "</div>" * depth
+        return (f"<body style='padding:200px'><h2>Welcome</h2><section><p>{says}</p><div style='display:flex;gap:12px'>{box * count}</div></section>"
+                "<script>let known = []; const boxes = [...document.querySelectorAll('input')];"
+                f"boxes.forEach((box, at) => {{ {self.TAKES[takes]} }});</script>")
+
+    def test_boxes_however_they_are_built(self):
+        for name, says, attributes, takes, depth in (
+            ("bare, words above, deep", "Enter OTP sent to your phone", "", "late", 6),
+            ("bare, words above, flat", "Enter OTP sent to your phone", "", "late", 0),
+            ("the whole length on each", "We sent a verification message", "maxlength=4 inputmode=numeric", "late", 2),
+            ("named for a screen reader", "", "aria-label='Please enter OTP character'", "late", 1),
+            ("one letter each, no words", "", "maxlength=1", "nothing", 1),
+            ("slow to go on", "Your code", "maxlength=1", "slowly", 1),
+            ("hidden letters", "Enter the PIN", "maxlength=1 type=password", "nothing", 1),
+        ):
+            with self.subTest(name):
+                desktop.core.tell_code("4821")
+                self.ask(self.boxes(says, attributes, takes, depth))
+                self.assertEqual(self.offered()[0], "4821")
+                self.click()
+                eventually(lambda: self.values() == list("4821"), f"each has its own: {self.values()}")
+
+    def test_an_unseen_field_under_drawn_boxes(self):
+        desktop.core.tell_code("123456")
+        self.ask("<body style='padding:200px'><p>Enter the 6-digit code</p><div style='position:relative;width:300px;height:50px;border:1px solid'>"
+                 "<input maxlength=6 inputmode=numeric style='position:absolute;inset:0;width:100%;height:100%;opacity:0'></div>")
+        self.offered()
+        self.click()
+        eventually(lambda: self.values() == ["123456"], "it has the whole code")
+
+    def test_boxes_for_something_else(self):
+        desktop.core.tell_code("4821")
+        for name, page in (
+            ("scores", self.boxes("Points in each round", "", "nothing")),
+            ("an address", self.boxes("Address of the router", "maxlength=3", "nothing")),
+            ("a longer code", self.boxes("Enter OTP", "maxlength=1", "nothing", count=6)),
+            ("a number the code goes to", "<body style='padding:200px'><p>Mobile number</p><input type=tel maxlength=10><p>We send an OTP to it</p>"),
+            ("a search on a page about codes", "<body style='padding:200px'><p>Your verification code, explained</p><input name=q>"),
+            ("another field between", "<body style='padding:200px'><p>Enter OTP</p><input name=first><p>Floor</p><input type=number>"),
+        ):
+            with self.subTest(name):
+                self.ask(page, "input:last-of-type" if "between" in name else "input")
+                self.assert_none()
+
+    def test_the_code_stops_where_the_keyboard_leaves_its_field(self):
+        desktop.core.tell_code("4821")
+        self.ask(self.boxes("Enter OTP", "maxlength=1", "nothing") + "<script>boxes[1].addEventListener('focus', () => note.focus());</script><textarea id=note></textarea>")
+        browser.page("document.body.insertAdjacentHTML('beforeend', '<textarea id=note></textarea>');")
+        self.offered()
+        self.click()
+        time.sleep(1)
+        self.assertEqual(browser.page("return document.querySelector('#note').value;"), "")
+
     def test_which_fields_ask_for_a_code(self):
         desktop.core.tell_code("123456")
         for field, asks in (
@@ -702,7 +769,6 @@ class SignInCodes(unittest.TestCase):
             ("name=code maxlength=6", True),
             ("name=code", False),
             ("name=otc", True),
-            ("name=otp style=opacity:0", False),
             ("name=otp style=width:1px;height:1px;border:0;padding:0", False),
             ("name=zip_code maxlength=5", False),
             ("name=promo_code maxlength=8", False),
@@ -724,16 +790,39 @@ class SignInCodes(unittest.TestCase):
         self.ask(self.ONE, host="vimeo.com")
         self.offered()
 
-    def test_a_field_in_a_frame_of_another_site(self):
-        desktop.core.tell_code("123456")
+    def test_a_frame_of_another_site_needs_a_code_that_names_it(self):
+        desktop.core.tell_code("123456", domain="vimeo.com")
         inner = desktop.page("inner.html", self.ONE, "vimeo.com")
         browser.open(desktop.page("outer.html", f"<body style='margin:0'><iframe src='{inner}' width=700 height=500 style='border:0;margin:50px'></iframe>"))
         time.sleep(1)
         with browser.frame(0):
             self.focus("#c")
-        self.assertEqual(self.offered(), ["123 456", "For vimeo.com"])
+        self.assertEqual(self.offered()[1], "Fill in on vimeo.com")
         x = browser.browser(self.OFFER + "return offer.getBoundingClientRect().left - gBrowser.selectedBrowser.getBoundingClientRect().left;")
         self.assertGreater(x, 240, "past the frame's own margin and the page's")
+        for domain in (None, "com"):
+            desktop.core.tell_code("654321", domain=domain)
+            time.sleep(0.5)
+            self.assertIsNone(self.offer(), domain)
+
+    def test_the_site_is_named_by_the_end_nobody_else_can_have(self):
+        desktop.core.tell_code("123456")
+        self.ask(self.ONE, host="accounts.bank.example.vimeo.com")
+        self.assertEqual(self.offered()[1], "Fill in on vimeo.com")
+
+    def test_clicks_one_after_another_never_fill(self):
+        desktop.core.tell_code("123456")
+        self.ask(self.ONE)
+        self.offered()
+        browser.browser(self.OFFER + "for (let at = 0; at < 12; at++) { offer.click(); await new Promise(next => setTimeout(next, 200)); }")
+        self.assertEqual(self.values()[0], "")
+        self.click()
+        eventually(lambda: self.values()[0] == "123456", "one that is meant does")
+
+    def test_words_of_a_stranger_stay_short(self):
+        desktop.core.tell_code("123456", **{"from": "Your bank " * 40})
+        self.ask(self.ONE)
+        self.assertLessEqual(len(self.offered()[2]), 65)
 
     def test_it_goes_with_the_field_the_code_and_what_is_typed(self):
         desktop.core.tell_code("123456")
@@ -801,7 +890,7 @@ class SignInCodes(unittest.TestCase):
     def test_others_who_see_the_screen_dont_see_it(self):
         desktop.core.tell_code("123456", hidden=True)
         self.ask(self.ONE)
-        self.assertEqual(self.offered(), ["Fill in code", "From Mail"])
+        self.assertEqual(self.offered(), ["Fill in code", "Fill in on 127.0.0.1", "From Mail"])
 
     def test_none_in_a_tab_behind(self):
         self.ask(self.ONE)
