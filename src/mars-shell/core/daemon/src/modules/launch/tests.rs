@@ -216,6 +216,27 @@ async fn a_later_launch_of_a_waiting_app_joins_its_card() {
 }
 
 #[tokio::test]
+async fn only_a_waiting_card_of_the_app_is_asked_to_come_back() {
+    let (eval, sent) = recorded();
+    let (mut board, start_at) = (Board::default(), Instant::now());
+    start(&mut board, &eval, "a", false, start_at).await;
+    sent_so_far(&sent);
+
+    assert!(bring_back(&board, &eval, "other.desktop").await.is_err());
+    assert!(sent_so_far(&sent).is_empty());
+
+    bring_back(&board, &eval, "a.desktop").await.unwrap();
+    assert_eq!(
+        sent_so_far(&sent),
+        ["if not hl.plugin.mars_hyprskeleton.bring_back(\"a\") then error('not minimized') end"]
+    );
+
+    board.slot_released("a");
+    assert!(bring_back(&board, &eval, "a.desktop").await.is_err());
+    assert!(sent_so_far(&sent).is_empty());
+}
+
+#[tokio::test]
 async fn a_class_hint_that_is_empty_goes_to_the_plugin_as_nil() {
     let (eval, sent) = recorded();
     let (started, mut identity) = sample("n", false, &["zen"]);

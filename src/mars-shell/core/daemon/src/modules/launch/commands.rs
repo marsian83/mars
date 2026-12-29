@@ -14,6 +14,7 @@ pub(super) const CLAIMED: &str = "launch.claimed";
 pub(super) const SLOT_RELEASED: &str = "launch.slot_released";
 pub(super) const CANCELLED: &str = "launch.cancelled";
 pub(super) const CARD_SHOWN: &str = "launch.card_shown";
+pub(super) const BRING_BACK: &str = "launch.bring_back";
 pub(super) const FAILED: &str = "launch.failed";
 
 const OPEN_WINDOW_EVENT: &str = "openwindow>>";
@@ -94,6 +95,11 @@ pub(super) struct SlotReleased {
 #[derive(Serialize, Deserialize)]
 pub(super) struct Cancelled {
     pub token: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct BringBack {
+    pub desktop_id: String,
 }
 
 #[derive(Serialize, Deserialize)]

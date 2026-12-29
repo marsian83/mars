@@ -12,6 +12,7 @@ use crate::hub::Hub;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::Ctx;
 use crate::modules::hypr::socket;
+use crate::modules::launch;
 use crate::modules::spawn;
 use crate::modules::theme::settings_file::settings_path;
 use crate::util::desktop::{self, AppIndex};
@@ -173,6 +174,9 @@ impl Request {
                 } else {
                     None
                 };
+                if action.is_some() && launch::bring_back_minimized(hub, &entry.id).await {
+                    return Ok(json!({}));
+                }
                 asked(hub, "spawn.app", started(&entry.id, action, starting)).await
             }
             Request::NewWindow(starting) => {

@@ -54,6 +54,10 @@ impl Eval {
         }
     }
 
+    pub(super) async fn bring_back(&self, token: &str) -> bool {
+        self.refusal(&bring_back_code(token)).await.is_none()
+    }
+
     async fn refusal(&self, code: &str) -> Option<String> {
         match self {
             Eval::Hyprland => match socket::eval_within(code, EVAL_TIMEOUT).await {
@@ -94,6 +98,13 @@ fn reserve_code(launch: &PendingLaunch) -> String {
          if not ok then error(tostring(why)) end; \
          ok, why = {PLUGIN}.claim_next({token}, {pattern}); \
          if not ok then {PLUGIN}.release({token}); error(tostring(why)) end"
+    )
+}
+
+fn bring_back_code(token: &str) -> String {
+    format!(
+        "if not hl.plugin.mars_hyprskeleton.bring_back({}) then error('not minimized') end",
+        lua_string(token)
     )
 }
 

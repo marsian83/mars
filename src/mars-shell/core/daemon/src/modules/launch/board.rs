@@ -20,6 +20,13 @@ impl Board {
             .find(|launch| launch.is_waiting_for(desktop_id))
     }
 
+    pub(super) fn cards_waiting_for(&self, desktop_id: &str) -> impl Iterator<Item = &str> {
+        self.launches
+            .iter()
+            .filter(move |launch| launch.reserved && launch.is_waiting_for(desktop_id))
+            .map(|launch| launch.token.as_str())
+    }
+
     #[must_use]
     pub(super) fn window_opened(&mut self, class: &str) -> Vec<Effect> {
         let class = [class.to_lowercase()];

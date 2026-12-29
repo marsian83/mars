@@ -14,7 +14,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -83,6 +83,7 @@ struct FakeHyprland {
     requests: Lines,
     event_readers: Listeners,
     clients: Arc<Mutex<String>>,
+    card_is_minimized: Arc<AtomicBool>,
 }
 
 impl FakeHyprland {
@@ -96,6 +97,8 @@ impl FakeHyprland {
         let clients = Arc::new(Mutex::new("[]".to_string()));
         let seen = Arc::clone(&requests);
         let open_clients = Arc::clone(&clients);
+        let card_is_minimized = Arc::new(AtomicBool::new(false));
+        let minimized = Arc::clone(&card_is_minimized);
         thread::spawn(move || {
             for mut stream in queries.incoming().flatten() {
                 let mut buffer = [0u8; 4096];
@@ -105,6 +108,10 @@ impl FakeHyprland {
                     open_clients.lock().unwrap().clone()
                 } else if request.starts_with("j/") {
                     "[]".to_string()
+                } else if request.contains("bring_back(")
+                    && !minimized.swap(false, Ordering::SeqCst)
+                {
+                    "error: not minimized".to_string()
                 } else {
                     "ok".to_string()
                 };
@@ -122,6 +129,7 @@ impl FakeHyprland {
             requests,
             event_readers,
             clients,
+            card_is_minimized,
         }
     }
 
@@ -216,7 +224,7 @@ impl Desk {
         let manager = FakeUserManager::start();
         let path = bin.display().to_string();
         let core = Core::start_with(
-            &["--modules", "spawn,launch,hypr,settings"],
+            &["--modules", "spawn,launch,hypr,settings,dock"],
             &[
                 ("PATH", &path),
                 ("HOME", home.to_str().unwrap()),
@@ -718,6 +726,59 @@ fn an_app_on_the_bus_opens_its_new_window_through_the_bus_with_one_card_and_no_s
         .send_events(&["openwindow>>80a1b2,1,org.example.Term,Term".to_string()]);
     eventually(LONG_WAIT, || desk.launches().is_empty());
     assert_eq!(application.calls().len(), 1);
+}
+
+#[test]
+fn a_plain_launch_brings_back_a_minimized_card_instead_of_starting_the_app_again() {
+    let desk = Desk::new();
+    let mut ui = desk.core.client(Role::Ui);
+    let slow_app = json!({"desktop_id": "slow-app.desktop"});
+
+    let (token, _, pid) = desk.launch(&mut ui);
+    desk.hyprland
+        .card_is_minimized
+        .store(true, Ordering::SeqCst);
+    ui.call("spawn.app", slow_app.clone()).unwrap().unwrap();
+    assert_eq!(desk.manager.scopes().len(), 1);
+    assert!(
+        desk.hyprland
+            .evals()
+            .iter()
+            .any(|eval| eval.contains(&format!("bring_back(\"{token}\")"))),
+        "{:?}",
+        desk.hyprland.evals()
+    );
+
+    ui.call("spawn.app", slow_app).unwrap().unwrap();
+    assert_eq!(desk.manager.scopes().len(), 2);
+    stop(desk.manager.scopes()[1].pid);
+    stop(pid);
+}
+
+#[test]
+fn the_dock_icon_brings_back_a_minimized_card_even_with_another_window_open_elsewhere() {
+    let desk = Desk::new();
+    let mut ui = desk.core.client(Role::Ui);
+    desk.hyprland.open_window_of("slow-app");
+    let (_, _, pid) = desk.launch_with(
+        &mut ui,
+        json!({"desktop_id": "slow-app.desktop", "action": "new-window"}),
+    );
+
+    desk.hyprland
+        .card_is_minimized
+        .store(true, Ordering::SeqCst);
+    ui.call("dock.activate", json!({"app": "slow-app"}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(desk.manager.scopes().len(), 1);
+
+    ui.call("dock.activate", json!({"app": "slow-app"}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(desk.manager.scopes().len(), 2);
+    stop(desk.manager.scopes()[1].pid);
+    stop(pid);
 }
 
 #[test]

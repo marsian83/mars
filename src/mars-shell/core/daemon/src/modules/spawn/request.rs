@@ -63,6 +63,20 @@ pub(super) struct Request {
     pub(super) from: Option<IconRect>,
 }
 
+impl Request {
+    pub(super) fn plain_app(&self) -> Option<&str> {
+        match &self.program {
+            Program::Entry {
+                id,
+                action: None,
+                parameter: None,
+                files,
+            } if files.is_empty() => Some(id),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct ScopeFor {
     pub(super) app: String,

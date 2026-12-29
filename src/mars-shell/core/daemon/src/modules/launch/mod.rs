@@ -2,6 +2,7 @@ mod activation_launch;
 mod app_identity;
 mod app_scopes;
 mod board;
+mod bringing_back;
 mod cancelling;
 mod commands;
 mod icon_file;
@@ -23,7 +24,11 @@ use crate::util;
 use crate::util::desktop;
 use app_identity::AppIdentity;
 use board::Board;
-use commands::{Asked, Cancelled, CardShown, Claimed, Exited, Failed, SlotReleased, WindowOpened};
+use bringing_back::bring_back;
+use commands::{
+    Asked, BRING_BACK, BringBack, Cancelled, CardShown, Claimed, Exited, Failed, SlotReleased,
+    WindowOpened,
+};
 use commands::{
     CANCELLED, CARD_SHOWN, CLAIMED, EXITED, FAILED, MODULE, SLOT_RELEASED, STARTED, Started,
     WINDOW_OPENED, arguments,
@@ -33,6 +38,7 @@ use pending_launch::{AppWas, PendingLaunch};
 use skeleton::Eval;
 
 pub use activation_launch::ActivationLaunch;
+pub use bringing_back::bring_back_minimized;
 pub use commands::{Placement, WindowEvent};
 
 const TOPIC: &str = "launch";
@@ -94,6 +100,10 @@ async fn answer(ctx: &Ctx, board: &mut Board, eval: &Eval, cmd: Cmd) {
         CARD_SHOWN if internal => {
             arguments::<CardShown>(args).map(|shown| board.card_shown(&shown.token))
         }
+        BRING_BACK if internal => match arguments::<BringBack>(args) {
+            Ok(asked) => bring_back(board, eval, &asked.desktop_id).await,
+            Err(error) => Err(error),
+        },
         CANCELLED if internal => cancelled(board, eval, args).await,
         _ => Err(CmdError::unknown(format!("no command {verb}"))),
     };

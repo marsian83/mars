@@ -11,6 +11,7 @@ use super::running_terminal::running_terminal_launches;
 use super::terminal_folder::check_opens;
 use crate::hub::Hub;
 use crate::mailbox::CmdError;
+use crate::modules::launch;
 use crate::util;
 use crate::util::activatable_app::ActivationError;
 use crate::util::app_scope::{self, APP_SLICE, AppScope, AppStartError, Intent, UnitLaunch};
@@ -27,6 +28,11 @@ pub(super) async fn installed_apps() -> Result<Arc<AppIndex>, CmdError> {
 }
 
 pub(super) async fn start_all(hub: &Hub, request: Request) -> Result<(), CmdError> {
+    if let Some(desktop_id) = request.plain_app()
+        && launch::bring_back_minimized(hub, desktop_id).await
+    {
+        return Ok(());
+    }
     let terminal_folder = match &request.program {
         Program::Terminal { folder, .. } => folder.clone(),
         _ => None,

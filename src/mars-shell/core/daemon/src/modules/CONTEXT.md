@@ -331,6 +331,8 @@ here: a scope named for an installed entry is a launch.
   process there is no exit grace: a window, a claim, a cancel or the 12 s give-up ends it. A
   cancel only drops the card (no scope to stop); the window may still open later. A launch
   without a scope that joins a row keeps that row's pid and scope.
+- A minimized launch card (`bringing_back.rs`): only the plugin knows that a card is minimized, so the
+  board asks it for each waiting card of the app instead of keeping a copy of that state.
 - A dev core in observe mode doesn't follow scopes (it would reserve cards on the live plugin)
   and refuses `launch.started`, so it tracks no launch at all, its own included.
 

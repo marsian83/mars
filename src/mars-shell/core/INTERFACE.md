@@ -2625,6 +2625,9 @@ placeholder. Nothing runs while the list is empty.
   `replace`), which ends every process in it, children included. Not stopped when a mapped
   window's process is in that scope; a scope already gone (the app handed off and exited) is
   just forgotten.
+- `launch.bring_back {desktop_id}` (internal, asked by `spawn` before a plain launch of an entry, no
+  action, file or parameter, and by `dock.activate` before it opens another window of an open app): brings back the card of a waiting launch of that app that the person
+  minimized. `{}` when there was one, and nothing is started; `not_found` otherwise.
 - Commands `launch.started`, `launch.exited`, `launch.window_opened`, `launch.claimed`,
   `launch.slot_released`, `launch.cancelled`, `launch.card_shown` are internal (core's own
   modules tell them; a client's call is `unknown`). `hypr` passes on `openwindow` and the
