@@ -114,7 +114,7 @@ hard link), the entry is renamed back and `exists` answers; if that rename back 
   before its rename an item checks that its info path is still the inode it wrote (an Empty sweeps
   entry-less info files older than 10 s; a waiting batch can be that old); if not, it writes a
   new one from the same number and syncs it alone, so it never moves in under none or another's. The
-  replace path (`trashed_as` from `Swap::settled`) and undo still go one item at a time.
+  replace path (`trashed_as` from `Swap::settled`) still goes one item at a time.
   Tests watch the order through `trash::steps` (test builds only).
 - `trash::restored` (fileops undo) refuses a `files/NAME` that is not the `same_item` of the
   item it trashed (trash names and inode numbers are reused once the Trash is emptied; birth

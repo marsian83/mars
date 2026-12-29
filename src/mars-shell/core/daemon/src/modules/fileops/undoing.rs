@@ -5,12 +5,13 @@ use rustix::fs::{CWD, RenameFlags};
 use rustix::io::Errno;
 
 use super::super::files::moving::MoveError;
-use super::super::files::trash::{self, MountTable, RestoreError, Untrashable};
+use super::super::files::trash::{self, MountTable, RestoreError};
 use super::super::props::permissions::{Before, Handle};
 use super::job::{Halt, ItemError, JobKind, Phase, ProblemCode};
-use super::manifest::{Contents, Manifest};
+use super::manifest::Manifest;
 use super::mounts::MountKind;
 use super::progress::Totals;
+use super::putting_aside::{MadeByTheJob, PutAside};
 use super::removing::{self, Keeper, name_text};
 use super::renaming;
 use super::tree_copy::Copier;
@@ -36,37 +37,38 @@ pub(super) fn undo_all(work: &Work, plan: &UndoPlan) -> Result<(), Halt> {
         .items
         .iter()
         .partition(|item| matches!(item, Undoable::Trashed(_)));
+    let mut aside = PutAside::new(work, &table);
     for item in others.into_iter().chain(put_backs) {
         work.checkpoint()?;
-        work.progress.set_current(name_text(item.shown_path()));
-        match item {
-            Undoable::Trashed(trashed) => put_back(work, trashed),
-            Undoable::Mode {
-                path,
-                print,
-                before,
-            } => mode_put_back(work, path, *print, *before),
-            Undoable::Placed {
-                now_at,
-                came_from,
-                print,
-                contents,
-            } => match plan.undoes {
-                Some(JobKind::Move) => moved_back(work, now_at, came_from, *print)?,
-                _ => put_aside(work, now_at, *print, contents, &table),
-            },
-            Undoable::Made {
-                path,
-                print,
-                folder: true,
-            } => folder_removed(work, path, *print)?,
-            Undoable::Made { path, print, .. } => {
-                put_aside(work, path, *print, &Contents::Unlisted, &table);
-            }
-            Undoable::Forever { path, removal } => deleted_for_good(work, path, removal)?,
+        if let Some(made) = MadeByTheJob::in_item(item, plan.undoes) {
+            aside.add(made)?;
+            continue;
         }
-        work.progress.add_item();
+        aside.finish()?;
+        undone_alone(work, item)?;
     }
+    aside.finish()
+}
+
+fn undone_alone(work: &Work, item: &Undoable) -> Result<(), Halt> {
+    work.progress.set_current(name_text(item.shown_path()));
+    match item {
+        Undoable::Trashed(trashed) => put_back(work, trashed),
+        Undoable::Mode {
+            path,
+            print,
+            before,
+        } => mode_put_back(work, path, *print, *before),
+        Undoable::Placed {
+            now_at,
+            came_from,
+            print,
+            ..
+        } => moved_back(work, now_at, came_from, *print)?,
+        Undoable::Made { path, print, .. } => folder_removed(work, path, *print)?,
+        Undoable::Forever { path, removal } => deleted_for_good(work, path, removal)?,
+    }
+    work.progress.add_item();
     Ok(())
 }
 
@@ -101,45 +103,6 @@ fn mode_put_back(work: &Work, path: &Path, print: Fingerprint, before: Before) {
     if let Err(error) = handle.put_back(before) {
         work.problem(path, ProblemCode::Failed, error.to_string());
     }
-}
-
-fn put_aside(
-    work: &Work,
-    now_at: &Path,
-    print: Fingerprint,
-    contents: &Contents,
-    table: &MountTable,
-) {
-    if !Fingerprint::read(now_at).is_ok_and(|now| now.unchanged(&print)) {
-        return changed(work, now_at);
-    }
-    match work.usable_trash_in(table, now_at) {
-        Ok(usable) => {
-            if let Err(error) = trash::trashed(now_at, &usable) {
-                work.problem(now_at, ProblemCode::Failed, error.to_string());
-            }
-        }
-        Err(why) => match (&why, Manifest::of_item(print, contents)) {
-            (Untrashable::NoTrashHere(_), None) => {
-                work.problem(
-                    now_at,
-                    ProblemCode::Unlisted,
-                    unlisted_reason(&why, contents),
-                );
-            }
-            (_, made) => removing::refused_trash(work, now_at, &why, made.map(Removal::AsMade)),
-        },
-    }
-}
-
-fn unlisted_reason(why: &Untrashable, contents: &Contents) -> String {
-    let unknown = match contents {
-        Contents::TooMany => "too many items arrived inside it to keep track of",
-        Contents::Unlisted | Contents::Listed(_) => "what arrived inside it wasn't recorded",
-    };
-    format!(
-        "It can't go to the Trash: {why}. It stays, because {unknown}, so what was added since can't be told apart"
-    )
 }
 
 fn folder_removed(work: &Work, path: &Path, print: Fingerprint) -> Result<(), Halt> {

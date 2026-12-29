@@ -264,6 +264,10 @@ EROFS too (`read_only`). Reruns: `serving/CONTEXT.md`.
   `unchanged` (size and mtime too), so an edited copy is never trashed. Birth time is there
   because ext4 and tmpfs reuse a just-freed inode number. Trash undo is
   `files::trash::restored`, which checks `same_item` itself.
+- What the job made and the undo sends to the Trash goes in the Trash job's batches
+  (`putting_aside.rs`): info files written ahead and synced together, each item checked
+  `unchanged` once before and again right before its rename. Every other kind of undo item ends
+  the batch first, so order is kept; pause and cancel still act between two items.
 - Move back is `renameat2(NOREPLACE)` to the recorded path; `EXDEV` goes back through
   `tree_move` (only when it kept its name on arrival). Copies that can't go to the Trash stay;
   only the delete-for-good token removes them. Undo asks for the Trash through

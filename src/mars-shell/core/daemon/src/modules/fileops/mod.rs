@@ -28,6 +28,7 @@ mod placing;
 mod plan;
 mod progress;
 mod purging;
+mod putting_aside;
 mod removing;
 mod renaming;
 mod restoring;
@@ -54,6 +55,8 @@ mod clip_tests;
 mod compress_tests;
 #[cfg(test)]
 mod crash_tests;
+#[cfg(test)]
+mod crash_undo_tests;
 #[cfg(test)]
 mod empty_tests;
 #[cfg(test)]
@@ -82,6 +85,8 @@ mod rerun_tests;
 mod row_states_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod together_tests;
 #[cfg(test)]
 mod trash_batch_tests;
 #[cfg(test)]
