@@ -1,73 +1,16 @@
 // The page's part of sign-in codes (sign-in-codes.sys.mjs): whether the field with the keyboard asks
-// for a code, where it is, and filling it in.
+// for a code (code-fields.sys.mjs), where it is, and filling it in.
 
-const TYPES = ["text", "tel", "number", "password"];
-// what a site calls a field for a code. "Security code" isn't here: most are a card's.
-const NAMES_A_CODE =
-  /\b(otp|otc|totp|2fa|mfa|two factor|one time|passcode|(verification|verify|authentication|auth|login|sign in|confirmation|sms|email|access|\d digit) ?(code|token|pin))\b/;
-const ANOTHER_CODE =
-  /\b(zip|postal|post|country|area|dial|promo|coupon|discount|voucher|gift|referral|invite|tax|bank|sort|card|cvc|cvv|csc|qr)\b/;
-const SHORTEST = 4;
-const LONGEST = 8;
-// how far up the page the boxes of one code have their common parent
-const BOXES_WITHIN = 4;
+import { asksForCode, boxesOf } from "resource://mars/features/code-fields.sys.mjs";
+
+const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+
+// how long a site gets to go to the next box by itself
+const NEXT_BOX_MS = 150;
+const LOOK_AGAIN_MS = 10;
 const WHILE_ASKING = ["scroll", "resize", "input", "keydown", "pagehide"];
 // a field smaller than this isn't one anybody sees
 const SMALLEST_PX = 8;
-
-const isOneLetter = field => field.maxLength === 1;
-const canBeFilled = field => !field.disabled && !field.readOnly && TYPES.includes(field.type);
-
-// The boxes of a code that has one for each letter, or the field itself
-function boxesOf(field) {
-  if (!isOneLetter(field)) {
-    return [field];
-  }
-  let around = field.parentElement;
-  for (let up = 0; around && up < BOXES_WITHIN; up++, around = around.parentElement) {
-    const boxes = [...around.querySelectorAll("input")].filter(
-      box => isOneLetter(box) && canBeFilled(box)
-    );
-    if (boxes.length >= SHORTEST) {
-      return boxes.length <= LONGEST ? boxes : [field];
-    }
-  }
-  return [field];
-}
-
-// "loginOtp", "login-otp" and "Login OTP" are the same words
-function wordsOn(field) {
-  const labels = [...(field.labels ?? [])].map(label => label.textContent);
-  return [field.name, field.id, field.placeholder, field.ariaLabel, ...labels]
-    .join(" ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ");
-}
-
-function asksForCode(field) {
-  const { HTMLInputElement } = field.documentGlobal;
-  if (!HTMLInputElement.isInstance(field) || !canBeFilled(field)) {
-    return false;
-  }
-  // the attribute as written: a browser that doesn't know a kind gives none back
-  const kinds = (field.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
-  if (kinds.includes("one-time-code")) {
-    return true;
-  }
-  if (kinds.some(kind => /^(cc-|tel|postal|current-|new-|username|email)/.test(kind))) {
-    return false;
-  }
-  const words = wordsOn(field);
-  const hasRoomForOne = field.maxLength >= SHORTEST && field.maxLength <= LONGEST;
-  return (
-    NAMES_A_CODE.test(words) ||
-    boxesOf(field).length > 1 ||
-    (/\bcode\b/.test(words) &&
-      !ANOTHER_CODE.test(words) &&
-      (hasRoomForOne || field.inputMode === "numeric"))
-  );
-}
 
 export class MarsSignInCodesChild extends JSWindowActorChild {
   #field = null;
@@ -186,13 +129,15 @@ export class MarsSignInCodesChild extends JSWindowActorChild {
     const { left, top, width, height } =
       this.contentWindow.windowUtils.getElementBoundingScreenRect(boxes[0]);
     const isSeen =
-      boxes[0].checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+      boxes[0].checkVisibility({ visibilityProperty: true }) &&
       Math.min(width, height) >= SMALLEST_PX;
-    return isSeen ? { left, top, width, height } : null;
+    return isSeen ? { left, top, width, height, boxes: boxes.length } : null;
   }
 
-  // As if typed, so the site takes notice. False when the field has gone.
-  #fill(code) {
+  // As the browser fills in a password, which a site has to take. A code in boxes goes in letter by
+  // letter, each where the site has the keyboard go next. False when the field has gone, or the
+  // keyboard went somewhere the code has no business.
+  async #fill(code) {
     if (!this.#field?.isConnected) {
       return false;
     }
@@ -201,9 +146,38 @@ export class MarsSignInCodesChild extends JSWindowActorChild {
       boxes[0].setUserInput(code);
       return true;
     }
-    for (const [at, box] of boxes.entries()) {
-      box.setUserInput(code[at] ?? "");
+    boxes[0].focus();
+    let box = boxes[0];
+    for (const [at, letter] of [...code].entries()) {
+      if (at) {
+        box = await this.#nextBox(box, boxes);
+      }
+      if (!box || box !== this.#focused() || !asksForCode(box)) {
+        return false;
+      }
+      box.setUserInput(letter);
     }
     return true;
+  }
+
+  #focused() {
+    let { activeElement: at } = this.document;
+    while (at?.openOrClosedShadowRoot?.activeElement) {
+      at = at.openOrClosedShadowRoot.activeElement;
+    }
+    return at;
+  }
+
+  // Once the site has gone there it has taken in the letter before. One that never goes is helped.
+  async #nextBox(box, boxes) {
+    for (let waited = 0; waited < NEXT_BOX_MS; waited += LOOK_AGAIN_MS) {
+      await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS));
+      if (this.#focused() !== box) {
+        return this.#focused();
+      }
+    }
+    const next = boxes[boxes.indexOf(box) + 1];
+    next?.focus();
+    return next;
   }
 }
