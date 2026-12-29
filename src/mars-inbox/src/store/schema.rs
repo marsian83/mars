@@ -148,6 +148,11 @@ impl Store {
             "CREATE INDEX IF NOT EXISTS messages_by_parent ON messages (chat, parent, ts);
              CREATE INDEX IF NOT EXISTS chats_by_person ON chats (person) WHERE person != '';",
         )?;
+        if let Err(e) = db.execute_batch(
+            "CREATE INDEX IF NOT EXISTS people_by_alias ON people (alias_of) WHERE alias_of != ''",
+        ) {
+            log::warn!("people's other ids are not indexed until a later start: {e}");
+        }
         if version != VERSION {
             db.pragma_update(None, "user_version", VERSION)?;
         }
@@ -161,6 +166,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lock::lock;
     use crate::store::status;
 
     #[test]
@@ -176,6 +182,38 @@ mod tests {
         store.set_whole("c", "9", 9).unwrap();
         assert_eq!(store.whole("c"), Some(("9".to_string(), 9)));
         assert!(store.chat("c").unwrap().is_some());
+    }
+
+    fn indexes_people_by_alias(store: &Store) -> bool {
+        lock(&store.db)
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'people_by_alias'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_store_already_at_this_version_gets_the_alias_index() {
+        let db = Connection::open_in_memory().unwrap();
+        let store = Store::prepare(db).unwrap();
+        let db = store.db.into_inner().unwrap();
+        db.execute_batch("DROP INDEX people_by_alias").unwrap();
+        assert!(indexes_people_by_alias(&Store::prepare(db).unwrap()));
+    }
+
+    #[test]
+    fn a_store_with_no_room_for_the_alias_index_still_opens() {
+        let store = Store::prepare(Connection::open_in_memory().unwrap()).unwrap();
+        let db = store.db.into_inner().unwrap();
+        db.execute_batch("DROP INDEX people_by_alias; VACUUM")
+            .unwrap();
+        let pages: i64 = db
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+        db.pragma_update(None, "max_page_count", pages).unwrap();
+        assert!(!indexes_people_by_alias(&Store::prepare(db).unwrap()));
     }
 
     #[test]
@@ -194,6 +232,7 @@ mod tests {
         )
         .unwrap();
         let store = Store::prepare(db).unwrap();
+        assert!(indexes_people_by_alias(&store));
         let chats = store.chats(10, "").unwrap();
         assert_eq!(
             chats.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),

@@ -4,21 +4,27 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{Chat, Shown, Store};
 
+macro_rules! also_of {
+    ($who:literal) => {
+        concat!("k.alias_of = ", $who, " AND k.alias_of != ''")
+    };
+}
+
 macro_rules! known {
     ($who:literal) => {
         concat!(
             "COALESCE((SELECT k.name FROM people k WHERE (k.id = ",
             $who,
-            " OR k.alias_of = ",
-            $who,
+            " OR ",
+            also_of!($who),
             ") AND k.name != ''
                 ORDER BY k.id = ",
             $who,
             " DESC LIMIT 1), ''),
              COALESCE((SELECT k.push_name FROM people k WHERE (k.id = ",
             $who,
-            " OR k.alias_of = ",
-            $who,
+            " OR ",
+            also_of!($who),
             ") AND k.push_name != ''
                 ORDER BY k.id = ",
             $who,
@@ -28,8 +34,8 @@ macro_rules! known {
             " LIKE '%@s.whatsapp.net' THEN ",
             $who,
             " ELSE COALESCE((SELECT k.id FROM people k
-                WHERE k.alias_of = ",
-            $who,
+                WHERE ",
+            also_of!($who),
             " AND k.id LIKE '%@s.whatsapp.net' LIMIT 1), '') END"
         )
     };
@@ -108,7 +114,7 @@ impl Store {
     pub(crate) fn other_id(&self, id: &str) -> Option<String> {
         let db = lock(&self.db);
         db.query_row(
-            "SELECT id FROM people WHERE alias_of = ?1 UNION SELECT alias_of FROM people WHERE id = ?1 AND alias_of != '' LIMIT 1",
+            "SELECT id FROM people WHERE alias_of = ?1 AND alias_of != '' UNION SELECT alias_of FROM people WHERE id = ?1 AND alias_of != '' LIMIT 1",
             params![id],
             |row| row.get(0),
         )
