@@ -171,6 +171,23 @@ impl Session {
         }
     }
 
+    fn same_chat_as(&self, other: &Session) -> bool {
+        !self.id.is_empty() && self.id == other.id && self.host == other.host
+    }
+
+    fn stands_for_its_chat_over(&self, other: &Session) -> bool {
+        let urgency = |session: &Session| match session.status {
+            Status::Waiting => 2,
+            Status::Busy => 1,
+            Status::Idle => 0,
+        };
+        urgency(self)
+            .cmp(&urgency(other))
+            .then(self.since.total_cmp(&other.since))
+            .then(self.pid.cmp(&other.pid))
+            .is_gt()
+    }
+
     fn time_order_key(&self) -> f64 {
         if self.rank() == ListRank::AsksYou {
             self.since
@@ -190,4 +207,17 @@ impl Session {
             )
             .then(a.pid.cmp(&b.pid))
     }
+}
+
+#[must_use]
+pub(super) fn one_per_chat(sessions: Vec<Session>) -> Vec<Session> {
+    let mut chats: Vec<Session> = Vec::with_capacity(sessions.len());
+    for session in sessions {
+        match chats.iter_mut().find(|chat| chat.same_chat_as(&session)) {
+            Some(chat) if session.stands_for_its_chat_over(chat) => *chat = session,
+            Some(_) => {}
+            None => chats.push(session),
+        }
+    }
+    chats
 }

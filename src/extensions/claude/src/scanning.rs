@@ -15,6 +15,7 @@ use super::claude_code::InUse;
 use super::files;
 use super::session::Session;
 use super::session::Status;
+use super::session::one_per_chat;
 use super::view;
 
 const SEEN_WHEN_FIRST_NOTICED_DONE_FOR_S: f64 = 30.0 * 60.0;
@@ -97,6 +98,7 @@ impl Watcher {
             .filter(|session| self.paths.own != Path::new(&session.cwd))
             .collect();
         list.extend(self.remotes.sessions());
+        let mut list = one_per_chat(list);
         for session in &mut list {
             self.note_status(session, now);
         }

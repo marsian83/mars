@@ -81,6 +81,8 @@ in. Goldens in `goldens/claude.jsonl`.
   points, whitespace including U+001C..U+001F, non-string JSON values as text (lists and objects
   come out as JSON: tool inputs don't hold those where a string is read), truthiness.
 - A session already done for 30 min when first noticed counts as seen (not news).
+- One row per chat: `claude --resume` of an open chat gives two session files with one id. The
+  one that waits is kept, else the one that works, else the latest.
 - `asked` counts each change into needing you; `questions` those that are a question.
 - List order: asking you (longest waiting first), then finished and unseen, then working, then
   the rest (latest first in each); ties by pid.
