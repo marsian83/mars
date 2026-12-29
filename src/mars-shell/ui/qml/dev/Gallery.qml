@@ -52,6 +52,12 @@ Popover {
             detach.end()
             return
         }
+        if (w === "swaps") {
+            swaps.slow = a1 === "slow"
+            swaps.sent = a2 === "sent"
+            swaps.turned = !swaps.turned
+            return
+        }
         if (w === "app") { appWin.toggle(); return }
         if (w === "click" || w === "hold") {
             const item = ({ volume: controls.volume, marks: controls.marksSlider, sw1: controls.sw1, sw2: controls.sw2, forget: controls.forget,
@@ -104,6 +110,7 @@ Popover {
             id: controls
             onPasswordEditAsked: value => inlineEdit.begin(value)
         }
+        GallerySwaps { id: swaps }
     }
 
     InlineEdit {

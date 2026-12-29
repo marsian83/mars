@@ -199,6 +199,7 @@ private:
     MARS_FEEL(fit, "FIT")
     MARS_FEEL(snap, "SNAP")
     MARS_FEEL(pop, "POP")
+    MARS_FEEL(swap, "SWAP")
     MARS_FEEL(wobble, "WOBBLE")
     MARS_FEEL(press, "PRESS")
     MARS_FEEL(stretch, "STRETCH")

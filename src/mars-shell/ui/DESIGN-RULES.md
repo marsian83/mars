@@ -87,7 +87,8 @@ Where feels.json's `means` and a rule here disagree, `means` wins and this file 
   - a value moving (a level, a number's bar, a scroll, a room-opener's height): `GLIDE`
   - a finger's level: `TRACK`; a page let go of: `PAGE`; the bar's pill sliding: `LEAD` + `TRAIL`;
     a strip of choices' thumb: `LEAP` + `GATHER`
-  - a toggle's mark: `SNAP`; an icon reacting: `POP`; a refusal: `WOBBLE`; a press: `PRESS`
+  - an icon turning into another: `SWAP` (`SwapGlyph` does it); a toggle's mark: `SNAP`; an icon
+    reacting: `POP`; a refusal: `WOBBLE`; a press: `PRESS`
   - a rubber band let go: `STRETCH`; something floating away: `DRIFT`
 - Never `SpringAnimation`, `SmoothedAnimation` or a `NumberAnimation` with an easing for motion.
   They don't share the maths, lose speed when retargeted, and mars-theme can't read them.

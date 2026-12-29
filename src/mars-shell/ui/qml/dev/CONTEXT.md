@@ -51,6 +51,8 @@ refresh: the gallery acts on its words.
   `key KEY [MODS] [NAME]`, `preedit TEXT [NAME]`, `commit TEXT [NAME]`. NAME is `hero`, `search`,
   `field`, `password`, `multi`, `inline`, `under`, or `active` (whatever has the keyboard now, as
   a real key would go).
+- `swaps [slow|quick] [sent]`: every icon change (`parts/iconswaps`) turned over, close up and at a
+  button's size, ten times slower with `slow`, the send arrow flying off with `sent`; `gallery.swaps` is the board to clip or shoot.
 - `edit` / `save` / `cancel` (InlineEdit on the Password row), `popin [GAP]` (300 slows it down
   to watch), `slider V`, `switch`, `drag DX DY` (Detach, by its functions), `app` / `appclose`
   (the app window, closed as Hyprland closes it), `menukeys` then `choose` (a menu over a field,

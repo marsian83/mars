@@ -81,6 +81,7 @@ set_source_files_properties(
     qml/design/base/StoreShots.qml
     qml/design/motion/DepthHandoff.qml
     qml/design/pages/PickLists.qml
+    qml/design/parts/iconswaps/IconSwaps.qml
     qml/design/rows/RowAround.qml
     qml/design/surfaces/HungPanels.qml
     qml/installer/InstallerWords.qml
@@ -328,6 +329,8 @@ qt_add_shaders(mars-ui "shaders"
         shaders/coverwash.frag
         shaders/glass.frag
         shaders/glassdigits.frag
+        shaders/melt.frag
+        shaders/slashed.frag
         shaders/vignette.frag
         shaders/spotlight.frag
         shaders/cornermarks.frag

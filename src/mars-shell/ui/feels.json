@@ -11,6 +11,7 @@
     "FIT":     {"response": 0.26,  "damping": 0.75, "means": "a card taking its content's new size (a page pushed, a list grown, a row opened): quick, ~3% past it and back"},
     "SNAP":    {"response": 0.25,  "damping": 0.55, "means": "a toggle's mark (a slash, a shackle): fast, ~12% overshoot"},
     "POP":     {"response": 0.24,  "damping": 0.30, "means": "an icon reacting to a toggle: springy"},
+    "SWAP":    {"response": 0.23,  "damping": 0.64, "means": "one icon turning into another on a button: quick, a small overshoot and still"},
     "WOBBLE":  {"response": 0.21,  "damping": 0.20, "means": "a little head-shake: a few quick, dying swings"},
     "PRESS":   {"response": 0.15,  "damping": 1.0,  "means": "a control sinking under the finger and back up"},
     "STRETCH": {"response": 0.275, "damping": 0.37, "means": "a rubber band let go (the OSD pulled past its end): bouncy back"},

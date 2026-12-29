@@ -136,6 +136,10 @@ batch's z order, so a material's vertex shader uses locations 0-6 only.
   `wall` the backdrop's blurred texture and `wallRect` where the clock sits on it. `melt`
   thresholds the stencil's alpha (0.36-0.52) while two digits blur into each other; `solid`
   blends to one flat colour for the start of the flight out of the bar.
+- `melt.frag`: two icons blurred together, cut back to one hard shape: `cut` is the alpha kept, lower
+  while they mix because two half-faded thin shapes never add up to half, `steep` how hard the edge.
+- `slashed.frag`: a slash drawn over an icon from `from` to `tip`, with the gap the icon font leaves
+  on its upper side. Lengths are the font's 24 units to the em, `extent` the item in them.
 - `vignette.frag`: a radial gradient (120% x 95% at 50% 46%, transparent at 48%, black at 42%) over
   a top and bottom linear shade, the lock's vignette.
 - `roundedbox.vert` / `roundedbox.frag`: `RoundedBox` (src/design/CONTEXT.md). No uniforms but
