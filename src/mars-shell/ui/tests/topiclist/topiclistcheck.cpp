@@ -1,7 +1,10 @@
+#include <QAbstractItemModelTester>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QPersistentModelIndex>
+#include <QRandomGenerator>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -9,6 +12,7 @@
 #include <memory>
 
 #include "client.h"
+#include "keptrows.h"
 #include "topic.h"
 
 using namespace Qt::StringLiterals;
@@ -57,6 +61,48 @@ QVariantMap update(int at, const QString &id, const QString &label)
 QVariantMap move(int from, int to)
 {
     return {{u"op"_s, u"move"_s}, {u"from"_s, from}, {u"to"_s, to}};
+}
+
+class Mirror : public QObject
+{
+public:
+    explicit Mirror(RowModel *model) : model(model), rows(model->all())
+    {
+        connect(model, &RowModel::rowsInserted, this,
+                [this](const QModelIndex &, int first, int last) {
+                    for (int at = first; at <= last; ++at)
+                        rows.insert(at, this->model->get(at));
+                    built += last - first + 1;
+                });
+        connect(model, &RowModel::rowsRemoved, this,
+                [this](const QModelIndex &, int first, int last) {
+                    rows.remove(first, last - first + 1);
+                });
+        connect(model, &RowModel::rowsMoved, this,
+                [this](const QModelIndex &, int from, int, const QModelIndex &, int before) {
+                    rows.move(from, before > from ? before - 1 : before);
+                });
+        connect(model, &RowModel::dataChanged, this, [this](const QModelIndex &at) {
+            rows[at.row()] = this->model->get(at.row());
+            ++rewritten;
+        });
+        connect(model, &RowModel::modelReset, this, [this] { ++resets; });
+    }
+
+    RowModel *model;
+    QVariantList rows;
+    int built = 0;
+    int rewritten = 0;
+    int resets = 0;
+};
+
+QVariantList shuffledRows(QRandomGenerator &random)
+{
+    QVariantList out;
+    const int length = random.bounded(24);
+    for (int i = 0; i < length; ++i)
+        out.append(row(QString::number(random.bounded(30)), QString::number(random.bounded(3))));
+    return out;
 }
 
 class FakeCore
@@ -149,6 +195,7 @@ private Q_SLOTS:
     void cleanup()
     {
         announced.reset();
+        previous.reset();
         topic.reset();
         QVERIFY(!core.next(u"unsub"_s).isEmpty());
     }
@@ -335,7 +382,96 @@ private Q_SLOTS:
         QCOMPARE(seen.constFirst(), ids(rows(5, 7)));
     }
 
+    void aLongerListUnderANewNameBuildsOnlyTheRowsItAdds()
+    {
+        KeptRows kept;
+        const QAbstractItemModelTester tester(kept.rows());
+        snap(rows(0, 80));
+        kept.setFrom(topic->rows());
+        QCOMPARE(kept.rows()->all(), topic->list());
+        Mirror view(kept.rows());
+        const QPersistentModelIndex first = kept.rows()->index(0);
+        const QPersistentModelIndex last = kept.rows()->index(79);
+        askForAnotherName(u"/160"_s);
+        QList<QVariant> page = rows(0, 160);
+        page.move(50, 0);
+        snap(page);
+        kept.setFrom(topic->rows());
+        QCOMPARE(view.built, 80);
+        QCOMPARE(view.rewritten, 0);
+        QCOMPARE(view.resets, 0);
+        QCOMPARE(view.rows, page);
+        QCOMPARE(kept.rows()->all(), page);
+        QCOMPARE(first.row(), 1);
+        QCOMPARE(last.row(), 79);
+        QCOMPARE(kept.rows()->indexOf(u"50"_s), 0);
+    }
+
+    void aFreshListingOfTheSameRowsBuildsNone()
+    {
+        KeptRows kept;
+        snap(rows(0, 80));
+        kept.setFrom(topic->rows());
+        Mirror view(kept.rows());
+        core.drop();
+        QVERIFY(core.welcome());
+        QVERIFY(!core.next(u"sub"_s).isEmpty());
+        QCOMPARE(kept.rows()->count(), 80);
+        snap(rows(1, 81));
+        QCOMPARE(view.built, 1);
+        QCOMPARE(view.resets, 0);
+        QCOMPARE(view.rows, rows(1, 81));
+    }
+
+    void keptRowsFollowEveryMessageAndEmptyWithoutASource()
+    {
+        KeptRows kept;
+        snap(rows(0, 3));
+        kept.setFrom(topic->rows());
+        Mirror view(kept.rows());
+        QSignalSpy settled(kept.rows(), &RowModel::settled);
+        patch({move(2, 0), update(1, u"0"_s, u"new"_s), insert(3, rows(3, 5)), remove(2)});
+        QCOMPARE(settled.count(), 1);
+        QCOMPARE(view.rows, topic->list());
+        QCOMPARE(view.built, 2);
+        kept.setFrom(nullptr);
+        QCOMPARE(kept.rows()->count(), 0);
+        QCOMPARE(view.rows, QVariantList());
+        patch({remove(0)});
+        QCOMPARE(kept.rows()->count(), 0);
+    }
+
+    void anyListTurnsIntoAnyOther()
+    {
+        QRandomGenerator random(1);
+        RowModel source;
+        RowModel target;
+        const QAbstractItemModelTester tester(&target);
+        for (int round = 0; round < 2000; ++round) {
+            const QVariantList wanted = shuffledRows(random);
+            source.reset(wanted);
+            Mirror view(&target);
+            target.turnInto(&source);
+            QCOMPARE(target.all(), wanted);
+            QCOMPARE(view.rows, wanted);
+            QCOMPARE(view.resets, 0);
+        }
+    }
+
 private:
+    void askForAnotherName(const QString &longer)
+    {
+        auto next = std::make_unique<Topic>();
+        next->setName(name + longer);
+        next->componentComplete();
+        QVERIFY(!core.next(u"sub"_s).isEmpty());
+        name += longer;
+        seq = 0;
+        announced.reset();
+        previous = std::exchange(topic, std::move(next));
+        announced = std::make_unique<QSignalSpy>(topic.get(), &Topic::listChanged);
+    }
+
     void deliver(QVariantMap message)
     {
         message.insert(u"topic"_s, name);
@@ -363,6 +499,7 @@ private:
     const QString fence = u"fence"_s;
     std::unique_ptr<Topic> marker;
     std::unique_ptr<Topic> topic;
+    std::unique_ptr<Topic> previous;
     std::unique_ptr<QSignalSpy> announced;
     QList<QStringList> seen;
     QVariantList latest;

@@ -13,6 +13,7 @@ qt_add_executable(mars-topic-list-check topiclistcheck.cpp
     ${core}/patch.h ${core}/patch.cpp
     ${core}/replylog.h ${core}/replylog.cpp
     ${core}/rowmodel.h ${core}/rowmodel.cpp
+    ${core}/keptrows.h ${core}/keptrows.cpp
     ${core}/topic.h ${core}/topic.cpp)
 target_include_directories(mars-topic-list-check PRIVATE ${core}/.. ${core})
 target_compile_definitions(mars-topic-list-check PRIVATE QT_NO_KEYWORDS MARS_UI_BUILD="check")

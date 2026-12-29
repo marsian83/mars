@@ -45,6 +45,10 @@ singleton and the `Topic` element. Nothing here knows a topic by name.
   row stays linear overall. `settled` comes once after all the ops of one message: what looks at
   many rows follows it, not the Qt signals, as one message can hold 256 ops and a rename is a
   remove and then an insert.
+- A list grown by a longer limit is a new topic with a new, empty `RowModel`, and a view built on
+  it rebuilds every row. `KeptRows` holds one model for the view and turns it into whichever
+  model it is given by row id (`list_id`, else `id`), so rows in both keep their delegates. It
+  follows its source on `settled` only, so it never shows half a message's ops.
 - `Core` in QML is a `CoreHandle`, one per QML engine, over the one `CoreClient`, which knows no
   engine (C++ hands it a `Reply` function). A reply becomes script values in the engine that
   asked (`scriptReply`) and is dropped once that engine is gone; one client-wide engine pointer

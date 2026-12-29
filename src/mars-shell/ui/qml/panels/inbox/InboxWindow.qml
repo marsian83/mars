@@ -16,7 +16,7 @@ AppWindow {
     readonly property var overview: overviewTopic.data
     readonly property var services: servicesTopic.list
     readonly property bool anyConnected: services.some(service => service.state === "connected")
-    readonly property RowModel rows: shownChats.rows
+    readonly property RowModel rows: keptChats.rows
     readonly property string rowsName: shownChats.name
     readonly property bool hasMore: shownChats.list.some(row => row.type === "more")
     readonly property var you: shownChats.list.find(row => row.type === "me") ?? null
@@ -267,6 +267,7 @@ AppWindow {
         onListChanged: inbox.showAsked()
     }
     Topic { id: shownChats }
+    KeptRows { id: keptChats; from: shownChats.rows }
     Topic { id: statusTopic; name: inbox.shown && inbox.statusShown ? "inbox.status" : "" }
 
     TextZoomKeys { active: !statusComposer.visible && !statusViewer.visible }

@@ -36,7 +36,8 @@ Checks and measurements.
 
 - `topiclist/topiclistcheck.cpp` (run by `tools/check`): the real client and `Topic` against a stand-in
   core: `list` is announced once per message and only when rows changed, over snapshots in parts,
-  every op, a resync, a lost link and a new name.
+  every op, a resync, a lost link and a new name. `KeptRows` in the same check: a longer list under
+  a new name and a fresh listing build only the new rows, and any list turns into any other.
 
 ## Liquid
 

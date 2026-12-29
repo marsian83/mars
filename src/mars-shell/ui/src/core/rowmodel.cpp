@@ -118,11 +118,11 @@ bool RowModel::insert(const QVariantMap &op)
     const bool atFits = at >= 0 && at <= m_rows.size();
     if (!atFits || rows.isEmpty())
         return atFits && rows.isEmpty();
-    beginInsertRows({}, at, at + int(rows.size()) - 1);
-    m_indexOfId.clear();
-    for (int i = 0; i < rows.size(); ++i)
-        m_rows.insert(at + i, rows.at(i).toMap());
-    endInsertRows();
+    QList<QVariantMap> added;
+    added.reserve(rows.size());
+    for (const QVariant &row : rows)
+        added.append(row.toMap());
+    putRows(at, added);
     Q_EMIT countChanged();
     return true;
 }
@@ -133,10 +133,7 @@ bool RowModel::remove(const QVariantMap &op)
     const int count = op.value(u"n"_s, 1).toInt();
     if (at < 0 || count < 1 || at + count > m_rows.size())
         return false;
-    beginRemoveRows({}, at, at + count - 1);
-    m_indexOfId.clear();
-    m_rows.remove(at, count);
-    endRemoveRows();
+    takeRows(at, count);
     Q_EMIT countChanged();
     return true;
 }
@@ -148,12 +145,7 @@ bool RowModel::update(const QVariantMap &op)
         return false;
     QVariant row = m_rows.at(at);
     patch::merge(row, op.value(u"set"_s));
-    const QVariantMap merged = row.toMap();
-    if (merged.value(u"id"_s) != m_rows.at(at).value(u"id"_s))
-        m_indexOfId.clear();
-    m_rows[at] = merged;
-    const QModelIndex changed = index(at);
-    Q_EMIT dataChanged(changed, changed);
+    rewriteRow(at, row.toMap());
     return true;
 }
 
@@ -164,11 +156,97 @@ bool RowModel::move(const QVariantMap &op)
     const int count = int(m_rows.size());
     if (from < 0 || from >= count || to < 0 || to >= count)
         return false;
-    if (from == to)
-        return true;
+    if (from != to)
+        shiftRow(from, to);
+    return true;
+}
+
+void RowModel::turnInto(const RowModel *other)
+{
+    const QList<QVariantMap> wanted = other ? other->m_rows : QList<QVariantMap>();
+    const int before = int(m_rows.size());
+    takeRowsMissingFrom(wanted);
+    orderAs(wanted);
+    if (before != m_rows.size())
+        Q_EMIT countChanged();
+    Q_EMIT settled();
+}
+
+void RowModel::takeRowsMissingFrom(const QList<QVariantMap> &wanted)
+{
+    QHash<QString, int> wantedTimes;
+    for (const QVariantMap &row : wanted)
+        ++wantedTimes[listIdOf(row)];
+    QList<bool> stays;
+    stays.reserve(m_rows.size());
+    for (const QVariantMap &row : std::as_const(m_rows))
+        stays.append(wantedTimes[listIdOf(row)]-- > 0);
+    for (int end = int(m_rows.size()); end > 0;) {
+        int first = end;
+        while (first > 0 && !stays.at(first - 1))
+            --first;
+        if (first < end)
+            takeRows(first, end - first);
+        end = first - 1;
+    }
+}
+
+void RowModel::orderAs(const QList<QVariantMap> &wanted)
+{
+    QHash<QString, int> unplaced;
+    for (const QVariantMap &row : std::as_const(m_rows))
+        ++unplaced[listIdOf(row)];
+    for (int at = 0; at < wanted.size(); ++at) {
+        const QString id = listIdOf(wanted.at(at));
+        if (unplaced.value(id) == 0) {
+            int end = at + 1;
+            while (end < wanted.size() && unplaced.value(listIdOf(wanted.at(end))) == 0)
+                ++end;
+            putRows(at, wanted.mid(at, end - at));
+            at = end - 1;
+            continue;
+        }
+        --unplaced[id];
+        int from = at;
+        while (listIdOf(m_rows.at(from)) != id)
+            ++from;
+        if (from != at)
+            shiftRow(from, at);
+        if (m_rows.at(at) != wanted.at(at))
+            rewriteRow(at, wanted.at(at));
+    }
+}
+
+void RowModel::putRows(int at, const QList<QVariantMap> &rows)
+{
+    beginInsertRows({}, at, at + int(rows.size()) - 1);
+    m_indexOfId.clear();
+    m_rows.insert(at, rows.size(), QVariantMap());
+    std::copy(rows.cbegin(), rows.cend(), m_rows.begin() + at);
+    endInsertRows();
+}
+
+void RowModel::takeRows(int at, int count)
+{
+    beginRemoveRows({}, at, at + count - 1);
+    m_indexOfId.clear();
+    m_rows.remove(at, count);
+    endRemoveRows();
+}
+
+void RowModel::shiftRow(int from, int to)
+{
     beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
     m_indexOfId.clear();
     m_rows.move(from, to);
     endMoveRows();
-    return true;
+}
+
+void RowModel::rewriteRow(int at, const QVariantMap &row)
+{
+    if (row.value(u"id"_s) != m_rows.at(at).value(u"id"_s))
+        m_indexOfId.clear();
+    m_rows[at] = row;
+    const QModelIndex changed = index(at);
+    Q_EMIT dataChanged(changed, changed);
 }
