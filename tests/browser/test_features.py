@@ -458,6 +458,9 @@ class SendToDevice(unittest.TestCase):
         browser.page("""
             const video = document.querySelector("video");
             await video.play();
+            // our server gives a file from its start only: until it is all here, a later second is
+            // one the browser can't go to
+            while (video.seekable.end(0) < 80) await new Promise(more => setTimeout(more, 50));
             video.currentTime = 65.4;
             await new Promise(there => video.addEventListener("seeked", there, { once: true }));
         """)
