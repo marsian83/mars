@@ -77,6 +77,22 @@
     border-color: var(--mars-edge) !important;
   }
 
+  /* Zen fills its short messages with the accent, under light words and a faded second line */
+  #zen-toast-container .zen-toast {
+    background: var(--mars-surface) !important;
+    color: var(--mars-fg-bright) !important;
+    box-shadow:
+      0 0 0 1px var(--mars-edge),
+      0 4px 16px rgb(0 0 0 / 0.28) !important;
+
+    & .description {
+      color: var(--mars-fg) !important;
+      font-weight: 400;
+      font-size: 12px;
+      opacity: 1 !important;
+    }
+  }
+
   #urlbar[breakout-extend] .urlbar-background {
     background-color: rgba(var(--mars-bg-alt-rgb), 0.94) !important;
     outline-color: rgba(var(--mars-overlay-rgb), 0.6) !important;
