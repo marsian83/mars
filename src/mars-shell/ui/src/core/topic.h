@@ -43,8 +43,11 @@ Q_SIGNALS:
 private:
     void attach();
     void detach();
+    void markListStale() { m_listStale = true; }
+    void announceList();
 
     QString m_name;
     QPointer<TopicData> m_data;
     bool m_complete = false;
+    bool m_listStale = false;
 };

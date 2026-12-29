@@ -82,6 +82,7 @@ if [[ $ui ]]; then
   step "lock veil" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/lock-check" && cmake -S ui/tests/lock -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-lock-check" -silent'
   step "storage rows" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/storage-check" && cmake -S ui/tests/storage -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-storage-check" -silent'
   step "app removal" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/removal-check" && cmake -S ui/tests/removal -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-removal-check" -silent'
+  step "topic list" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/topic-list-check" && cmake -S ui/tests/topiclist -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-topic-list-check" -silent'
   step "row reveal" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/rowreveal-check" && cmake -S ui/tests/rowreveal -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-rowreveal-check" -silent'
   if command -v clang-format >/dev/null; then
     step "c++ format" bash -c 'clang-format --dry-run -Werror ui/src/*/*.cpp ui/src/*/*.h ui/src/*.cpp ui/calculator/*.cpp ui/calculator/*.h'

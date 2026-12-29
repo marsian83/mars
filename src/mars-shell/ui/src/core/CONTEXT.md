@@ -37,13 +37,14 @@ singleton and the `Topic` element. Nothing here knows a topic by name.
 - A list topic's rows reach QML through `RowModel`: one role `row` (the row object) and
   `rowId`; an update re-sends the row (dataChanged), so delegates' bindings on `row.field`
   follow.
-- `Topic.list` is the list topic's rows as a plain array and notifies on every row change (count,
-  data, reset, move) and when the topic's name changes: a binding on it follows the rows without
-  a counter. `Topic.rows` is for `ListView` models and per-row lookups:
-  `RowModel.indexOf(id)` reads an id-to-index hash built on the first lookup after any change
-  (first row wins on a repeated id), so a lookup per chosen row stays linear overall.
-  `settled` comes once after all the ops of one message: what looks at many rows follows it, not
-  the Qt signals, as one message can hold 256 ops and a rename is a remove and then an insert.
+- `Topic.list` is the list topic's rows as a plain array and notifies once per message that
+  changed rows (on `settled`, never between its ops: each notify copies every row) and when the
+  topic's name changes: a binding on it follows the rows without a counter. `Topic.rows` is for
+  `ListView` models and per-row lookups: `RowModel.indexOf(id)` reads an id-to-index hash built
+  on the first lookup after any change (first row wins on a repeated id), so a lookup per chosen
+  row stays linear overall. `settled` comes once after all the ops of one message: what looks at
+  many rows follows it, not the Qt signals, as one message can hold 256 ops and a rename is a
+  remove and then an insert.
 - `Core` in QML is a `CoreHandle`, one per QML engine, over the one `CoreClient`, which knows no
   engine (C++ hands it a `Reply` function). A reply becomes script values in the engine that
   asked (`scriptReply`) and is dropped once that engine is gone; one client-wide engine pointer
