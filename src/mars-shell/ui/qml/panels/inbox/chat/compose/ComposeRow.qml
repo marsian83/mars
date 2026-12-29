@@ -75,43 +75,38 @@ Row {
         }
     }
     Button {
-        id: mic
-        visible: row.composer.micShown
+        id: action
+        readonly property bool records: row.composer.micShown
+        readonly property bool sendsLater: !records && row.composer.schedulable
+        objectName: "inbox.thread.action"
+        enabled: records || row.composer.ready
         anchors.bottom: parent.bottom
         width: Tokens.composeButton
         height: Tokens.composeButton
         kind: "icon"
-        glyph: Tokens.glyphMic
+        glyph: records ? Tokens.glyphMic : Tokens.glyphSend
+        swap: GlyphSwap {
+            among: [Tokens.glyphMic, Tokens.glyphSend]
+            drawing: row.composer.sending ? sendOff : null
+        }
         glyphSize: Tokens.composeGlyph
         activeFocusOnTab: false
-        onClicked: row.composer.startRecording()
-        tip: "Record a voice message"
-    }
-    Button {
-        id: send
-        visible: !row.composer.micShown
-        enabled: row.composer.ready
-        anchors.bottom: parent.bottom
-        width: Tokens.composeButton
-        height: Tokens.composeButton
-        kind: "icon"
-        glyph: Tokens.glyphSend
-        glyphSize: Tokens.composeGlyph
-        activeFocusOnTab: false
-        onClicked: row.composer.send()
-        tip: row.composer.mail ? "Send (Ctrl+Enter)"
-           : row.composer.schedulable ? "Send (Enter). Right-click or hold to send later"
+        onClicked: records ? row.composer.startRecording() : row.composer.send()
+        tip: records ? "Record a voice message"
+           : row.composer.mail ? "Send (Ctrl+Enter)"
+           : sendsLater ? "Send (Enter). Right-click or hold to send later"
            : "Send (Enter)"
         SecondaryTap {
-            parent: send.hits
-            enabled: row.composer.schedulable
-            onAsked: row.composer.offerLater(send)
+            parent: action.hits
+            enabled: action.sendsLater
+            onAsked: row.composer.offerLater(action)
         }
         TapHandler {
-            parent: send.hits
-            enabled: row.composer.schedulable
+            parent: action.hits
+            enabled: action.sendsLater
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onLongPressed: row.composer.offerLater(send)
+            onLongPressed: row.composer.offerLater(action)
         }
     }
+    Component { id: sendOff; SendOff {} }
 }

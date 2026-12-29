@@ -12,6 +12,7 @@ FocusScope {
     property var editing: null
     property string attachment
     property bool recording: false
+    property bool sending: false
     property int recordedSeconds: 0
     property string said
     property var picked: []
@@ -61,6 +62,11 @@ FocusScope {
         if (editing !== null)
             return false
         return typing.quietly(() => older ? history.older() : history.newer())
+    }
+    function sendOff(): void {
+        sending = true
+        clear()
+        sending = false
     }
     function clear(): void {
         if (recording)
@@ -157,7 +163,7 @@ FocusScope {
         const verb = attachment !== "" ? "send_file" : "send"
         const before = { key: key, replying: replying }
         history.remember(text)
-        clear()
+        sendOff()
         chatView.followEnd()
         typing.sent()
         Core.call(`inbox.${verb}`, chatView.args(placed(sent)), (ok, answer) => {
@@ -174,7 +180,7 @@ FocusScope {
         const text = typed.trim()
         const sent = { text: text, mentions: picked, at: at }
         history.remember(text)
-        clear()
+        sendOff()
         typing.sent()
         Core.call("inbox.schedule", chatView.args(placed(sent)), (ok, answer) => {
             if (ok) {
