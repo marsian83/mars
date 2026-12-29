@@ -7,6 +7,7 @@
 
 import { followDevices, linkedDevices, sendTo } from "resource://mars/devices.sys.mjs";
 import { inEveryPage } from "resource://mars/pages.sys.mjs";
+import { showToast } from "resource://mars/toasts.sys.mjs";
 import { inEveryWindow } from "resource://mars/windows.sys.mjs";
 import { isVideoPage, videoAt } from "resource://mars/features/video-links.sys.mjs";
 
@@ -30,7 +31,6 @@ const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.
 const ANSWER_MS = 1000;
 const MENU = "contentAreaContextMenu";
 const ITEM_CLASS = "mars-send-to-device";
-const WORDS = "mars";
 const ICON = "resource://mars/icons/mars-link.svg";
 
 export class MarsSendToDeviceParent extends JSWindowActorParent {}
@@ -165,9 +165,7 @@ async function send(window, thing, device) {
     return;
   }
   thing.sent?.();
-  if (!window.closed) {
-    window.gZenUIManager.showToast("mars-sent", { l10nArgs: { device: device.name } });
-  }
+  showToast(window, "mars-sent", { l10nArgs: { device: device.name } });
 }
 
 function itemFor(document, thing, devices) {
@@ -225,14 +223,9 @@ function showItems(event) {
 export function start(undo) {
   undo(followDevices());
   undo(inEveryPage("SendToDevice", "send-to-device", []));
-  L10nRegistry.getInstance().registerSources([
-    new L10nFileSource(WORDS, "app", ["en-US"], "resource://mars/localization/{locale}/"),
-  ]);
-  undo(() => L10nRegistry.getInstance().removeSources([WORDS]));
   undo(
     inEveryWindow(
       window => {
-        window.document.l10n.addResourceIds(["mars.ftl"]);
         window.document.getElementById(MENU).addEventListener("popupshowing", showItems);
       },
       window => {
@@ -241,7 +234,6 @@ export function start(undo) {
           popup.removeEventListener("popupshowing", showItems);
           removeItems(popup);
         }
-        window.document.l10n.removeResourceIds(["mars.ftl"]);
       }
     )
   );

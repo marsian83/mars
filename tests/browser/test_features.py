@@ -508,6 +508,103 @@ class SendToDevice(unittest.TestCase):
         self.assertFalse(browser.page("return document.querySelector('video').paused;"))
 
 
+class CopyImageText(unittest.TestCase):
+    """The words in an image, with a stand-in for the part of mars-core that reads them."""
+
+    def setUp(self):
+        desktop.core.read.clear()
+        desktop.core.words = "Hello from\na picture"
+        desktop.core.refusal = None
+        browser.browser("Services.clipboard.emptyClipboard(Services.clipboard.kGlobalClipboard);")
+
+    def item(self, selector, choose=False):
+        """Whether the menu on selector has the item, which is then clicked."""
+        browser.press("mouse", 2, middle_of(selector))
+        return browser.browser(
+            """
+            const popup = document.getElementById("contentAreaContextMenu");
+            for (let tries = 0; popup.state !== "open" && tries < 100; tries++) {
+                await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            const item = document.getElementById("context-imagetext");
+            const shown = !item.hidden;
+            if (arguments[0]) item.doCommand();
+            popup.hidePopup();
+            return shown && item.getAttribute("label");
+            """,
+            choose,
+        )
+
+    @staticmethod
+    def copied():
+        return browser.browser("return await navigator.clipboard.readText().catch(() => '');")
+
+    @staticmethod
+    def toast():
+        return browser.browser("return document.getElementById('zen-toast-container').textContent"
+                               " + [...document.querySelectorAll('#zen-toast-container label')].map(label => label.value ?? '').join(' ');")
+
+    def assert_green(self, pixels):
+        red, green, blue = pixels[:3]
+        # ffmpeg rounds the colour its own way
+        self.assertTrue(red == blue == 0 and 126 < green < 130, pixels[:3])
+
+    def picture(self):
+        (file,) = eventually(lambda: desktop.core.read, "core was asked to read it")
+        _, size, _, pixels = file.split(b"\n", 3)
+        width, height = map(int, size.split())
+        self.assertEqual(len(pixels), width * height * 3)
+        return width, height, pixels
+
+    def test_the_words_are_copied(self):
+        browser.open(desktop.page("picture.html", "<img src=green.png width=320><p>words</p>"))
+        self.assertEqual(self.item("img", choose=True), "Copy Text From Image")
+        width, height, pixels = self.picture()
+        self.assertEqual((width, height), (640, 360), "it is read as sharp as it is, not as it is shown")
+        self.assert_green(pixels)
+        eventually(lambda: self.copied() == "Hello from\na picture", "they are on the clipboard")
+        eventually(lambda: "Text copied" in self.toast() and "Hello from a picture" in self.toast(), "it said so")
+        desktop.shot("text-copied")
+        self.assertEqual(list((desktop.runtime / "mars-browser").glob("*.ppm")), [])
+
+    def test_only_an_image_has_it(self):
+        browser.open(desktop.page("picture.html", "<img src=green.png width=320><p>words</p>"))
+        self.assertFalse(self.item("p"))
+
+    def test_one_of_another_site_in_a_frame_is_read_too(self):
+        inner = desktop.page("inner.html", "<body style='margin:0'><img src=green.png width=320>", "vimeo.com")
+        browser.open(desktop.page("outer.html", f"<iframe src='{inner}' width=400 height=300></iframe>"))
+        time.sleep(1)
+        with browser.frame(0):
+            self.item("img", choose=True)
+        self.assertEqual(self.picture()[:2], (640, 360))
+
+    def test_one_the_page_itself_may_not_read_is_read(self):
+        there = desktop.page("x.html", "", "vimeo.com").replace("x.html", "green.png")
+        browser.open(desktop.page("picture.html", f"<img src='{there}' width=320>"))
+        self.item("img", choose=True)
+        self.assert_green(self.picture()[2])
+
+    def test_a_drawing_is_read_on_the_ground_it_stands_on(self):
+        drawing = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 50'><circle cx='50' cy='25' r='5' fill='white'/></svg>"
+        browser.open(desktop.page("drawing.html", f'<body style="background:#102030"><img width=300 src="data:image/svg+xml,{drawing.replace("#", "%23")}">'))
+        self.item("img", choose=True)
+        width, height, pixels = self.picture()
+        self.assertEqual((width, height), (600, 300))
+        self.assertEqual(pixels[:3], bytes([0x10, 0x20, 0x30]))
+
+    def test_no_words_and_no_answer_are_said(self):
+        browser.open(desktop.page("picture.html", "<img src=green.png width=320>"))
+        desktop.core.words = ""
+        self.item("img", choose=True)
+        eventually(lambda: "No text found" in self.toast(), "it said so")
+        self.assertEqual(self.copied(), "")
+        desktop.core.refusal = "OCR failed"
+        browser.browser(CATCH_NOTICES)
+        self.item("img", choose=True)
+        self.assertEqual(eventually(notices, "it said so"), [["Couldn't read the image", "OCR failed", []]])
+
+
 class SignInCodes(unittest.TestCase):
     ONE = "<body style='padding:200px'><label for=c>Code</label> <input id=c autocomplete=one-time-code><input id=other name=address>"
     SIX = "<body style='padding:200px'><div>" + "<input class=box maxlength=1 size=1>" * 6 + "</div>"
