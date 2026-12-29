@@ -55,7 +55,7 @@ pub(super) fn trash_name(name: &OsStr, number: u32) -> OsString {
     kept
 }
 
-pub(crate) const TRASHED_TOGETHER: usize = 256;
+pub(crate) const TRASHED_TOGETHER: usize = 128;
 const SYNCED_SIDE_BY_SIDE: usize = 64;
 
 #[derive(Clone)]

@@ -1,7 +1,8 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,10 @@ use super::undo_tests::{noted_trashing_gated, noted_trashing_into, problems, req
 use super::work::Note;
 use super::worker;
 use crate::util::jobs::PauseGate;
+
+const FILES_THE_CORE_MAY_OPEN: usize = 1024;
+const FILES_THE_CORE_HOLDS_ANYWAY: usize = 128;
+const BIG_JOBS_AT_ONCE: usize = 7;
 
 struct Drive {
     scratch: Scratch,
@@ -138,18 +143,50 @@ fn many_items_go_to_the_trash_in_batches_each_made_durable_before_any_of_it_move
     assert_eq!(
         rounds(&steps::taken()),
         [
-            (Step::Synced, 256),
-            (Step::Moved, 256),
-            (Step::Synced, 256),
-            (Step::Moved, 256),
+            (Step::Synced, 128),
+            (Step::Moved, 128),
+            (Step::Synced, 128),
+            (Step::Moved, 128),
+            (Step::Synced, 128),
+            (Step::Moved, 128),
+            (Step::Synced, 128),
+            (Step::Moved, 128),
             (Step::Synced, 88),
             (Step::Moved, 88),
         ]
     );
-    assert_eq!(steps::side_by_side_taken(), [64, 64, 44]);
+    assert_eq!(steps::side_by_side_taken(), [64, 64, 64, 64, 44]);
     assert_eq!(originals(notes), sources);
     assert_eq!(drive.names_in("info"), info_names(600));
     assert_eq!(drive.names_in("files").len(), 600);
+}
+
+fn open_files_under(folder: &Path) -> usize {
+    fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .filter_map(|held| fs::read_link(held.ok()?.path()).ok())
+        .filter(|file| file.starts_with(folder))
+        .count()
+}
+
+#[test]
+fn several_big_moves_to_the_trash_at_once_stay_under_the_open_file_limit() {
+    let drive = Drive::new("open-files");
+    let sources = drive.files("folder", 600);
+    let info = drive.trash().join("info");
+    let most = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&most);
+    steps::on_synced(move || {
+        seen.fetch_max(open_files_under(&info), Ordering::Relaxed);
+    });
+
+    let notes = drive.trashed(&sources);
+    steps::on_synced(|| {});
+
+    assert!(problems(&notes).is_empty(), "{:?}", problems(&notes));
+    let room = (FILES_THE_CORE_MAY_OPEN - FILES_THE_CORE_HOLDS_ANYWAY) / BIG_JOBS_AT_ONCE;
+    let most = most.load(Ordering::Relaxed);
+    assert!(most > 0 && most <= room, "{most} of {room}");
 }
 
 #[test]

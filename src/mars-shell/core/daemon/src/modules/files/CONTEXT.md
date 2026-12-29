@@ -99,23 +99,25 @@ hard link), the entry is renamed back and `exists` answers; if that rename back 
   stale one).
 - Durability: an item is never renamed in before its own info file is `fdatasync`ed
   (`Recorded::moved_in` syncs it itself unless its batch already did). `fileops.trash`
-  (`removing::trash_all`) goes in batches of `TRASHED_TOGETHER` (256): `trash::recorded` writes each
-  info file unsynced, `made_durable` starts writeback of all of them, then fdatasyncs them on up to 64
-  threads side by side, all joined before any rename (syncs that wait together share one ext4
-  journal commit: 10k items 3.3 s against 20 s for batches of 64 synced one after another;
-  `syncfs` is faster when idle but waits on every other writer of the drive). Every item of a
-  batch holds its info file open, so the batch size stays well under the 1024 soft fd limit with
-  several jobs at once. Then the renames
-  run in order, with cancel and pause checked before each; either one drops the rest of the
-  batch, so a paused job holds no file open, and Resume records them again. A batch ends early at an item whose info file can't be written, so earlier
-  items still move before its error. A crash between the sync and the renames leaves info
-  files without entries: not rows, removed by Empty (trash/CONTEXT.md). A `Recorded` dropped
-  without moving (a halt, a failed sync or rename, the rest of a batch after a failure) removes
-  its own info file. A name taken in `files/` moves under the next number, synced alone. Right
-  before its rename an item checks that its info path is still the inode it wrote (an Empty sweeps
-  entry-less info files older than 10 s; a waiting batch can be that old); if not, it writes a
-  new one from the same number and syncs it alone, so it never moves in under none or another's. The
-  replace path (`trashed_as` from `Swap::settled`) still goes one item at a time.
+  (`removing::trash_all`) goes in batches of `TRASHED_TOGETHER` (128): `trash::recorded` writes each
+  info file unsynced, `made_durable` starts writeback of all of them, then fdatasyncs them on up to
+  64 threads side by side, all joined before any rename (syncs that wait together share one ext4
+  journal commit: 10k items 3.3 s against 20 s for batches of 64 synced one after another; `syncfs`
+  is faster when idle but waits on every other writer of the drive). Every item of a batch holds its
+  info file open and jobs have no limit on how many run at once, so the batch size decides how many
+  big jobs fit under the 1024 soft fd limit: 7 beside the about 94 files the core holds, where 256
+  fit only 3. Beside 256, 10k items take about 13% longer with 128 and 40% longer with 64. Then the
+  renames run in order, with cancel and pause checked before each; either one drops the rest of the
+  batch, so a paused job holds no file open, and Resume records them again. A batch ends early at an
+  item whose info file can't be written, so earlier items still move before its error. A crash
+  between the sync and the renames leaves info files without entries: not rows, removed by Empty
+  (trash/CONTEXT.md). A `Recorded` dropped without moving (a halt, a failed sync or rename, the rest
+  of a batch after a failure) removes its own info file. A name taken in `files/` moves under the
+  next number, synced alone. Right before its rename an item checks that its info path is still the
+  inode it wrote (an Empty sweeps entry-less info files older than 10 s; a waiting batch can be that
+  old); if not, it writes a new one from the same number and syncs it alone, so it never moves in
+  under none or another's. The replace path (`trashed_as` from `Swap::settled`) still goes one item
+  at a time.
   Tests watch the order through `trash::steps` (test builds only).
 - `trash::restored` (fileops undo) refuses a `files/NAME` that is not the `same_item` of the
   item it trashed (trash names and inode numbers are reused once the Trash is emptied; birth

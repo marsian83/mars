@@ -87,8 +87,10 @@ fn undoing_a_copy_of_many_writes_their_info_files_together() {
     assert_eq!(
         counted(&steps::taken()),
         [
-            (Step::Synced, 255),
-            (Step::Moved, 254),
+            (Step::Synced, 127),
+            (Step::Moved, 126),
+            (Step::Synced, 128),
+            (Step::Moved, 128),
             (Step::Synced, 44),
             (Step::Moved, 44),
         ]
