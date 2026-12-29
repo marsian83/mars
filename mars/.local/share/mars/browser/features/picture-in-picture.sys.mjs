@@ -19,9 +19,9 @@
 //  - Its button that hides the player while the video plays on has the icon of unpinning and no
 //    words.
 
+import { askHyprland, isOnHyprland } from "resource://mars/hyprland.sys.mjs";
 import { follow, latest } from "resource://mars/mars-core.sys.mjs";
 import { inEveryPage } from "resource://mars/pages.sys.mjs";
-import { UnixSocket, runtimeFile } from "resource://mars/unix-socket.sys.mjs";
 
 const { PictureInPicture } = ChromeUtils.importESModule(
   "moz-src:///toolkit/components/pictureinpicture/PictureInPicture.sys.mjs"
@@ -47,7 +47,6 @@ const PLAYER_TITLE = "Picture-in-Picture";
 // each button opens the panel beside it, and closes it again
 const PANELS = { playbackRate: "playbackRateSettings", "closed-caption": "settings" };
 
-const HYPRLAND = Services.env.get("HYPRLAND_INSTANCE_SIGNATURE");
 const REPLACED = [
   "fitToScreen",
   "handlePictureInPictureRequest",
@@ -159,9 +158,6 @@ async function coverUntilPlaying(player, asked) {
   document.getElementById("controls").before(cover);
 }
 
-const tellHyprland = words =>
-  new UnixSocket(runtimeFile("hypr", HYPRLAND, ".socket.sock")).send(`eval ${words}`);
-
 function followShape(player, video) {
   const shape = video.videoWidth / video.videoHeight;
   if (Math.abs(shape / shapes.get(player) - 1) < SAME_SHAPE) {
@@ -177,7 +173,7 @@ function followShape(player, video) {
     video.videoHeight,
   ].map(Math.round);
   const [playerWidth, playerHeight, videoWidth, videoHeight] = sizes;
-  tellHyprland(
+  askHyprland(
     `mars_picture_in_picture_shape(${pid}, { width = ${playerWidth}, height = ${playerHeight} }, ` +
       `{ width = ${videoWidth}, height = ${videoHeight} })`
   );
@@ -187,17 +183,16 @@ function followShape(player, video) {
 // Without an answer it opens all the same.
 function hasRoomForPlayer(video) {
   const { promise, resolve } = Promise.withResolvers();
-  if (HYPRLAND) {
+  if (isOnHyprland) {
     let answer = "";
-    const asking = new UnixSocket(runtimeFile("hypr", HYPRLAND, ".socket.sock"), {
+    const { videoWidth, videoHeight } = hasSize(video) ? video : USUAL_SIZE;
+    const size = `{ width = ${Math.round(videoWidth)}, height = ${Math.round(videoHeight)} }`;
+    const asking = askHyprland(`mars_picture_in_picture_opens_by_itself(${size})`, {
       heard(text) {
         answer += text;
       },
       closed: () => resolve(!answer.includes(IN_FULL_SCREEN)),
     });
-    const { videoWidth, videoHeight } = hasSize(video) ? video : USUAL_SIZE;
-    const size = `{ width = ${Math.round(videoWidth)}, height = ${Math.round(videoHeight)} }`;
-    asking.send(`eval mars_picture_in_picture_opens_by_itself(${size})`);
     setTimeout(() => asking.close(), ANSWER_MS);
   } else {
     resolve(true);
@@ -305,8 +300,8 @@ const replacements = {
     }
     if (isInSight(page)) {
       await this.closeSinglePipWindow({ reason: "Foregrounded", actorRef: actors.get(video) });
-    } else if (HYPRLAND) {
-      setTimeout(tellHyprland, FIRST_FRAMES_MS, "mars_picture_in_picture_has_picture()");
+    } else if (isOnHyprland) {
+      setTimeout(askHyprland, FIRST_FRAMES_MS, "mars_picture_in_picture_has_picture()");
     }
   },
 
@@ -336,7 +331,7 @@ const replacements = {
     if (!hasSize(video)) {
       return;
     }
-    const player = HYPRLAND && this.getWeakPipPlayer(actor);
+    const player = isOnHyprland && this.getWeakPipPlayer(actor);
     if (player) {
       followShape(player, video);
     } else {

@@ -10,6 +10,7 @@
 //  - a page others can listen to, or a tab that isn't in front.
 //  - a click that comes right after it came or moved, or one of many: it isn't meant for it.
 
+import { siteName } from "resource://mars/addresses.sys.mjs";
 import { follow, latest } from "resource://mars/mars-core.sys.mjs";
 import { inEveryPage, leavePage, putOverPage } from "resource://mars/pages.sys.mjs";
 import { drawOverPages } from "resource://mars/windows.sys.mjs";
@@ -59,17 +60,6 @@ function isOfPageInFront(page) {
     }
   }
   return true;
-}
-
-// The part of its address nobody else can have, as the address bar writes it: a long one begins with
-// whatever its owner likes.
-function nameOf({ documentPrincipal: { URI: address } }) {
-  try {
-    return Services.io.newURI(`https://${Services.eTLD.getBaseDomain(address)}`).displayHost;
-  } catch {
-    // a number, or a name without an ending
-    return address.displayHost;
-  }
 }
 
 // in threes, as people read them
@@ -125,7 +115,7 @@ export class MarsSignInCodesParent extends JSWindowActorParent {
     title.textContent = hidden ? "Fill in code" : spaced(code);
     const site = document.createElement("span");
     site.className = "site";
-    site.textContent = `Fill in on ${nameOf(this.manager)}`;
+    site.textContent = `Fill in on ${siteName(this.manager.documentPrincipal.URI)}`;
     const source = document.createElement("span");
     source.className = "source";
     const sender = !hidden && from && from !== app ? `${from} · ${app}` : app;
