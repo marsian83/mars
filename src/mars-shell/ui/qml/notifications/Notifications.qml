@@ -25,7 +25,7 @@ Popover {
         const out = []
         for (const r of historyTopic.list) {
             if (!(r.group in by)) {
-                by[r.group] = { key: r.group, app: r.app, notes: [] }
+                by[r.group] = { id: r.group, app: r.app, notes: [] }
                 out.push(by[r.group])
             }
             by[r.group].notes.push(r)
@@ -94,6 +94,7 @@ Popover {
         function onListChanged() { center.regroup() }
     }
     Component.onCompleted: regroup()
+    KeyedRows { id: groupRows; from: center.groups }
 
     QuietTold {
         id: quietTold
@@ -161,41 +162,42 @@ Popover {
             maxHeight: center.listMax
             visible: center.groups.length > 0
             Repeater {
-                model: center.groups
+                model: groupRows.rows
                 Column {
                     id: group
-                    required property var modelData
+                    required property var row
                     width: list.width
+                    KeyedRows { id: noteRows; from: group.row.notes }
                     Header {
-                        text: group.modelData.app
+                        text: group.row.app
                         trail: Component {
                             Button {
                                 kind: "plain"
                                 text: "Clear"
                                 height: Tokens.headerBox
-                                onClicked: center.clear(group.modelData.key)
+                                onClicked: center.clear(group.row.id)
                             }
                         }
                     }
                     Repeater {
-                        model: group.modelData.notes
+                        model: noteRows.rows
                         NoteCard {
-                            required property var modelData
+                            required property var row
                             required property int index
-                            objectName: "notifications.card." + modelData.id
+                            objectName: "notifications.card." + row.id
                             width: list.width
-                            note: modelData
+                            note: row
                             drafts: replyDrafts
                             gap: index > 0 ? 6 : 0
-                            onActivate: center.activate(modelData)
-                            onAction: key => center.action(modelData, key)
-                            onCopyCode: center.copyCode(modelData)
-                            onDismiss: center.dismiss(modelData)
-                            onReplied: text => center.reply(modelData, text)
-                            choosing: center.menuFor === modelData.id
+                            onActivate: center.activate(row)
+                            onAction: key => center.action(row, key)
+                            onCopyCode: center.copyCode(row)
+                            onDismiss: center.dismiss(row)
+                            onReplied: text => center.reply(row, text)
+                            choosing: center.menuFor === row.id
                             onChoicesAsked: button => {
-                                center.menuFor = modelData.id
-                                noteMenu.popup(button, button.width / 2, button.height, center.choices.rowsFor(modelData), center.choices.headingFor(modelData))
+                                center.menuFor = row.id
+                                noteMenu.popup(button, button.width / 2, button.height, center.choices.rowsFor(row), center.choices.headingFor(row))
                             }
                         }
                     }

@@ -145,6 +145,14 @@ Checks and measurements.
   them. An `asynchronous` Loader in its window waits for frames with `incubatesInFrames` and is made
   at once without.
 
+## Notification cards
+
+- `notecards/notecardscheck.cpp` (run by `tools/check`): the real `Notifications`, `KeyedRows` and
+  `RowModel` with a counting stand-in for `NoteCard`. How many cards one change of the history
+  makes (one for a new note, none for a replaced one) and that they stand in the history's order,
+  grouped. Also the real `NoteActions`: an open reply field follows its draft. A CMake project of
+  its own, for the reason `savedlook` is one.
+
 ## Measurements (rerun when the host, PanelSlot or a panel's model changes)
 
 - `panelmem.py`: smaps_rollup PSS and private (clean + dirty) at 1 s (bar only, before the warm

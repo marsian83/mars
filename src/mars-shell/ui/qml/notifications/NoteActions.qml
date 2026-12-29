@@ -77,6 +77,13 @@ Item {
             onTextChanged: below.drafts.keep(below.note.id, text)
             onSent: text => below.replied(text)
             onCancelled: below.drafts.drop(below.note.id)
+            readonly property var draft: below.drafts.texts[below.note.id]
+            onDraftChanged: {
+                if (draft === undefined || draft === text)
+                    return
+                text = draft
+                input.cursorPosition = input.length
+            }
             Component.onCompleted: {
                 text = below.drafts.texts[below.note.id] || below.reply.text
                 input.cursorPosition = input.length

@@ -27,6 +27,7 @@ public:
     void reset(const QVariantList &rows);
     bool apply(const QVariantList &ops);
     void turnInto(const RowModel *other);
+    void turnInto(const QList<QVariantMap> &wanted);
 
 Q_SIGNALS:
     void countChanged();

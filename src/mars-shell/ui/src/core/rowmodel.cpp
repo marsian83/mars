@@ -163,7 +163,11 @@ bool RowModel::move(const QVariantMap &op)
 
 void RowModel::turnInto(const RowModel *other)
 {
-    const QList<QVariantMap> wanted = other ? other->m_rows : QList<QVariantMap>();
+    turnInto(other ? other->m_rows : QList<QVariantMap>());
+}
+
+void RowModel::turnInto(const QList<QVariantMap> &wanted)
+{
     const int before = int(m_rows.size());
     takeRowsMissingFrom(wanted);
     orderAs(wanted);

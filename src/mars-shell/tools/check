@@ -88,6 +88,7 @@ if [[ $ui ]]; then
   step "row reveal" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/rowreveal-check" && cmake -S ui/tests/rowreveal -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-rowreveal-check" -silent'
   step "app surface" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/appsurface-check" && cmake -S ui/tests/appsurface -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-app-surface-check" -silent'
   step "preview cards" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/previewcards-check" && cmake -S ui/tests/previewcards -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-preview-cards-check" -silent'
+  step "note cards" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/notecards-check" && cmake -S ui/tests/notecards -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-notecards-check" -silent'
   if command -v clang-format >/dev/null; then
     step "c++ format" bash -c 'clang-format --dry-run -Werror ui/src/*/*.cpp ui/src/*/*.h ui/src/*.cpp ui/calculator/*.cpp ui/calculator/*.h'
   else

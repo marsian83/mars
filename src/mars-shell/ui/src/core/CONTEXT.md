@@ -48,7 +48,8 @@ singleton and the `Topic` element. Nothing here knows a topic by name.
 - A list grown by a longer limit is a new topic with a new, empty `RowModel`, and a view built on
   it rebuilds every row. `KeptRows` holds one model for the view and turns it into whichever
   model it is given by row id (`list_id`, else `id`), so rows in both keep their delegates. It
-  follows its source on `settled` only, so it never shows half a message's ops.
+  follows its source on `settled` only, so it never shows half a message's ops. `KeyedRows` does
+  the same for rows a panel puts together itself (the notification center's groups).
 - `Core` in QML is a `CoreHandle`, one per QML engine, over the one `CoreClient`, which knows no
   engine (C++ hands it a `Reply` function). A reply becomes script values in the engine that
   asked (`scriptReply`) and is dropped once that engine is gone; one client-wide engine pointer
