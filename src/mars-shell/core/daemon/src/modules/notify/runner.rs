@@ -383,7 +383,7 @@ impl Runner {
                 }
                 Out::CopyToClipboard(code) => {
                     if self.ctx.acting().is_ok()
-                        && let Err(error) = clipboard::copy_text(&code).await
+                        && let Err(error) = clipboard::copy_secret(&code).await
                     {
                         log::warn!("notify: {error}");
                     }

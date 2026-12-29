@@ -290,7 +290,8 @@ crate. It is written in the blocking pool.
 
 ## Copying a code
 
-`wl-copy -- CODE` stays running to serve the clipboard; its first process forks and exits at
+`wl-copy --sensitive` is fed the code on stdin, so it is in no command line, which every program can
+read, and not in the clipboard history. It stays running to serve the clipboard; its first process forks and exits at
 once, and is reaped off the module's loop.
 
 ## The front door (INTERFACE 2.10)
