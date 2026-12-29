@@ -8,6 +8,18 @@ The Look & Feel and Desktop pages, apart from most of Theme (`../CONTEXT.md`). W
   (`apps.theme_apps`, `apps.icon_color`) and Cancel leaves them. A trial that is on goes on.
 - The browsers and terminals don't go by Theme apps.
 
+## Theme's preview
+
+- A panel card in `PreviewScreen` is costly to make (the Wi-Fi one most, with all its subpages),
+  so none is made with the page: each sits in a `CardHolder`, made at once when its panel is
+  picked, and `PreviewSection` starts the rest together after the first frame (`cardsAhead`). The
+  window's incubation controller then makes them in turns of a few milliseconds between frames. A
+  turn ends only between two objects, so what one object does as it completes still runs whole.
+  Turns need `incubatesInFrames` on the window: without it the engine has no controller and an
+  `asynchronous` Loader makes its item at once, all in one stall. The saved look and the effects
+  preview make only what is picked. A card is told it is `following` once it is made, never as it
+  is made: `PlayClock` reads the player on that change.
+
 ## Terminal
 
 - A prompt is saved on click (`terminal.prompt`), with no trial: only terminals opened afterwards

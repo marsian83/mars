@@ -5,6 +5,7 @@ AppWindow {
     id: app
     name: "settings"
     title: "Settings"
+    incubatesInFrames: true
     onClosed: Qt.quit()
     Component.onCompleted: {
         fitToFocusedOutput(Qt.size(Tokens.settingsWidth, Tokens.settingsHeight), Tokens.settingsMin,

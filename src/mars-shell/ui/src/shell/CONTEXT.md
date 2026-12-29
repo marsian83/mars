@@ -114,6 +114,9 @@ Windows, layer surfaces, frame pacing and measuring: what QML can't do itself.
   `surfaceRoleCreated`, before the first commit. Any later, Hyprland's first size and float rules
   would miss it. A window rule matches the id it maps with. Mapping it moves Hyprland's monitor focus (Qt asks
   xdg-activation on show); tests give focus back.
+- `incubatesInFrames` (Settings sets it) gives the engine the window's incubation controller.
+  Qt does that only for its own QML `Window`: without it `asynchronous` loading, list buffers
+  included, happens at once.
 
 ## Blur (ext-background-effect-v1)
 

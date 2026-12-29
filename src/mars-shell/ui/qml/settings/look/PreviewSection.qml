@@ -21,6 +21,7 @@ Item {
     property string view: "desk"
     property string panel: "none"
     property bool comparing: false
+    property bool cardsAhead: false
     readonly property Window window: Window.window as Window
     readonly property var output: window ? window.screen : null
     readonly property real sceneWidth: output ? output.width : Tokens.settingsWidth
@@ -53,6 +54,14 @@ Item {
     }
 
     implicitHeight: beside ? boxHeight : boxY + boxHeight
+
+    Connections {
+        target: section.Window.window
+        enabled: !section.cardsAhead && preview.mapped
+        function onFrameSwapped(): void {
+            section.cardsAhead = true
+        }
+    }
 
     Column {
         id: heading
@@ -111,6 +120,7 @@ Item {
             strength: section.strength
             panel: section.panel
             scheme: section.scheme
+            cardsAhead: section.cardsAhead
         }
         savedScene: SavedLook {
             width: section.sceneWidth
