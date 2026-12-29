@@ -12,6 +12,11 @@ only on the channel its connection is on: so the hotspot follows that channel, a
 of the way (stops beaconing) whenever the connection drops, so it can never stop the laptop
 from joining a network on another channel. It comes back once the laptop has rejoined.
 
+Where the connection is gets asked for (two iw runs) only when it can have changed: any line
+from `iw event`, a resume, hostapd ending, new settings, and every CHANNEL_S in case nothing
+said so (an access point that changes only its width, in its beacons, sends no event). With
+`iw event` itself gone it is asked every time round.
+
 Clients get addresses from dnsmasq (10.42.0.0/24, DNS through systemd-resolved) and are
 NATed out of whatever the laptop's route is: through the VPN's tunnel when one is up, and the
 VPN's kill switch blocks them like the laptop when it's down. With "vpn": false they go
@@ -119,6 +124,7 @@ KILLSWITCH = Path("/run/mars-vpn/killswitch")  # vpn-killswitch's own mark: ther
 DOCKER = [["-i", AP, "-j", "ACCEPT"],
           ["-o", AP, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"]]
 NO_REGION = ("00", "99")        # the world / intersection regdomains: no country
+CHANNEL_S = 30                  # s the station's channel is trusted while no event says otherwise
 START_S = 12                    # for hostapd to bring the AP up before that attempt counts as failed
 MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 STA = re.compile(r"AP-STA-(CONNECTED|DISCONNECTED) ([0-9a-fA-F:]{17})(?:.*\bkeyid=(\S+))?")
@@ -743,6 +749,8 @@ class Hotspot:
         self.hinted = None          # the country last given to `iw reg set` (not again until a resume)
         self.region_seen = None     # the phy's region as of the last regulatory event
         self.resumed = False        # SIGUSR1 (the sleep hook after a resume, or Look again) came in
+        self.station_at = None      # channel()'s last answer
+        self.look_at = 0.0          # when to ask it again; 0 once something may have changed it
         self.state = {}
         self.next_docker = 0.0
         self.direct = None          # clients around the VPN (route() as applied)
@@ -966,6 +974,7 @@ class Hotspot:
                 if self.resumed:
                     self.resumed = False
                     self.hinted = None
+                    self.look_at = 0.0
                     self.retry("resumed")
                     self.region_step()
                 if self.until and time.monotonic() > self.until:
@@ -1044,7 +1053,9 @@ class Hotspot:
         except (subprocess.CalledProcessError, OSError) as e:
             log(f"couldn't move the clients' routes: {e}")
         self.apply_live()
-        where = channel(self.ifname)
+        if changed or now >= self.look_at or self.events.poll() is not None:
+            self.station_at, self.look_at = channel(self.ifname), now + CHANNEL_S
+        where = self.station_at
         if not self.settings:
             self.stop_ap()
             self.publish("error", self.why)
@@ -1119,6 +1130,7 @@ class Hotspot:
 
     def hostapd_exited(self) -> None:
         code = self.ap.wait() if self.ap else None
+        self.look_at = 0.0
         if self.state.get("state") == "starting":
             self.next_attempt(f"exited ({code})")
         else:
@@ -1138,6 +1150,7 @@ class Hotspot:
             log(f"hostapd: {line}")
 
     def on_event(self, line: str) -> None:
+        self.look_at = 0.0  # any line: a channel switch is "wlan0: ...", a roam "wlan0 (phy #0): ..."
         if "regulatory domain change" in line or "reg_change" in line:
             log(f"regulatory event: {line}")  # temporary: how often and when the region changes
             region = current_region(self.phy)
