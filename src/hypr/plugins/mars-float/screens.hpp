@@ -11,6 +11,8 @@ namespace mars_float {
     void parkOnScreen(const PHLWINDOW& w);
     void unpark(const PHLWINDOW& w);
     void placedByHand(const PHLWINDOW& w);
+    void keepTopInReach(const PHLWINDOW& w);
+    void leftAsTiled(const PHLWINDOW& w);
     bool pushedAside(const PHLWINDOW& w);
     void forgetScreen(const PHLWINDOW& w);
     void forgetScreens();

@@ -32,6 +32,7 @@ namespace mars_float {
         std::vector<CHyprSignalListener> events;
         std::vector<SWatched>            watched;
         std::vector<SLater>              due;
+        PHLWINDOWREF                     dragged;
         SP<CEventLoopTimer>              dueTimer;
     };
 

@@ -45,7 +45,7 @@ namespace mars_float {
 
         const auto& CLASS = w->metadata().appID();
         const auto  SPOT  = float_place::preferredBox(*AREA, goalBox(w).size(), places::find(CLASS));
-        const auto  BOX   = float_place::arrivalBox(*AREA, SPOT, float_place::newestOfClass(CLASS, w->m_workspace, w),
+        const auto  BOX   = float_place::arrivalBox(*AREA, SPOT, float_place::newestOfClass(CLASS, w->m_workspace, w, SPOT),
                                                     float_place::showingParts(*AREA, w->m_workspace, w, {}));
         g_layoutManager->setTargetGeom(BOX, TARGET);
         forgetStep(w);

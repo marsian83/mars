@@ -10,8 +10,6 @@
 #include <hyprland/src/config/values/types/FloatValue.hpp>
 #include <hyprland/src/config/shared/animation/AnimationTree.hpp>
 #include <hyprland/src/config/shared/complex/ComplexDataTypes.hpp>
-#include <hyprland/src/config/shared/workspace/WorkspaceRule.hpp>
-#include <hyprland/src/config/shared/workspace/WorkspaceRuleManager.hpp>
 #include <hyprland/src/animation/AnimationManager.hpp>
 #include <hyprland/src/desktop/reserved/ReservedArea.hpp>
 #include <hyprland/src/desktop/view/Group.hpp>

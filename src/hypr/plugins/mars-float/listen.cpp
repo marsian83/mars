@@ -36,6 +36,7 @@ namespace mars_float {
                     fitToScreen(w);
                     break;
                 case eLater::PLACED_BY_HAND:
+                    keepTopInReach(w);
                     placedByHand(w);
                     rememberPlace(w);
                     break;
@@ -100,13 +101,17 @@ namespace mars_float {
         }
 
         void onButton(const IPointer::SButtonEvent& e) {
-            if (e.state != WL_POINTER_BUTTON_STATE_RELEASED) {
+            if (e.state != WL_POINTER_BUTTON_STATE_RELEASED)
                 stackPressed(g_pInputManager->getMouseCoordsInternal());
-                return;
-            }
-            const auto TARGET = g_layoutManager->dragController()->target();
-            if (const auto W = TARGET ? TARGET->window() : nullptr)
-                later(W, eLater::PLACED_BY_HAND);
+        }
+
+        void onDragged() {
+            const auto TARGET    = g_layoutManager->dragController()->target();
+            g_listening->dragged = TARGET ? TARGET->window() : nullptr;
+        }
+
+        void onDragEnded() {
+            later(std::exchange(g_listening->dragged, {}).lock(), eLater::PLACED_BY_HAND);
         }
 
         template <typename Fn>
@@ -149,6 +154,9 @@ namespace mars_float {
                 onButton(e);
                 info.cancelled |= buttons::onButton(e);
             })));
+            auto& drag = g_layoutManager->dragController()->m_events;
+            events.push_back(drag.motion.listen(when("a drag", [] { onDragged(); })));
+            events.push_back(drag.ended.listen(when("a drag ending", [] { onDragEnded(); })));
             events.push_back(bus.input.mouse.move.listen(when("pointer motion", [](Vector2D pos, Event::SCallbackInfo& info) { info.cancelled |= buttons::onMove(pos); })));
             events.push_back(bus.input.touch.down.listen(when("a touch", [](ITouch::SDownEvent e, Event::SCallbackInfo&) { stackTouched(e); })));
             events.push_back(bus.input.tablet.tip.listen(when("a pen tip", [](CTablet::STipEvent e, Event::SCallbackInfo&) {

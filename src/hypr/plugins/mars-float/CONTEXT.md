@@ -88,8 +88,9 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   filled one (`isBlockedByFullscreen`) is not drawn, though the list can still have it above.
 - **A window moved to a workspace is not raised there**, so `stackArrived` does it.
 - **`window.moveToWorkspace` fires mid-move** and `window.fullscreen` mid-change; both are
-  handled a moment later (`later()`), as is the drag end (a button release is seen before
-  Hyprland ends the drag).
+  handled a moment later (`later()`), as is the drag end.
+- **Any key ends a drag**, so letting go of Super first does, before the button is up. The drag
+  controller's `ended` says nothing about what was dragged; its `motion` is where that is noted.
 - **A tiled target's `position()` includes the gaps**; a floating target's box is the
   window's own box. Floating in place uses the window's goal box, never the tiled target's.
 - **Floating one window of a group floats the group.** Claims are taken per layout target,
@@ -115,7 +116,8 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
     unfilled), and dropped if something placed the window since.
 - **The dock reserves its room on the focused monitor**, so the usable area changes every time
   focus crosses. Only a change of the monitor's size moves windows (both sizes are compared with
-  the same edges taken off); a grown reserve only moves a window already pulled in.
+  the same edges taken off); a grown reserve only moves a window already pulled in, or still at its `tile`: going into Floating
+  is what brings the dock, so it takes its room a moment after the tiles floated.
   Hyprland announces no change of a reserve, so `layer.opened` stands in for it: the shell's dock
   opens anew on every screen it moves to.
 
@@ -173,7 +175,8 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   pulled in, its `home` (box and screen size) and where it was pushed to. Every later screen is worked
   out from the home, never from the pushed spot, so any number of changes ends where it began. A
   window is still "where it was pushed" within 1 px of place and 32 px of size (apps round their
-  size to a grid). Not kept across a plugin reload.
+  size to a grid). `tile` is the box a window kept from its tile; it counts as long as
+  the window is still there. Not kept across a plugin reload.
 - Remembered spots are kept only for tagged windows, so dialogs, which share their app's
   class, never overwrite the main window's spot.
 

@@ -1,6 +1,7 @@
 // mars-fling2snap: the allowed area, outer boxes, and parked windows kept against their edge while the screen around them changes.
 #include "park.hpp"
 #include "spring.hpp"
+#include "mars_hypr/outer_gaps.hpp"
 
 namespace mars_fling2snap {
 
@@ -26,15 +27,6 @@ namespace mars_fling2snap {
                 return false;
             const auto TARGET = w->layoutTarget();
             return TARGET && TARGET->space() && !Fullscreen::controller()->isFullscreen(w);
-        }
-
-        Config::CCssGapData outerGaps(const PHLWORKSPACE& ws) {
-            static auto PGAPSOUT = CConfigValue<Config::IComplexConfigValue>("general:gaps_out");
-            const auto  GENERAL  = *sc<Config::CCssGapData*>(PGAPSOUT.ptr());
-            if (!ws)
-                return GENERAL;
-            const auto RULE = Config::workspaceRuleMgr()->getWorkspaceRuleFor(ws);
-            return RULE && RULE->m_gapsOut ? *RULE->m_gapsOut : GENERAL;
         }
 
         SBoxExtents decorationExtents(const PHLWINDOW& w) {
@@ -111,7 +103,7 @@ namespace mars_fling2snap {
         const auto MON = w->m_monitor.lock();
         if (!MON)
             return {};
-        const auto GAPS = outerGaps(w->m_workspace);
+        const auto GAPS = mars_hypr::outerGaps(w->m_workspace);
         const auto AREA = Desktop::CReservedArea{sc<double>(GAPS.m_top), sc<double>(GAPS.m_right), sc<double>(GAPS.m_bottom), sc<double>(GAPS.m_left)}.apply(
             MON->logicalBoxMinusReserved());
         return {AREA.x, AREA.y, AREA.w, AREA.h};

@@ -56,7 +56,9 @@ every error message.
 | `mars_hypr/frame_copy.hpp` | `copyFrame(ctx, copy, name)`: a copy of the frame as far as it is drawn, called from a pass element's `draw`; `readyToCopy` with the same arguments says beforehand whether it will work; mars-pinch's card, mars-swipe's fade |
 | `mars_hypr/motion.hpp` | `addReducedMotion(handle, "plugin:mars_<name>:reduced_motion")` in init and `reducedMotion()`: Reduce motion for a plugin. Off by default, set by `hypr/motion.lua`, which may change it in the middle of a movement |
 | `mars_hypr/icon_rect.hpp` | `iconRectOf("x,y,w,h")`: a dock icon's rect as core writes it for a plugin (`IconRect`'s `Display`, `core/daemon/src/util/icon_rect.rs`); mars-float's `targets`, mars-hyprskeleton's `from` |
-| `mars_hypr/float_place.hpp` | where mars-float puts a new window of an app (`preferredBox`: remembered place from `float-places`, else the middle; `arrivalBox`: cascaded off the app's newest window, then stepped until it hides none of `showingParts`, the parts of the workspace's windows that can be seen) and the file's path and line format; mars-hyprskeleton draws its floating card from the same rule |
+| `mars_hypr/float_place.hpp` | where mars-float puts a new window of an app (`preferredBox`: remembered place from `float-places`, else the middle; `arrivalBox`: cascaded off the app's newest window (off the preferred place where that one is filled), then stepped until it hides none of `showingParts`, the parts of the workspace's windows that can be seen) and the file's path and line format; mars-hyprskeleton draws its floating card from the same rule |
+| `mars_hypr/outer_gaps.hpp` | `outerGaps(ws)`: the gap between windows and the edge of the usable area on that workspace; mars-fling2snap's stops, `top_in_reach.hpp` |
+| `mars_hypr/top_in_reach.hpp` | `topInReach(outer, ws)`: where a window or card let go by hand with its top behind the bar or the dock goes; mars-float, and mars-hyprskeleton for a card mars-float's window will take over |
 | `mars_hypr/above_windows.hpp` | `aboveWindowsAt(pos)`: whether the lock screen, captured input or a layer above the windows (`coveredByLayer`) has the pointer there; mars-float's window buttons, mars-hyprskeleton's floating cards |
 | `mars_hypr/floating_workspaces.hpp` | `readFloatingWorkspaces(text)`: mars-float's `workspaces` option read into the workspaces it names; mars-hyprskeleton asks it which cards take buttons |
 | `mars_hypr/minimize_end.hpp` | `minimizeEnd(box, icon, screen)`: where a box goes when it is minimized; mars-float's windows, mars-hyprskeleton's cards |
@@ -129,7 +131,7 @@ Neither calls into the other. All of it, for when one of them changes:
 - mars-hyprskeleton reads mars-float's `workspaces` option (`floating_workspaces.hpp`) and its file of
   remembered places (`float_place.hpp`), to draw a card where the window will be put.
 - A window whose card was moved or resized opens with the tag `PLACED_BY_HAND_TAG`
-  (`float_place.hpp`), and mars-float leaves its place alone.
+  (`float_place.hpp`), and mars-float leaves its place alone. Both keep its top in reach (`top_in_reach.hpp`), so the window stays where the card was.
 - A window whose card was minimized gets Hyprland's own `window.minimize` event as it opens, which
   mars-float answers as it does a taskbar's request.
 

@@ -19,7 +19,8 @@ How it behaves:
   `mars-floating-layout` floats it) goes, in this order of preference, to where its app
   last sat, else to the middle at its own size; a second window of the same app opens a
   step (32 px) down and right of the newest one. The spot is set before its first frame,
-  so nothing jumps.
+  so nothing jumps. Where the newest one is maximized or fullscreen, the step is from where the
+  app's windows go, not from the corner of the screen.
 - **Never on top of another.** A window that would hide another one, of any app, takes more of
   those steps until every window that could be seen still shows an edge (24 px on screen), sliding
   along the edge of the screen it meets; out of room, it steps up and left from its spot instead.
@@ -65,8 +66,11 @@ How it behaves:
   don't land on each other. Once there is room again it goes back to exactly where it was and the
   size it had, unless it was moved or resized meanwhile. Windows that lose nothing stay put, and
   so does what someone left hanging off an edge. A minimized, maximized or fullscreen window is
-  pulled in when it comes back. The dock moving to the monitor in use moves no window, except one
-  already pulled in that it would cover. A spot a window was pulled to is not remembered for its app.
+  pulled in when it comes back. The dock taking its room moves no window, except one
+  already pulled in that it would cover and one still where it was tiled, which ends above it. A spot a window was pulled to is not remembered for its app.
+- **The top stays in reach.** A window let go with its top behind the bar comes down to just under
+  it, and one let go with its top behind the dock comes up until 40 px of it show. Hanging off a
+  side or the bottom is fine, and so is a top that shows on a monitor above.
 - **Minimize.** An app's minimize request (the Wayland `set_minimized`, an X11 iconify, a
   taskbar through `wlr-foreign-toplevel`) hides a floating window on a floating workspace (not one in a group):
   it stays open but is not drawn and takes no input, and focus goes to the window used

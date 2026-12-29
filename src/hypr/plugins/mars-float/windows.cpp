@@ -86,6 +86,7 @@ namespace mars_float {
                 offScreenStep += CASCADE_STEP_PX;
             }
             g_layoutManager->setTargetGeom(clampInto(box, *AREA), claim.target);
+            leftAsTiled(claim.target->window());
         }
         fillInFront(RESTORED);
     }

@@ -3,6 +3,7 @@
 #include "minimize.hpp"
 #include "modes.hpp"
 #include "placement.hpp"
+#include "mars_hypr/top_in_reach.hpp"
 
 #include <hyprland/src/desktop/view/Group.hpp>
 #include <hyprland/src/layout/algorithm/Algorithm.hpp>
@@ -36,6 +37,7 @@ namespace mars_float {
             SScreen              screen;
             std::optional<SHome> home     = {};
             CBox                 pushedTo = {};
+            std::optional<CBox>  tile     = {};
             std::optional<CBox>  spot     = {};
             bool                 filled   = false;
         };
@@ -68,8 +70,16 @@ namespace mars_float {
             return std::abs(a.x - b.x) <= px && std::abs(a.y - b.y) <= px;
         }
 
+        bool samePlace(const CBox& a, const CBox& b) {
+            return near(a.pos(), b.pos(), SAME_PX) && near(a.size(), b.size(), SAME_PX);
+        }
+
+        bool leftAt(const CBox& box, const CBox& given) {
+            return near(box.pos(), given.pos(), SAME_PX) && near(box.size(), given.size(), APP_RESIZE_PX);
+        }
+
         bool leftWhereItWasPushed(const SSeen& seen, const CBox& box) {
-            return seen.home && near(box.pos(), seen.pushedTo.pos(), SAME_PX) && near(box.size(), seen.pushedTo.size(), APP_RESIZE_PX);
+            return seen.home && leftAt(box, seen.pushedTo);
         }
 
         CBox boxOnScreen(const PHLWINDOW& w, const SSeen& seen, const SScreen& now) {
@@ -116,6 +126,12 @@ namespace mars_float {
             return float_place::arrivalBox(AREA, fitted.translate(screen.origin), std::nullopt, float_place::showingParts(AREA, w->m_workspace, w, {})).translate(-screen.origin);
         }
 
+        CBox tileAbove(const PHLWINDOW& w, const CBox& tile, const SScreen& before, const SScreen& now) {
+            const double LOST   = before.area.y + before.area.h - now.area.y - now.area.h;
+            const CBox   RAISED = {tile.x, tile.y, tile.w, tile.h - LOST};
+            return LOST > 0 && RAISED.h >= w->layoutTarget()->minSize().value_or(Vector2D{1, 1}).y ? RAISED : pushedInto(w, tile, now);
+        }
+
         void fit(const PHLWINDOW& w, SSeen& seen, const SScreen& now) {
             const CBox BOX  = boxOnScreen(w, seen, now);
             const CBox FROM = BOX.copy().translate(seen.screen.origin);
@@ -134,6 +150,9 @@ namespace mars_float {
             } else if (PUSHED && showsLess(BOX, now.area, seen.screen.area)) {
                 to            = pushedInto(w, seen.home->box, now);
                 seen.pushedTo = to;
+            } else if (seen.tile && leftAt(BOX, *seen.tile) && showsLess(BOX, now.area, seen.screen.area)) {
+                to        = tileAbove(w, BOX, seen.screen, now);
+                seen.tile = to;
             }
 
             seen.screen = now;
@@ -198,7 +217,7 @@ namespace mars_float {
 
     void fitPushedLater() {
         for (const auto& s : g_seen)
-            if (s.home)
+            if (s.home || s.tile)
                 if (const auto TARGET = s.target.lock())
                     later(TARGET->window(), eLater::SCREEN_CHANGED);
     }
@@ -220,11 +239,31 @@ namespace mars_float {
 
     void placedByHand(const PHLWINDOW& w) {
         auto* seen = seenOf(w);
-        if (!seen || !seen->home)
+        if (!seen)
             return;
         const CBox BOX = goalBox(w).translate(-seen->screen.origin);
-        if (!near(BOX.pos(), seen->pushedTo.pos(), SAME_PX) || !near(BOX.size(), seen->pushedTo.size(), SAME_PX))
+        if (!samePlace(BOX, seen->pushedTo))
             seen->home.reset();
+        if (seen->tile && !samePlace(BOX, *seen->tile))
+            seen->tile.reset();
+    }
+
+    void keepTopInReach(const PHLWINDOW& w) {
+        if (!followed(w) || isFullscreen(w) || w->isHidden())
+            return;
+        const CBox BOX   = goalBox(w);
+        const auto OUTER = BOX.copy().addExtents(w->getWindowExtentsUnified(Desktop::View::RESERVED_EXTENTS));
+        const auto KEPT  = mars_hypr::topInReach(OUTER, w->m_workspace);
+        if (KEPT.y != OUTER.y)
+            g_layoutManager->setTargetGeom(BOX.copy().translate(KEPT.pos() - OUTER.pos()), w->layoutTarget());
+    }
+
+    void leftAsTiled(const PHLWINDOW& w) {
+        const auto NOW = screenOf(w);
+        if (!NOW)
+            return;
+        forget(w->layoutTarget());
+        g_seen.push_back({.target = w->layoutTarget(), .screen = *NOW, .tile = goalBox(w).translate(-NOW->origin)});
     }
 
     bool pushedAside(const PHLWINDOW& w) {

@@ -7,6 +7,7 @@
 #include <hyprland/src/desktop/history/WindowHistoryTracker.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/helpers/math/Math.hpp>
+#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -64,12 +65,12 @@ namespace mars_hypr::float_place {
         return CBox{std::clamp(box.x, area.x, area.x + area.w - W), std::clamp(box.y, area.y, area.y + area.h - H), W, H};
     }
 
-    inline std::optional<CBox> newestOfClass(const std::string& appClass, const PHLWORKSPACE& ws, const PHLWINDOW& arriving) {
+    inline std::optional<CBox> newestOfClass(const std::string& appClass, const PHLWORKSPACE& ws, const PHLWINDOW& arriving, const CBox& unfilledSpot) {
         const auto HISTORY = Desktop::History::windowTracker()->historyForWorkspace(ws);
         for (const auto& ref : HISTORY | std::views::reverse) {
             const auto W = ref.lock();
             if (W && W != arriving && W->mapped() && !W->isHidden() && W->isFloating() && W->metadata().appID() == appClass)
-                return W->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
+                return Fullscreen::controller()->isFullscreen(W) ? unfilledSpot : W->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
         }
         return std::nullopt;
     }

@@ -85,9 +85,8 @@ edge its velocity points at, which can be the far one.
 
 ## Allowed area and outer box (`park.cpp`)
 
-- Area: `monitor->logicalBoxMinusReserved()` shrunk by the workspace's outer gap:
-  `Config::workspaceRuleMgr()->getWorkspaceRuleFor(ws)->m_gapsOut`, else `general:gaps_out`
-  (`CConfigValue<Config::IComplexConfigValue>` cast to `Config::CCssGapData`), applied with
+- Area: `monitor->logicalBoxMinusReserved()` shrunk by the workspace's outer gap
+  (`outerGaps`, `../shared/mars_hypr/outer_gaps.hpp`), applied with
   `Desktop::CReservedArea{top, right, bottom, left}.apply()`. This is the same box
   `CSpace::recheckWorkArea` makes for tiled windows (Space.cpp:77). Not `float_gaps`, not
   `CSpace::workArea(true)`: the gaps toggle (`mars-toggle-workspace-gaps`) sets only
