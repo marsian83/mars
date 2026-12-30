@@ -76,10 +76,22 @@ with an app password. A thread is a chat, a mail a message.
 - `FIRST_THREADS` inbox threads are kept from the first look; later ones come as they arrive.
   `Tail` holds the newest `MOST` inbox mails (an inbox nobody archives holds tens of
   thousands). The first search of a run asks for the whole inbox; later ones for
-  `UID floor:*`, the tail's lowest, and for the whole inbox again once the tail is shorter than
-  `REFILL_BELOW` with older mails left out. A UID range ending in `*` always takes in the newest
+  `UID floor:*`, where the floor lies `SPARE` mails below the tail, so a mail that moves up
+  into it is known at once. When fewer than `MOST` are left above the floor, the same look
+  searches the whole inbox again: once per `SPARE` mails lost, not at each. A UID range ending in `*` always takes in the newest
   mail, even one below its start, so what is below the floor is dropped from the answer. A mail
   pushed past the window has not left the inbox. The first look tells the shell to list again every `SHOWN_EVERY` threads.
+- What left the inbox stays in `Tail.left` until its thread was looked at, so a refusal or a
+  dropped line can't make it forgotten.
+- `Refusals`: a search or fetch Gmail answers with NO or BAD (`imap::Declined`) ends the look at
+  that one thread, not the whole look. The thread goes into meta `refused threads` (`thread:uid`,
+  the uid being `arrived_after` at the first refusal, so its new mail still notifies) before
+  `modseq` moves on, is asked about once per look, and is forgotten once a look at it succeeds. The look
+  still ends in the refusal, so `serve` tries again after `RETRY_AFTER` to `RETRY_AFTER_LONGEST`.
+  More than `MOST` refusals in one look mean Gmail refuses in general: the look's place is not
+  saved and the whole look is done again later. A refusal never takes a thread out of the store.
+  When Gmail refuses a thread's missing mails together they are fetched one by one, so the good
+  ones are kept once and not downloaded again at every try.
 - A mail is known by its Message-ID, whatever UIDs Gmail gives it, so a first look cut short
   goes on where it stopped instead of fetching every mail again; the list fills in as it goes.
 - Meta `newest uid`: a mail above it is new, one below it only changed (an old thread

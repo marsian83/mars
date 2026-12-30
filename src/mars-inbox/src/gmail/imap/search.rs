@@ -1,11 +1,12 @@
 use std::collections::HashSet;
 use std::fmt::Debug;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use async_imap::error::Error as ImapError;
 use async_imap::imap_proto::{MailboxDatum, Response, Status};
 use tokio::io::{AsyncRead, AsyncWrite};
 
+use super::refused::Declined;
 use super::session::bounded;
 use super::utf7::to_utf7;
 
@@ -41,10 +42,8 @@ where
                 outcome,
             } if *tag == asked => {
                 if *status != Status::Ok {
-                    bail!(
-                        "searching: {}",
-                        outcome.information.as_deref().unwrap_or("refused")
-                    );
+                    let said = outcome.information.as_deref().unwrap_or("refused");
+                    return Err(Declined(format!("searching: {said}")).into());
                 }
                 let mut uids: Vec<u32> = found.into_iter().collect();
                 uids.sort_unstable();
@@ -90,7 +89,7 @@ pub(crate) fn labelled(label: &str) -> String {
 mod tests {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, duplex};
 
-    use super::{any_of, gmail_search, labelled, search, uid_set};
+    use super::{Declined, any_of, gmail_search, labelled, search, uid_set};
 
     async fn answering(
         untagged: &'static str,
@@ -129,9 +128,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_search_cut_off_or_refused_is_not_one_that_found_nothing() {
-        assert!(answering("", None).await.is_err());
-        assert!(answering("* SEARCH 4\r\n", None).await.is_err());
-        assert!(answering("", Some("NO")).await.is_err());
+        for (untagged, done, declined) in [
+            ("", None, false),
+            ("* SEARCH 4\r\n", None, false),
+            ("", Some("NO"), true),
+            ("", Some("BAD"), true),
+        ] {
+            let failed = answering(untagged, done).await.unwrap_err();
+            assert_eq!(failed.is::<Declined>(), declined);
+        }
     }
 
     #[test]

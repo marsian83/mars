@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 use anyhow::Result;
 
 use super::Arrival;
-use crate::gmail::imap::{self, OUTLINE, Row, Session, WHOLE, uid_set};
+use crate::gmail::imap::{self, Declined, OUTLINE, Row, Session, WHOLE, uid_set};
 use crate::gmail::mail::{self, Mail};
 use crate::gmail::{Gm, drafts, labels, notes, people, reading};
 use crate::lock::lock;
@@ -143,9 +143,26 @@ impl Look<'_> {
         missing: &[u32],
         outline: &Outline,
     ) -> Result<()> {
+        let refused = match imap::fetch(session, &uid_set(missing), WHOLE, "").await {
+            Ok(rows) => return self.keep_whole(rows, outline).await,
+            Err(e) if e.is::<Declined>() && missing.len() > 1 => e,
+            Err(e) => return Err(e),
+        };
+        let mut sick = false;
+        for uid in missing {
+            match imap::fetch(session, &uid.to_string(), WHOLE, "").await {
+                Ok(rows) => self.keep_whole(rows, outline).await?,
+                Err(e) if e.is::<Declined>() => sick = true,
+                Err(e) => return Err(e),
+            }
+        }
+        if sick { Err(refused) } else { Ok(()) }
+    }
+
+    async fn keep_whole(&self, rows: Vec<Row>, outline: &Outline) -> Result<()> {
         let (gm, chat) = (self.gm, self.chat);
         let live = self.arrival == Arrival::Live;
-        for whole in imap::fetch(session, &uid_set(missing), WHOLE, "").await? {
+        for whole in rows {
             let Some(mail) = reading::read(&gm.store, &whole, chrono::Utc::now().timestamp())?
             else {
                 continue;
