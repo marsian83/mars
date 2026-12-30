@@ -5,6 +5,11 @@ local function launch_card_took(action)
     return cards and cards[action] and cards[action]()
 end
 
+local function in_floating()
+    local float = hl.plugin.mars_float
+    return float and float.floats and float.floats()
+end
+
 mars_bind_group("Windows")
 hl.bind("SUPER + W", dsp.window.close(), { id = "window.close", description = "Close window", demo = "close" })
 hl.bind("ALT + F4", function()
@@ -27,7 +32,10 @@ hl.bind("SUPER + SHIFT + M", dsp.window.fullscreen({ mode = "maximized" }), { id
 hl.bind("SUPER + D", dsp.exec_cmd("mars-shell toggle dock"), { id = "dock.toggle", description = "Show or hide the dock (floating desks)", demo = "dock" })
 hl.bind("SUPER + SLASH", dsp.layout("togglesplit"), { id = "window.toggle-split", description = "Toggle split", demo = "split" }) -- dwindle
 hl.bind("SUPER + P", dsp.window.pseudo(), { id = "window.pseudo", description = "Pseudo window", demo = "pseudo" }) -- dwindle
-hl.bind("SUPER + grave", dsp.window.float(), { id = "window.float", description = "Toggle floating", demo = "float" })
+-- a window tiled on a floating workspace is floated again at once, as big as the tile it got
+hl.bind("SUPER + grave", function()
+    hl.dispatch(in_floating() and dsp.window.fullscreen({ mode = "maximized" }) or dsp.window.float())
+end, { id = "window.float", description = "Toggle floating, or maximize in Floating", demo = "float" })
 hl.bind("SUPER + F11", dsp.window.fullscreen({ mode = "fullscreen" }), { id = "window.fullscreen", description = "Force full screen", demo = "fullscreen" })
 hl.bind("SUPER + ALT + F11", dsp.window.fullscreen({ mode = "maximized" }), { id = "window.full-width", description = "Full width", demo = "maximize" })
 hl.bind("SUPER + R", dsp.layout("colresize +conf"), { id = "window.cycle-width", description = "Cycle column width", demo = "column-width" }) -- scrolling
@@ -73,8 +81,9 @@ hl.bind("SUPER + SHIFT + TAB", dsp.focus({ workspace = "e-1" }), { id = "workspa
 
 mars_bind_group("Windows")
 for _, d in ipairs(directions) do
-    hl.bind("SUPER + SHIFT + " .. d.arrow, dsp.window.swap({ direction = d.dir }),
-        { id = "window.swap/" .. d.dir, description = "Swap window " .. d.dir, demo = "swap" })
+    hl.bind("SUPER + SHIFT + " .. d.arrow, function()
+        if not in_floating() then hl.dispatch(dsp.window.swap({ direction = d.dir })) end
+    end, { id = "window.swap/" .. d.dir, description = "Swap window " .. d.dir, demo = "swap" })
 end
 
 -- switcher.lua has what they do; it hears them while it is open, and a held Tab goes on
