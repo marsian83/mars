@@ -462,6 +462,7 @@ class DaemonCase(HomeCase):
         spot.pw = self.pw
         spot.ifname, spot.phy = "wlan0", "phy0"
         spot.dhcp = Process(["dnsmasq"])
+        spot.events = Process(["iw", "event"])
         return spot
 
     def replace_settings(self, data, kind="run"):
@@ -783,6 +784,138 @@ table inet mars_link_setup {
         self.assertEqual(self.commands.started[-1][-5:], [
             "--dhcp-option=option:router,10.42.0.1", "--dhcp-option=option:dns-server,10.42.0.1",
             "--no-resolv", "--no-hosts", "--address=/#/192.0.2.1"])
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class StationChannel(DaemonCase):
+    kind = "link"
+
+    def setUp(self):
+        super().setUp()
+        self.write_settings({"name": "DIRECT-Alice", "passphrase": PASSWORD}, "link")
+        self.clock = self.stack.enter_context(mock.patch.object(self.module.time, "monotonic", Clock()))
+        self.stack.enter_context(mock.patch.object(self.module.Hotspot, "region_step", lambda spot: None))
+        self.stack.enter_context(mock.patch.object(self.module.Hotspot, "next_attempt", lambda spot, why="": self.start(spot)))
+        self.stack.enter_context(mock.patch.object(self.module.Hotspot, "stop_ap",
+                                                   lambda spot, keep_where=False: self.stopped(spot, keep_where)))
+        self.at = 6
+        self.commands.answers[("iw", "dev")] = (0, self.iw)
+        self.started_on = []
+        self.spot = self.daemon()
+        self.run_for(1)
+
+    def iw(self, argv):
+        if self.at is None:
+            return "Not connected.\n"
+        if argv[-1] == "link":
+            return f"Connected to {LAPTOP} (on wlan0)\n"
+        return f"\tchannel {self.at} ({2407 + 5 * self.at} MHz), width: 20 MHz, center1: {2407 + 5 * self.at} MHz\n"
+
+    def start(self, spot):
+        spot.ap = Process(["hostapd"])
+        spot.state = {"state": "on", "detail": "", "user": "alice", "since": 0}
+        self.started_on.append(spot.where["chan"])
+
+    def stopped(self, spot, keep_where):
+        spot.ap = None
+        if not keep_where:
+            spot.where = None
+
+    def run_for(self, seconds):
+        for _ in range(seconds):
+            self.spot.tick()
+            self.clock.now += 1
+
+    def asked(self):
+        return sum(argv[:2] == ["iw", "dev"] for argv in self.commands.argvs)
+
+    def test_a_quiet_minute_looks_at_the_channel_twice(self):
+        before = len(self.commands.argvs)
+        self.run_for(60)
+        self.assertEqual(len(self.commands.argvs) - before, 4)
+
+    def test_a_channel_switch_is_followed_at_once(self):
+        for line in ('wlan0: channel switch (count=0) freq=2462 width="20 MHz"',
+                     "wlan0 (phy #0): roamed to aa:bb:cc:dd:ee:03",
+                     "wlan0 (phy #0): connected to aa:bb:cc:dd:ee:03"):
+            with self.subTest(line=line):
+                self.at = self.at % 11 + 1
+                self.spot.on_event(line)
+                self.run_for(1)
+                self.assertEqual(self.started_on[-1], self.at)
+
+    def test_a_disconnect_stops_the_ap_and_it_comes_back_with_the_connection(self):
+        self.at = None
+        self.spot.on_event("wlan0 (phy #0): disconnected (by AP) reason: 3: Deauthenticated")
+        self.assertIsNone(self.spot.ap)
+        self.run_for(5)
+        self.assertEqual(self.spot.state["state"], "waiting")
+        self.at = 11
+        self.spot.on_event("wlan0 (phy #0): connected to aa:bb:cc:dd:ee:03")
+        self.run_for(1)
+        self.assertEqual(self.started_on, [6, 11])
+
+    def test_a_move_that_no_event_told_of_is_found_by_the_slow_look(self):
+        self.at = 11
+        self.run_for(self.module.CHANNEL_S - 1)
+        self.assertEqual(self.started_on, [6])
+        self.run_for(1)
+        self.assertEqual(self.started_on, [6, 11])
+
+    def test_hostapd_ending_looks_again_before_starting_it(self):
+        self.at = 11
+        self.spot.ap = mock.Mock(wait=lambda: 1)
+        self.spot.hostapd_exited()
+        self.run_for(1)
+        self.assertEqual(self.started_on, [6, 11])
+
+    def test_new_settings_look_again_before_the_restart(self):
+        self.at = 11
+        self.replace_settings({"name": "DIRECT-Bob", "passphrase": PASSWORD}, "link")
+        self.run_for(1)
+        self.assertEqual(self.started_on, [6, 11])
+
+    def test_a_resume_looks_again(self):
+        rounds = []
+
+        def select(timeout):
+            rounds.append(timeout)
+            if len(rounds) == 1:
+                self.at, self.spot.resumed = 11, True
+            else:
+                self.spot.stop = True
+            return []
+
+        read, write = os.pipe()
+        self.addCleanup(os.close, read)
+        self.addCleanup(os.close, write)
+
+        def child(argv, **kwargs):
+            proc = Process(argv)
+            proc.stdout = mock.Mock(fileno=lambda: read)
+            return proc
+
+        self.spot.sel = mock.Mock(select=select)
+        with mock.patch.object(self.module.subprocess, "Popen", child), \
+                mock.patch.object(self.module, "station", lambda: ("wlan0", "phy0")), \
+                mock.patch.object(self.module, "make_ap", lambda phy: None), \
+                mock.patch.object(self.module, "missing_programs", list), \
+                mock.patch.object(self.spot, "start_dhcp", lambda: None):
+            self.spot.run_owning_ap()
+        self.assertEqual(self.started_on, [6, 11])
+
+    def test_with_iw_event_gone_it_looks_every_time(self):
+        self.spot.events.returncode = 1
+        before = self.asked()
+        self.run_for(10)
+        self.assertEqual(self.asked() - before, 20)
 
 
 class Country(unittest.TestCase):
