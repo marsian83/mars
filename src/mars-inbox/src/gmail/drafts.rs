@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use super::imap::{self, Folders, Row, Session, WHOLE, uid_set};
 use super::mail::{self, Mail};
 use super::send::{self, Outgoing};
-use super::sync::{Arrival, look_at_thread};
+use super::sync::{Arrival, Refusals};
 use super::{Gm, files, reading};
 use crate::bus::Draft;
 use crate::store::ChatFacts;
@@ -35,7 +35,12 @@ pub(super) fn has(gm: &Gm, chat: &str) -> bool {
             .is_some_and(|id| !id.is_empty())
 }
 
-pub(super) async fn check(gm: &Gm, session: &mut Session, arrival: Arrival) -> Result<()> {
+pub(super) async fn check(
+    gm: &Gm,
+    session: &mut Session,
+    arrival: Arrival,
+    refusals: &mut Refusals,
+) -> Result<()> {
     let uids = imap::search(session, imap::DRAFTS).await?;
     let rows = imap::fetch(session, &uid_set(&uids), "UID X-GM-THRID X-GM-MSGID", "").await?;
     let count = u32::try_from(rows.len()).unwrap_or(u32::MAX);
@@ -69,7 +74,7 @@ pub(super) async fn check(gm: &Gm, session: &mut Session, arrival: Arrival) -> R
             .filter(|thread| !newest.contains_key(thread)),
     );
     for thread in threads {
-        look_at_thread(gm, session, thread, arrival).await?;
+        refusals.look_at(gm, session, thread, arrival).await?;
         if arrival == Arrival::Live
             && let Some(bus) = gm.bus.get()
         {

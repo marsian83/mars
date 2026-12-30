@@ -11,7 +11,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "mars/.local/share/mars/bin/mars-screenshot"
 BASH = shutil.which("bash")
-TOOLS = ("cat", "date", "flock", "grep", "head", "jq", "mkdir", "mktemp", "mv", "rm", "seq", "sleep")
+TOOLS = ("cat", "date", "flock", "grep", "head", "jq", "mkdir", "mktemp", "mv", "rm", "seq", "sleep",
+         "timeout")
 WAIT_SECONDS = 10
 PICTURE_BYTES = 200_000
 
@@ -38,9 +39,10 @@ true""",
     "slurp": "echo '10,20 300x200'",
     "pkill": "true",
     "xdg-user-dir": 'echo "$HOME/Pictures"',
-    "wl-copy": 'head -c 10 >>"$RIG/clipboard"; echo >>"$RIG/clipboard"; cat >/dev/null',
+    "wl-copy": 'if [ -e "$RIG/clipboard-sticks" ]; then mv "$RIG/clipboard-sticks" "$RIG/clipboard-stuck"; exec sleep 30; fi\n'
+               'head -c 10 >>"$RIG/clipboard"; echo >>"$RIG/clipboard"; cat >/dev/null',
     "notify-send": 'echo "notify $*" >>"$RIG/shell"',
-    "mars-shell-send": 'echo "$*" >>"$RIG/shell"',
+    "mars-shell-send": '[ -e "$RIG/core-stuck" ] && exec sleep 30\necho "$*" >>"$RIG/shell"',
 }
 
 
@@ -150,6 +152,93 @@ class Screenshot(unittest.TestCase):
         self.assertEqual(len(set(taken)), 2)
         for shot, path in enumerate(taken, 1):
             self.assert_whole(Path(path), shot)
+
+    def test_a_stuck_core_loses_no_picture_and_blocks_no_press(self):
+        (self.rig / "core-stuck").touch()
+        for shot in (1, 2, 3):
+            began = time.monotonic()
+            self.start("screen")
+            until(lambda: len(self.read("clipboard")) == shot)
+            self.assertLess(time.monotonic() - began, 3)
+            self.assertEqual(len([n for n in self.saved() if not n.startswith(".")]), shot)
+        self.assertEqual(self.read("clipboard"), ["Picture 1 ", "Picture 2 ", "Picture 3 "])
+
+    def three_quick_shots(self):
+        shots = []
+        for shot in (1, 2, 3):
+            shots.append(self.start("screen"))
+            until(lambda: len([l for l in self.read("shell") if "screen-capture" in l]) == shot)
+        return shots
+
+    def test_three_quick_shots_end_with_the_newest_on_the_clipboard(self):
+        self.hold(1)
+        shots = self.three_quick_shots()
+        time.sleep(0.3)
+        self.assertEqual(self.read("clipboard"), [])
+        self.release(1)
+        self.assertEqual([shot.wait(WAIT_SECONDS) for shot in shots], [0, 0, 0])
+        self.assertEqual(self.read("clipboard"), ["Picture 1 ", "Picture 2 ", "Picture 3 "])
+        self.assertEqual(len(self.saved()), 3)
+
+    def test_a_killed_shot_lets_no_older_picture_over_a_newer_one(self):
+        self.hold(1)
+        first = self.start("screen")
+        until(lambda: (self.rig / "shot-1").exists())
+        second = self.start("screen")
+        until(lambda: (self.rig / "shot-2").exists())
+        time.sleep(0.5)
+        os.killpg(second.pid, signal.SIGKILL)
+        second.wait()
+        self.assertEqual(self.start("screen").wait(WAIT_SECONDS), 0)
+        self.assertEqual(self.read("clipboard"), ["Picture 3 "])
+        self.release(1)
+        self.assertEqual(first.wait(WAIT_SECONDS), 0)
+        self.assertEqual(self.read("clipboard"), ["Picture 3 "])
+        self.assertEqual(len([line for line in self.read("shell") if "capture taken saved" in line]), 2)
+        self.assertEqual(len([name for name in self.saved() if not name.startswith(".")]), 2)
+
+    def test_a_damaged_note_of_the_last_copy_stops_no_picture(self):
+        note = self.rig / "run/mars-screenshot.copied"
+        damaged = [b"", b"\0\xff\n", b"999999999999.00\n", b"9" * 40 + b"\n", b"-1\n", b"a[$(exit)]\n", b"08.09"]
+        for shot, content in enumerate(damaged, 1):
+            with self.subTest(content=content):
+                note.write_bytes(content)
+                self.assertEqual(self.start("screen").wait(WAIT_SECONDS), 0)
+                self.assertEqual(self.read("clipboard")[-1], f"Picture {shot} ")
+                self.assertEqual(len(self.saved()), shot)
+
+    def test_a_note_of_the_last_copy_that_cannot_be_written_stops_no_picture(self):
+        (self.rig / "run/mars-screenshot.copied").mkdir()
+        for shot in (1, 2):
+            self.assertEqual(self.start("screen").wait(WAIT_SECONDS), 0)
+            self.assertEqual(self.read("clipboard")[-1], f"Picture {shot} ")
+        self.assertEqual(len(self.saved()), 2)
+
+    def test_a_stuck_clipboard_holds_the_next_shots_about_five_seconds(self):
+        (self.rig / "clipboard-sticks").touch()
+        began = time.monotonic()
+        shots = self.three_quick_shots()
+        self.assertEqual([shot.wait(WAIT_SECONDS) for shot in shots], [1, 0, 0])
+        self.assertTrue(any("Couldn't copy the picture" in line for line in self.read("shell")))
+        self.assertLess(time.monotonic() - began, 7)
+        self.assertEqual(self.read("clipboard"), ["Picture 2 ", "Picture 3 "])
+        self.assertEqual(len(self.saved()), 3)
+
+    def test_a_failed_shot_whose_notice_hangs_holds_up_no_other(self):
+        notify = self.rig / "bin/notify-send"
+        notify.write_text(f"#!{BASH}\nexec sleep 30\n")
+        (self.rig / "grim-dies").touch()
+        self.start("screen")
+        until(lambda: (self.rig / "shot-1").exists())
+        time.sleep(0.5)
+        (self.rig / "grim-dies").unlink()
+        self.assertEqual(self.start("screen").wait(WAIT_SECONDS / 2), 0)
+        self.assertEqual(self.read("clipboard"), ["Picture 2 "])
+
+    def test_a_clipboard_only_shot_that_never_got_there_is_not_called_copied(self):
+        (self.rig / "clipboard-sticks").touch()
+        self.assertEqual(self.start("screen", "--clipboard").wait(WAIT_SECONDS), 1)
+        self.assertIn("Couldn't copy the picture", self.read("shell")[-1])
 
     def test_clipboard_only_keeps_the_picture_in_the_cache(self):
         self.assertEqual(self.start("region", "--clipboard").wait(WAIT_SECONDS), 0)

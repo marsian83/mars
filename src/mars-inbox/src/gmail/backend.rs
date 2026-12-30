@@ -57,8 +57,12 @@ impl Backend for Gm {
 
     fn mark_read<'a>(&'a self, chat: &'a str) -> Reply<'a, ()> {
         Box::pin(async move {
-            sync::change_thread(self, chat, "+FLAGS.SILENT (\\Seen)").await?;
+            let not_shown = sync::mark_seen(self, chat).await?;
             self.store.set_read(chat)?;
+            if not_shown > 0 {
+                self.store
+                    .describe_chat(chat, true, ChatFacts::unread(not_shown))?;
+            }
             self.notes.forget(chat).await;
             self.chat_changed(chat).await;
             Ok(())
@@ -249,3 +253,6 @@ impl Backend for Gm {
         message.quote_html = mail.quote_html;
     }
 }
+
+#[cfg(test)]
+mod tests;

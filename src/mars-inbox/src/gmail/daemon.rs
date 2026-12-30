@@ -1,8 +1,10 @@
+use std::future::pending;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
 use log::{error, warn};
+use tokio::time::{Instant, sleep_until};
 
 use super::gm::RETRY_AFTER;
 use super::imap::Refused;
@@ -64,8 +66,9 @@ async fn connect_and_look(gm: &Gm) -> Result<()> {
     gm.set_state(State::Connecting, "").await;
     gm.connect().await?;
     gm.signed_in_as().await?;
-    if let Err(e) = sync::look(gm, Arrival::Found).await {
-        warn!("first look at the inbox: {e:#}");
+    match sync::look(gm, Arrival::Found).await {
+        Ok(None) => {}
+        Ok(Some(e)) | Err(e) => warn!("first look at the inbox: {e:#}"),
     }
     Ok(())
 }
@@ -81,24 +84,30 @@ fn reread_kept_mails(gm: &Arc<Gm>) {
 
 pub(super) async fn serve(gm: &Arc<Gm>) -> Result<()> {
     let mut retry = RETRY_AFTER;
+    let mut again = None;
     loop {
         tokio::select! {
             () = gm.changed.notified() => {}
+            () = reached(again) => {}
             () = gm.want.notified() => {
                 find::look_wanted(gm).await;
                 continue;
             }
             _ = tokio::signal::ctrl_c() => return Ok(()),
         }
-        let Err(e) = sync::look(gm, Arrival::Live).await else {
+        let looked = sync::look(gm, Arrival::Live).await;
+        if looked.is_ok()
+            && let Err(e) = people::harvest_if_due(gm).await
+        {
+            warn!("reading whom you wrote to: {e:#}");
+        }
+        let Some(e) = looked.unwrap_or_else(Some) else {
             retry = RETRY_AFTER;
-            if let Err(e) = people::harvest_if_due(gm).await {
-                warn!("reading whom you wrote to: {e:#}");
-            }
+            again = None;
             continue;
         };
         warn!("changes: {e:#}");
-        wake_after(gm, retry);
+        again = Some(Instant::now() + retry);
         retry = (retry * 2).min(RETRY_AFTER_LONGEST);
         if let Some(why) = e.downcast_ref::<Refused>() {
             gm.refused(why).await?;
@@ -107,10 +116,12 @@ pub(super) async fn serve(gm: &Arc<Gm>) -> Result<()> {
     }
 }
 
-fn wake_after(gm: &Arc<Gm>, after: Duration) {
-    let waking = Arc::clone(gm);
-    tokio::spawn(async move {
-        tokio::time::sleep(after).await;
-        waking.changed.notify_one();
-    });
+async fn reached(when: Option<Instant>) {
+    match when {
+        Some(when) => sleep_until(when).await,
+        None => pending().await,
+    }
 }
+
+#[cfg(test)]
+mod tests;

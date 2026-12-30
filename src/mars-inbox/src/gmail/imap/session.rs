@@ -1,35 +1,17 @@
 use std::future::Future;
-use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use async_imap::error::Error as ImapError;
-use tokio::net::TcpStream;
-use tokio_rustls::TlsConnector;
-use tokio_rustls::client::TlsStream;
-use tokio_rustls::rustls::pki_types::ServerName;
-use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 
 use super::Folders;
 use super::refused::refusal;
+use super::wire::{Wire, dial};
 
-pub(crate) type Session = async_imap::Session<TlsStream<TcpStream>>;
+pub(crate) type Session = async_imap::Session<Wire>;
 
-const HOST: &str = "imap.gmail.com";
-const PORT: u16 = 993;
 const LONGEST: Duration = Duration::from_mins(1);
 const NOOP_WITHIN: Duration = Duration::from_secs(10);
-
-static TLS: LazyLock<TlsConnector> = LazyLock::new(|| {
-    let roots = RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
-    TlsConnector::from(Arc::new(
-        ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth(),
-    ))
-});
 
 pub(crate) async fn answers(session: &mut Session) -> bool {
     tokio::time::timeout(NOOP_WITHIN, session.noop())
@@ -77,15 +59,7 @@ pub(crate) async fn in_folder<T>(
 
 pub(crate) async fn connect(address: &str, password: &str) -> Result<(Session, Folders)> {
     bounded(async {
-        let tcp = TcpStream::connect((HOST, PORT))
-            .await
-            .context("reaching Gmail")?;
-        tcp.set_nodelay(true)?;
-        let tls = TLS
-            .connect(ServerName::try_from(HOST)?, tcp)
-            .await
-            .context("Gmail's certificate")?;
-        let mut client = async_imap::Client::new(tls);
+        let mut client = async_imap::Client::new(dial().await?);
         client
             .read_response()
             .await?

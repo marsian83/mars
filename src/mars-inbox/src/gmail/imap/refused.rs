@@ -11,6 +11,17 @@ impl fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+#[derive(Debug)]
+pub(crate) struct Declined(pub String);
+
+impl fmt::Display for Declined {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Declined {}
+
 pub(super) fn refusal(said: &str) -> Option<Refused> {
     if said.contains("not enabled for IMAP") {
         Some(Refused(

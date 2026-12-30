@@ -16,6 +16,8 @@ mod people;
 mod quote;
 mod reading;
 mod send;
+#[cfg(test)]
+mod stand_in;
 mod sync;
 mod watch;
 
