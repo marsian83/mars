@@ -1,5 +1,7 @@
 use std::env;
 use std::fs;
+use std::mem::MaybeUninit;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,11 +10,15 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 use rustix::process::{Resource, Rlimit};
 
+use super::super::files::archive::unlocked::Unlocked;
 use super::super::files::trash::steps::{self, Step};
-use super::super::files::trash::{InfoFileRoom, TrashPlace};
-use super::job::{JobKind, ProblemCode};
+use super::super::files::trash::{self, InfoFileRoom, TrashPlace};
+use super::job::{JobId, JobKind, ProblemCode};
+use super::job_life::Starting;
+use super::job_row::Job;
 use super::tests;
 use super::trash_batch_tests::{Drive, emptied_in_time, originals, rounds};
 use super::undo::{UndoPlan, Undoable};
@@ -29,7 +35,7 @@ const WITHOUT_THREADS: &str = "MARS_TEST_WITHOUT_THREADS";
 
 struct Running {
     work: Work,
-    noted: tokio::sync::mpsc::UnboundedReceiver<(super::job::JobId, Note)>,
+    noted: tokio::sync::mpsc::UnboundedReceiver<(JobId, Note)>,
     owner: StopOnDrop,
 }
 
@@ -299,4 +305,64 @@ fn a_batch_is_synced_before_it_moves_even_when_no_thread_can_start() {
     );
     assert_eq!(steps::side_by_side_taken(), [1]);
     assert_eq!(drive.names_in("files").len(), 100);
+}
+
+fn info_files_made_before_the_first_move(watch: &OwnedFd, prefix: &str) -> usize {
+    let mut room = [MaybeUninit::uninit(); 4096];
+    let mut events = inotify::Reader::new(watch, &mut room);
+    let mut made = 0;
+    while let Ok(event) = events.next() {
+        let ours = event
+            .file_name()
+            .is_some_and(|name| name.to_bytes().starts_with(prefix.as_bytes()));
+        if ours && event.events().contains(ReadFlags::MOVED_TO) {
+            break;
+        }
+        made += usize::from(ours);
+    }
+    made
+}
+
+#[tokio::test]
+async fn a_started_job_shares_the_room_for_open_info_files_with_the_jobs_beside_it() {
+    let scratch = tests::Scratch::new("shared-room");
+    let sources: Vec<PathBuf> = (0..200)
+        .map(|at| {
+            let path = scratch.join(format!("shared-room-{at:03}.txt"));
+            fs::write(&path, "words").unwrap();
+            path
+        })
+        .collect();
+    trash::usable_in(TrashPlace::Home, &sources[0]).unwrap();
+    let watch = inotify::init(CreateFlags::NONBLOCK).unwrap();
+    for (part, flags) in [
+        ("info", WatchFlags::CREATE),
+        ("files", WatchFlags::MOVED_TO),
+    ] {
+        inotify::add_watch(&watch, trash::home_trash().join(part), flags).unwrap();
+    }
+    let room = InfoFileRoom::default();
+    let _another_jobs_batch = room.for_batch_of(ITEMS_OF_A_BIG_JOB);
+    let paths: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();
+    let mut job = Job::new(
+        JobId(1),
+        tests::request(JobKind::Trash, &paths, None),
+        None,
+        0.0,
+    );
+    let (notes, mut noted) = tokio::sync::mpsc::unbounded_channel();
+
+    job.start(&Starting {
+        notes: &notes,
+        journal_folder: &scratch.dir("journal"),
+        unlocked: &Unlocked::default(),
+        info_files: &room,
+    });
+    while !matches!(noted.recv().await, Some((_, Note::Ended(_)))) {}
+
+    assert!(sources.iter().all(|path| !path.exists()));
+    assert_eq!(
+        info_files_made_before_the_first_move(&watch, "shared-room-"),
+        64
+    );
 }

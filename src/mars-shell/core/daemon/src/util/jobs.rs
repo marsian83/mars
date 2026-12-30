@@ -79,3 +79,32 @@ impl PauseGate {
         self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_wake_waits_for_a_job_between_its_look_at_the_stop_flag_and_its_sleep() {
+        let gate = PauseGate::default();
+        let looking = gate.paused();
+        let (woke, seen) = mpsc::channel();
+        let waking = thread::spawn({
+            let gate = gate.clone();
+            move || {
+                gate.wake();
+                woke.send(()).unwrap();
+            }
+        });
+
+        assert!(seen.recv_timeout(Duration::from_millis(50)).is_err());
+        drop(looking);
+
+        assert!(seen.recv_timeout(Duration::from_secs(10)).is_ok());
+        waking.join().unwrap();
+    }
+}
