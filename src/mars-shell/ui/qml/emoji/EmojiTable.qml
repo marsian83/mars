@@ -4,22 +4,22 @@ import QtQuick
 QtObject {
     id: emojiTable
 
-    property var byBase: ({})
-    property var kaoNames: ({})
+    property var byBase: new Map()
+    property var kaoNames: new Map()
     readonly property bool ready: table.ready
     signal indexed()
 
     function index(): void {
-        const m = {}
+        const m = new Map()
         for (const r of (table.rows ? table.rows.all() : []))
-            m[r.id] = r
+            m.set(r.id, r)
         byBase = m
         indexed()
     }
     function indexKao(): void {
-        const m = {}
+        const m = new Map()
         for (const r of (kaomoji.rows ? kaomoji.rows.all() : []))
-            m[r.id] = r.name
+            m.set(r.id, r.name)
         kaoNames = m
     }
 

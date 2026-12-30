@@ -24,4 +24,8 @@
 - While `EmojiAsk.asking` (a button in the ui asked), a picked emoji is handed back after the
   picker has gone instead of typed; kaomoji and stickers end the ask with nothing, and so does
   any close.
-
+- What is looked up by emoji or kaomoji (`EmojiTable`) is a `Map`, never an object. Qt keeps every
+  property name in use in one hash table for the whole engine and steps over neighbours until it finds
+  a name. Emoji hash close together, so 1,900 of them as names made one block of about 1,700, and names
+  that landed in it (`done` and `value`, which every `for...of` step looks up) were slow to find
+  everywhere in the shell.

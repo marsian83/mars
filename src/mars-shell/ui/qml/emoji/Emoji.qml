@@ -86,7 +86,7 @@ Popover {
 
     readonly property var current: flat.length ? flat[sel] : null
     readonly property bool searchEmpty: search.text === ""
-    readonly property bool unreadable: !!byBase && Object.keys(byBase).length === 0 && emojiTable.ready
+    readonly property bool unreadable: byBase.size === 0 && emojiTable.ready
     readonly property string emptyText: {
         if (unreadable)
             return "Couldn't read emoji.tsv"
@@ -197,7 +197,7 @@ Popover {
         if (!c || c.kind !== "emoji" || !c.tones || !c.tones.length)
             return
         stripFor = sel
-        const tones = byBase[c.key] ? byBase[c.key].tones : c.tones
+        const tones = (byBase.get(c.key) ?? c).tones
         stripPos = Math.max(0, tones.indexOf(c.text) + 1)
     }
     function pickTone(add: bool, copy: bool): void {

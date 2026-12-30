@@ -116,6 +116,11 @@ Checks and measurements.
   the check from the springs. How often a label is looked at does not grow with the frames. Its QML is compiled, as
   in the installed shell: compiled bindings follow less than interpreted ones do.
 
+## Emoji table
+
+- `emojitable/emojitablecheck.cpp` (run by `tools/check`): the real `EmojiTable` and `EmojiLayout`: no
+  emoji becomes a property name (`qml/emoji/CONTEXT.md`), and a cell carries what the table knows.
+
 ## Row reveal
 
 - `rowreveal/rowrevealcheck.cpp` (run by `tools/check`): the real `SettingsPage`, `RowReveal`,

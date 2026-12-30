@@ -8,11 +8,11 @@ QtObject {
 
     function cellFor(kind: string, item: var, byBase: var, kaoNames: var): var {
         if (kind === "emoji") {
-            const e = byBase[item] ?? { glyph: item, name: "", tones: [] }
+            const e = byBase.get(item) ?? { glyph: item, name: "", tones: [] }
             return { kind: "emoji", key: item, text: e.glyph, name: e.name, tones: e.tones ?? [], mix: !!e.mix }
         }
         if (kind === "kao")
-            return { kind: "kao", key: item, text: item, name: kaoNames[item] ?? "" }
+            return { kind: "kao", key: item, text: item, name: kaoNames.get(item) ?? "" }
         return { kind: "mix", key: item.path, text: "", name: item.name, partner: item.partner }
     }
 
