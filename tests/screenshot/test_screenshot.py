@@ -180,6 +180,40 @@ class Screenshot(unittest.TestCase):
         self.assertEqual(self.read("clipboard"), ["Picture 1 ", "Picture 2 ", "Picture 3 "])
         self.assertEqual(len(self.saved()), 3)
 
+    def test_a_killed_shot_lets_no_older_picture_over_a_newer_one(self):
+        self.hold(1)
+        first = self.start("screen")
+        until(lambda: (self.rig / "shot-1").exists())
+        second = self.start("screen")
+        until(lambda: (self.rig / "shot-2").exists())
+        time.sleep(0.5)
+        os.killpg(second.pid, signal.SIGKILL)
+        second.wait()
+        self.assertEqual(self.start("screen").wait(WAIT_SECONDS), 0)
+        self.assertEqual(self.read("clipboard"), ["Picture 3 "])
+        self.release(1)
+        self.assertEqual(first.wait(WAIT_SECONDS), 0)
+        self.assertEqual(self.read("clipboard"), ["Picture 3 "])
+        self.assertEqual(len([line for line in self.read("shell") if "capture taken saved" in line]), 2)
+        self.assertEqual(len([name for name in self.saved() if not name.startswith(".")]), 2)
+
+    def test_a_damaged_note_of_the_last_copy_stops_no_picture(self):
+        note = self.rig / "run/mars-screenshot.copied"
+        damaged = [b"", b"\0\xff\n", b"999999999999.00\n", b"9" * 40 + b"\n", b"-1\n", b"a[$(exit)]\n", b"08.09"]
+        for shot, content in enumerate(damaged, 1):
+            with self.subTest(content=content):
+                note.write_bytes(content)
+                self.assertEqual(self.start("screen").wait(WAIT_SECONDS), 0)
+                self.assertEqual(self.read("clipboard")[-1], f"Picture {shot} ")
+                self.assertEqual(len(self.saved()), shot)
+
+    def test_a_note_of_the_last_copy_that_cannot_be_written_stops_no_picture(self):
+        (self.rig / "run/mars-screenshot.copied").mkdir()
+        for shot in (1, 2):
+            self.assertEqual(self.start("screen").wait(WAIT_SECONDS), 0)
+            self.assertEqual(self.read("clipboard")[-1], f"Picture {shot} ")
+        self.assertEqual(len(self.saved()), 2)
+
     def test_a_stuck_clipboard_holds_the_next_shots_about_five_seconds(self):
         (self.rig / "clipboard-sticks").touch()
         began = time.monotonic()
