@@ -1,0 +1,189 @@
+import os
+import resource
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "mars/.local/share/mars/bin/mars-screenshot"
+BASH = shutil.which("bash")
+TOOLS = ("cat", "date", "flock", "grep", "head", "jq", "mkdir", "mktemp", "mv", "rm", "seq", "sleep")
+WAIT_SECONDS = 10
+PICTURE_BYTES = 200_000
+
+GRIM = """
+n=1
+while ! mkdir "$RIG/shot-$n" 2>/dev/null; do n=$((n + 1)); done
+[ -e "$RIG/grim-fails" ] && exit 1
+out=${@: -1}
+[ "$out" = - ] && out=/dev/stdout
+{
+  printf 'P'
+  while [ -e "$RIG/hold-$n" ]; do sleep 0.01; done
+  printf 'icture %s ' "$n"
+  head -c %SIZE% /dev/zero
+  [ ! -e "$RIG/grim-dies" ]
+} >"$out"
+"""
+STUBS = {
+    "grim": GRIM.replace("%SIZE%", str(PICTURE_BYTES)),
+    "hyprpicker": 'echo $$ >"$RIG/freeze"\nexec sleep 30',
+    "hyprctl": """[ "$1" = layers ] && [ -s "$RIG/freeze" ] && echo 'namespace: hyprpicker'
+[ "$2" = monitors ] && echo '[{"name":"A-1","focused":true,"activeWorkspace":{"id":1}}]'
+true""",
+    "slurp": "echo '10,20 300x200'",
+    "pkill": "true",
+    "xdg-user-dir": 'echo "$HOME/Pictures"',
+    "wl-copy": 'head -c 10 >>"$RIG/clipboard"; echo >>"$RIG/clipboard"; cat >/dev/null',
+    "notify-send": 'echo "notify $*" >>"$RIG/shell"',
+    "mars-shell-send": 'echo "$*" >>"$RIG/shell"',
+}
+
+
+def until(what):
+    end = time.monotonic() + WAIT_SECONDS
+    while time.monotonic() < end:
+        if what():
+            return
+        time.sleep(0.01)
+    raise AssertionError("waited too long")
+
+
+def running(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().split(") ")[1][0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+class Screenshot(unittest.TestCase):
+    def setUp(self):
+        self.rig = Path(tempfile.mkdtemp(prefix="mars-screenshot-test."))
+        self.addCleanup(shutil.rmtree, self.rig)
+        for name in ("bin", "run", "home"):
+            (self.rig / name).mkdir()
+        for name in TOOLS:
+            (self.rig / "bin" / name).symlink_to(shutil.which(name, path="/usr/bin:/bin"))
+        for name, body in STUBS.items():
+            stub = self.rig / "bin" / name
+            stub.write_text(f"#!{BASH}\n{body}\n")
+            stub.chmod(0o755)
+        self.pictures = self.rig / "home/Pictures/screenshots"
+        self.started = []
+        self.addCleanup(self.end_all)
+
+    def end_all(self):
+        for process in self.started:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+
+    def start(self, *args, **options):
+        env = {"PATH": str(self.rig / "bin"), "HOME": str(self.rig / "home"), "RIG": str(self.rig),
+               "XDG_RUNTIME_DIR": str(self.rig / "run"), "MARS_PREFIX": str(self.rig)}
+        process = subprocess.Popen([BASH, str(SCRIPT), *args], env=env, start_new_session=True,
+                                   stdin=subprocess.DEVNULL, **options)
+        self.started.append(process)
+        return process
+
+    def read(self, name):
+        path = self.rig / name
+        return path.read_text().splitlines() if path.exists() else []
+
+    def saved(self, folder=None):
+        folder = folder or self.pictures
+        return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+
+    def hold(self, shot):
+        (self.rig / f"hold-{shot}").touch()
+
+    def release(self, shot):
+        (self.rig / f"hold-{shot}").unlink()
+
+    def freeze_is_gone(self):
+        pid = self.read("freeze")
+        return bool(pid) and not running(int(pid[0]))
+
+    def assert_whole(self, path, shot):
+        self.assertEqual(path.read_bytes(), f"Picture {shot} ".encode() + bytes(PICTURE_BYTES))
+
+    def assert_failed(self, process, reason):
+        self.assertEqual(process.wait(WAIT_SECONDS), 1)
+        self.assertEqual([line for line in self.read("shell") if "capture taken" in line], [])
+        self.assertIn(reason, self.read("shell")[-1])
+        self.assertEqual(self.saved(), [])
+        self.assertEqual(self.read("clipboard"), [])
+        self.assertTrue(self.freeze_is_gone())
+
+    def test_the_freeze_leaves_while_grim_is_still_compressing(self):
+        self.hold(1)
+        process = self.start("region")
+        until(self.freeze_is_gone)
+        until(lambda: any("screen-capture" in line for line in self.read("shell")))
+        self.assertIsNone(process.poll())
+        self.assertEqual(self.read("clipboard"), [])
+        self.assertEqual([n for n in self.saved() if not n.startswith(".")], [])
+        self.release(1)
+        self.assertEqual(process.wait(WAIT_SECONDS), 0)
+        [name] = self.saved()
+        self.assert_whole(self.pictures / name, 1)
+        self.assertEqual(self.read("clipboard"), ["Picture 1 "])
+        self.assertEqual(self.read("shell")[-1], f"send capture taken saved {self.pictures / name}")
+
+    def test_a_second_shot_during_the_first_is_taken_and_reaches_the_clipboard_last(self):
+        self.hold(1)
+        first = self.start("screen")
+        until(lambda: any("screen-capture" in line for line in self.read("shell")))
+        second = self.start("screen")
+        until(lambda: (self.rig / "shot-2").exists())
+        time.sleep(0.3)
+        self.assertEqual(self.read("clipboard"), [])
+        self.release(1)
+        self.assertEqual(first.wait(WAIT_SECONDS), 0)
+        self.assertEqual(second.wait(WAIT_SECONDS), 0)
+        self.assertEqual(self.read("clipboard"), ["Picture 1 ", "Picture 2 "])
+        taken = [line.split()[-1] for line in self.read("shell") if "capture taken" in line]
+        self.assertEqual(len(set(taken)), 2)
+        for shot, path in enumerate(taken, 1):
+            self.assert_whole(Path(path), shot)
+
+    def test_clipboard_only_keeps_the_picture_in_the_cache(self):
+        self.assertEqual(self.start("region", "--clipboard").wait(WAIT_SECONDS), 0)
+        cache = self.rig / "home/.cache/mars/screenshots"
+        [name] = self.saved(cache)
+        self.assert_whole(cache / name, 1)
+        self.assertEqual(self.saved(), [])
+        self.assertEqual(self.read("clipboard"), ["Picture 1 "])
+
+    def test_grim_that_takes_nothing_is_reported(self):
+        (self.rig / "grim-fails").touch()
+        self.assert_failed(self.start("region"), "grim -g 10,20 300x200")
+        self.assertFalse(any("screen-capture" in line for line in self.read("shell")))
+
+    def test_grim_that_dies_halfway_leaves_no_file(self):
+        (self.rig / "grim-dies").touch()
+        self.assert_failed(self.start("region"), "grim -g")
+
+    def test_a_full_disk_leaves_no_half_picture(self):
+        def small_files_only():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (65536, 65536))
+
+        self.assert_failed(self.start("region", preexec_fn=small_files_only), "Couldn't save the picture")
+
+    def test_a_logout_halfway_leaves_nothing_behind(self):
+        self.hold(1)
+        process = self.start("region")
+        until(self.freeze_is_gone)
+        os.killpg(process.pid, signal.SIGTERM)
+        process.wait(WAIT_SECONDS)
+        self.assertEqual(self.saved(), [])
+        self.assertEqual(self.read("clipboard"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
