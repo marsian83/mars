@@ -14,7 +14,7 @@ use super::super::files::archive::unlocked::Unlocked;
 use super::super::files::mime::MimeDb;
 #[cfg(test)]
 use super::super::files::trash::TrashPlace;
-use super::super::files::trash::{self, MountTable, Trashed, Untrashable, Usable};
+use super::super::files::trash::{self, InfoFileRoom, MountTable, Trashed, Untrashable, Usable};
 use super::clash_list::{self, Answers, Clash};
 use super::job::{
     Answer, Halt, ItemError, JobId, LandedAs, Phase, Problem, ProblemCode, Request, Settled,
@@ -70,6 +70,7 @@ pub(super) struct Work {
     pub undoing: Option<Arc<UndoPlan>>,
     pub runtime: Option<Handle>,
     pub unlocked: Unlocked,
+    pub info_files: InfoFileRoom,
     mounts: OnceCell<MountTable>,
     chosen: OnceCell<HashMap<PathBuf, Fingerprint>>,
     #[cfg(test)]
@@ -108,6 +109,7 @@ impl Work {
             undoing: None,
             runtime: None,
             unlocked: Unlocked::default(),
+            info_files: InfoFileRoom::default(),
             mounts: OnceCell::new(),
             chosen: OnceCell::new(),
             #[cfg(test)]
@@ -126,6 +128,12 @@ impl Work {
     #[must_use]
     pub(super) fn unlocking_with(mut self, unlocked: Unlocked) -> Work {
         self.unlocked = unlocked;
+        self
+    }
+
+    #[must_use]
+    pub(super) fn sharing_info_files(mut self, info_files: InfoFileRoom) -> Work {
+        self.info_files = info_files;
         self
     }
 
@@ -159,6 +167,12 @@ impl Work {
     pub(super) fn calling_at_trash_step(mut self, hook: impl Fn() + Send + 'static) -> Work {
         self.at_trash_step = Some(Box::new(hook));
         self
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(super) fn pause_gate(&self) -> PauseGate {
+        self.pause.clone()
     }
 
     pub(super) fn print_of_chosen(&self, source: &Path) -> Option<&Fingerprint> {

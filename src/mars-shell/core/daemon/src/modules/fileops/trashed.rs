@@ -96,7 +96,7 @@ impl TrashFolders {
 
     #[must_use]
     pub(super) fn lost(&self, name: &OsStr) -> bool {
-        self.files.stat_of(name).is_err()
+        self.files.lacks(name)
     }
 
     pub(super) fn drop_info(&self, name: &OsStr) -> Result<(), Errno> {

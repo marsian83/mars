@@ -266,8 +266,8 @@ EROFS too (`read_only`). Reruns: `serving/CONTEXT.md`.
   `files::trash::restored`, which checks `same_item` itself.
 - What the job made and the undo sends to the Trash goes in the Trash job's batches
   (`putting_aside.rs`): info files written ahead and synced together, each item checked
-  `unchanged` once before and again right before its rename. Every other kind of undo item ends
-  the batch first, so order is kept; pause and cancel still act between two items.
+  `unchanged` once before and again right before its rename. Every other kind of undo item waits
+  for the made ones before it, so order is kept; pause and cancel still act between two items.
 - Move back is `renameat2(NOREPLACE)` to the recorded path; `EXDEV` goes back through
   `tree_move` (only when it kept its name on arrival). Copies that can't go to the Trash stay;
   only the delete-for-good token removes them. Undo asks for the Trash through
@@ -296,7 +296,7 @@ EROFS too (`read_only`). Reruns: `serving/CONTEXT.md`.
   `Contents::TooMany` and uses none of the room; an item that isn't placed gives its room back.
   Moves have no room and list nothing (their undo never deletes). An entry added once the folder
   has its name is never counted as made.
-- A trash job goes in batches (`removing::trash_all`, files/CONTEXT.md "Durability"): one
+- Trash and undo go in batches (`trash_batches.rs`, files/CONTEXT.md "Durability"): one
   `checkpoint` per batch; renames, problems and undo items keep source order; a halt removes the
   unmoved items' info files. Its place comes from `Work::usable_trash_in` (`trashing_into`).
 - One way to delete what couldn't go to the Trash: `removing::refused_trash` makes the problem

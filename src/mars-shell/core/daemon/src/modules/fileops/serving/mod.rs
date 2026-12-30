@@ -16,6 +16,7 @@ use tokio::time::Instant;
 
 use super::super::files::archive::unlocked::Unlocked;
 use super::super::files::renaming::ShownPlans;
+use super::super::files::trash::InfoFileRoom;
 use super::admission::{Admission, Hung, StuckTops};
 use super::clash_list::TOPIC_FAMILY;
 use super::commands;
@@ -76,6 +77,7 @@ pub(super) struct Serving {
     trash_news: TrashNews,
     shown_plans: ShownPlans,
     unlocked: Unlocked,
+    info_files: InfoFileRoom,
     undo: UndoBook,
     stuck: StuckTops,
     journal_folder: PathBuf,
@@ -103,6 +105,7 @@ impl Serving {
             tick_at: None,
             arrivals,
             unlocked,
+            info_files: InfoFileRoom::default(),
             trash_news,
             shown_plans,
             undo: UndoBook::default(),
@@ -338,6 +341,7 @@ impl Serving {
             notes: &self.notes,
             journal_folder: &self.journal_folder,
             unlocked: &self.unlocked,
+            info_files: &self.info_files,
         };
         let mut ended_at_start = Vec::new();
         for id in decision.start {

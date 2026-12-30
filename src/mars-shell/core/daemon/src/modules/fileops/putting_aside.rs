@@ -1,10 +1,10 @@
-use std::io;
 use std::path::Path;
 
-use super::super::files::trash::{self, MountTable, Untrashable};
+use super::super::files::trash::{MountTable, Untrashable};
 use super::job::{Halt, JobKind, ProblemCode};
 use super::manifest::{Contents, Manifest};
 use super::removing::{self, name_text};
+use super::trash_batches::{FirstStep, trashed_in_batches};
 use super::undo::{Removal, Undoable};
 use super::undoing::changed;
 use super::work::Work;
@@ -17,20 +17,9 @@ pub(super) struct MadeByTheJob<'plan> {
     contents: &'plan Contents,
 }
 
-enum Step {
+enum Stays {
     Changed,
     Refused(Untrashable),
-    Recorded(trash::Recorded),
-    Unrecorded(io::Error),
-}
-
-impl Step {
-    fn recorded(&mut self) -> Option<&mut trash::Recorded> {
-        match self {
-            Step::Recorded(recorded) => Some(recorded),
-            _ => None,
-        }
-    }
 }
 
 impl<'plan> MadeByTheJob<'plan> {
@@ -67,62 +56,39 @@ impl<'plan> MadeByTheJob<'plan> {
     }
 }
 
-pub(super) struct PutAside<'job> {
-    work: &'job Work,
-    table: &'job MountTable,
-    batch: Vec<(MadeByTheJob<'job>, Step)>,
+pub(super) fn put_aside(
+    work: &Work,
+    table: &MountTable,
+    made: &[MadeByTheJob<'_>],
+) -> Result<(), Halt> {
+    trashed_in_batches(
+        work,
+        made,
+        |made| first_step(work, table, *made),
+        |made, step| {
+            work.progress.set_current(name_text(made.path));
+            settled(work, *made, step);
+            work.progress.add_item();
+            Ok(())
+        },
+    )
 }
 
-impl<'job> PutAside<'job> {
-    pub(super) fn new(work: &'job Work, table: &'job MountTable) -> PutAside<'job> {
-        PutAside {
-            work,
-            table,
-            batch: Vec::new(),
-        }
+fn first_step(work: &Work, table: &MountTable, made: MadeByTheJob<'_>) -> FirstStep<Stays> {
+    if !made.unchanged() {
+        return FirstStep::Stays(Stays::Changed);
     }
-
-    pub(super) fn add(&mut self, made: MadeByTheJob<'job>) -> Result<(), Halt> {
-        let step = self.first_step(made);
-        self.batch.push((made, step));
-        if self.batch.len() < trash::TRASHED_TOGETHER {
-            return Ok(());
-        }
-        self.finish()
-    }
-
-    pub(super) fn finish(&mut self) -> Result<(), Halt> {
-        trash::made_durable(
-            self.batch
-                .iter_mut()
-                .filter_map(|(_, step)| step.recorded()),
-        );
-        for (made, step) in self.batch.drain(..) {
-            self.work.checkpoint()?;
-            self.work.progress.set_current(name_text(made.path));
-            settled(self.work, made, step);
-            self.work.progress.add_item();
-        }
-        Ok(())
-    }
-
-    fn first_step(&self, made: MadeByTheJob<'_>) -> Step {
-        if !made.unchanged() {
-            return Step::Changed;
-        }
-        match self.work.usable_trash_in(self.table, made.path) {
-            Err(why) => Step::Refused(why),
-            Ok(usable) => trash::recorded(made.path, made.path, &usable)
-                .map_or_else(Step::Unrecorded, Step::Recorded),
-        }
+    match work.usable_trash_in(table, made.path) {
+        Err(why) => FirstStep::Stays(Stays::Refused(why)),
+        Ok(usable) => FirstStep::recording(made.path, &usable),
     }
 }
 
-fn settled(work: &Work, made: MadeByTheJob<'_>, step: Step) {
+fn settled(work: &Work, made: MadeByTheJob<'_>, step: FirstStep<Stays>) {
     match step {
-        Step::Changed => changed(work, made.path),
-        Step::Refused(why) => refused(work, made, &why),
-        Step::Recorded(recorded) => {
+        FirstStep::Stays(Stays::Changed) => changed(work, made.path),
+        FirstStep::Stays(Stays::Refused(why)) => refused(work, made, &why),
+        FirstStep::Recorded(recorded) => {
             if !made.unchanged() {
                 return changed(work, made.path);
             }
@@ -130,7 +96,7 @@ fn settled(work: &Work, made: MadeByTheJob<'_>, step: Step) {
                 work.problem(made.path, ProblemCode::Failed, error.to_string());
             }
         }
-        Step::Unrecorded(error) => {
+        FirstStep::Unrecorded(error) => {
             work.problem(made.path, ProblemCode::Failed, error.to_string());
         }
     }

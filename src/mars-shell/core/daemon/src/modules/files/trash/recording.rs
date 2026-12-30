@@ -55,7 +55,6 @@ pub(super) fn trash_name(name: &OsStr, number: u32) -> OsString {
     kept
 }
 
-pub(crate) const TRASHED_TOGETHER: usize = 128;
 const SYNCED_SIDE_BY_SIDE: usize = 64;
 
 #[derive(Clone)]
@@ -100,14 +99,22 @@ pub(crate) fn made_durable<'batch>(batch: impl IntoIterator<Item = &'batch mut R
         let mut shares = batch.chunks_mut(share);
         let own = shares.next();
         #[cfg(test)]
-        let others = shares.len();
+        let mut threads = 1;
         for other in shares {
-            scope.spawn(move || each_synced(other));
+            let started = thread::Builder::new().spawn_scoped(scope, move || each_synced(other));
+            if started.is_err() {
+                break;
+            }
+            #[cfg(test)]
+            {
+                threads += 1;
+            }
         }
         each_synced(own.unwrap_or_default());
         #[cfg(test)]
-        steps::note_side_by_side(others + 1);
+        steps::note_side_by_side(threads);
     });
+    each_synced(&mut batch);
     #[cfg(test)]
     for recorded in &batch {
         if matches!(recorded.synced, Some(Ok(()))) {

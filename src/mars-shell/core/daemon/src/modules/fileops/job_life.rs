@@ -8,6 +8,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::Instant;
 
 use super::super::files::archive::unlocked::Unlocked;
+use super::super::files::trash::InfoFileRoom;
 use super::clash_list;
 use super::commands;
 use super::helped_job::{self, Bridge, Helped};
@@ -66,6 +67,7 @@ pub(super) struct Starting<'a> {
     pub notes: &'a UnboundedSender<(JobId, Note)>,
     pub journal_folder: &'a Path,
     pub unlocked: &'a Unlocked,
+    pub info_files: &'a InfoFileRoom,
 }
 
 impl Job {
@@ -92,7 +94,8 @@ impl Job {
             self.undoing.clone(),
         )
         .with_runtime(tokio::runtime::Handle::current())
-        .unlocking_with(starting.unlocked.clone());
+        .unlocking_with(starting.unlocked.clone())
+        .sharing_info_files(starting.info_files.clone());
         let mut control = Control {
             owner,
             pause,

@@ -172,6 +172,10 @@ impl Folder {
         rustix::fs::statat(&self.fd, name, AtFlags::SYMLINK_NOFOLLOW)
     }
 
+    pub(super) fn lacks(&self, name: &OsStr) -> bool {
+        matches!(self.stat_of(name), Err(Errno::NOENT))
+    }
+
     pub(super) fn stat(&self) -> Result<Stat, Errno> {
         rustix::fs::fstat(&self.fd)
     }

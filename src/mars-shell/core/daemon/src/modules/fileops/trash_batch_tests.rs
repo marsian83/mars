@@ -1,8 +1,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -16,23 +15,19 @@ use super::work::Note;
 use super::worker;
 use crate::util::jobs::PauseGate;
 
-const FILES_THE_CORE_MAY_OPEN: usize = 1024;
-const FILES_THE_CORE_HOLDS_ANYWAY: usize = 128;
-const BIG_JOBS_AT_ONCE: usize = 7;
-
-struct Drive {
+pub(super) struct Drive {
     scratch: Scratch,
-    top: PathBuf,
+    pub(super) top: PathBuf,
 }
 
 impl Drive {
-    fn new(name: &str) -> Drive {
+    pub(super) fn new(name: &str) -> Drive {
         let scratch = Scratch::new(&format!("trash-batch-{name}"));
         let top = scratch.dir("top");
         Drive { scratch, top }
     }
 
-    fn files(&self, folder: &str, count: usize) -> Vec<PathBuf> {
+    pub(super) fn files(&self, folder: &str, count: usize) -> Vec<PathBuf> {
         let folder = self.top.join(folder);
         fs::create_dir_all(&folder).unwrap();
         (0..count)
@@ -44,11 +39,11 @@ impl Drive {
             .collect()
     }
 
-    fn trash(&self) -> PathBuf {
+    pub(super) fn trash(&self) -> PathBuf {
         trash::own_drive_trash(&self.top)
     }
 
-    fn names_in(&self, part: &str) -> Vec<String> {
+    pub(super) fn names_in(&self, part: &str) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(self.trash().join(part))
             .map(|found| {
                 found
@@ -93,7 +88,7 @@ fn writable_again(path: &Path) {
     }
 }
 
-fn emptied_in_time(folder: &Path) -> bool {
+pub(super) fn emptied_in_time(folder: &Path) -> bool {
     let deadline = Instant::now() + Duration::from_secs(10);
     while fs::read_dir(folder).unwrap().next().is_some() {
         if Instant::now() > deadline {
@@ -104,7 +99,7 @@ fn emptied_in_time(folder: &Path) -> bool {
     true
 }
 
-fn originals(notes: Vec<Note>) -> Vec<PathBuf> {
+pub(super) fn originals(notes: Vec<Note>) -> Vec<PathBuf> {
     undoable(notes)
         .into_iter()
         .filter_map(|item| match item {
@@ -114,7 +109,7 @@ fn originals(notes: Vec<Note>) -> Vec<PathBuf> {
         .collect()
 }
 
-fn rounds(taken: &[Step]) -> Vec<(Step, usize)> {
+pub(super) fn rounds(taken: &[Step]) -> Vec<(Step, usize)> {
     let mut rounds: Vec<(Step, usize)> = Vec::new();
     for step in taken {
         match rounds.last_mut() {
@@ -159,34 +154,6 @@ fn many_items_go_to_the_trash_in_batches_each_made_durable_before_any_of_it_move
     assert_eq!(originals(notes), sources);
     assert_eq!(drive.names_in("info"), info_names(600));
     assert_eq!(drive.names_in("files").len(), 600);
-}
-
-fn open_files_under(folder: &Path) -> usize {
-    fs::read_dir("/proc/self/fd")
-        .unwrap()
-        .filter_map(|held| fs::read_link(held.ok()?.path()).ok())
-        .filter(|file| file.starts_with(folder))
-        .count()
-}
-
-#[test]
-fn several_big_moves_to_the_trash_at_once_stay_under_the_open_file_limit() {
-    let drive = Drive::new("open-files");
-    let sources = drive.files("folder", 600);
-    let info = drive.trash().join("info");
-    let most = Arc::new(AtomicUsize::new(0));
-    let seen = Arc::clone(&most);
-    steps::on_synced(move || {
-        seen.fetch_max(open_files_under(&info), Ordering::Relaxed);
-    });
-
-    let notes = drive.trashed(&sources);
-    steps::on_synced(|| {});
-
-    assert!(problems(&notes).is_empty(), "{:?}", problems(&notes));
-    let room = (FILES_THE_CORE_MAY_OPEN - FILES_THE_CORE_HOLDS_ANYWAY) / BIG_JOBS_AT_ONCE;
-    let most = most.load(Ordering::Relaxed);
-    assert!(most > 0 && most <= room, "{most} of {room}");
 }
 
 #[test]
