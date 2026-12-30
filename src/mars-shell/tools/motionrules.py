@@ -14,7 +14,6 @@ ENDLESS = re.compile(r"\bAnimation\.Infinite\b|\bFrameTicker\s*\{")
 REPEATING_TIMER = re.compile(r"\brepeat: true\b")
 
 ALLOWED = {
-    "bar/Workspaces.qml": "follows the fingers",
     "browser/WebWindowFinish.qml": "drawn only on the website",
     "design/base/Caret.qml": "the text cursor's blink",
     "design/base/Tint.qml": "a tint",

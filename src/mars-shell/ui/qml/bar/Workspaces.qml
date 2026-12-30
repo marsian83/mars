@@ -13,9 +13,7 @@ Item {
     property bool placed: false
     property var following: null
     property string hover: ""
-    property int frame: 0
     readonly property real settledTotal: {
-        frame
         let t = 0
         for (const s of list)
             t += slotWidth(s, true) + 2 * Tokens.workspaceMargin
@@ -24,7 +22,6 @@ Item {
 
     readonly property real fillHeight: height - 2 * Tokens.workspaceMargin
     readonly property rect fill: {
-        frame
         const start = fillInset(list[0])
         return Qt.rect(start, Tokens.workspaceMargin, width - fillInset(list[list.length - 1]) - start, fillHeight)
     }
@@ -50,6 +47,7 @@ Item {
         font.family: Tokens.fontGlyph
         font.pixelSize: Tokens.barText
         font.weight: Tokens.weight
+        onFontChanged: strip.remeasure()
     }
     FontMetrics {
         id: marsIconMetrics
@@ -64,11 +62,7 @@ Item {
         Spring { feel: Feels.glide }
     }
 
-    PillEdges {
-        id: edges
-        onLeftChanged: strip.frame++
-        onRightChanged: strip.frame++
-    }
+    PillEdges { id: edges }
 
     MarkHandover { id: handover }
 
@@ -84,33 +78,36 @@ Item {
         return Tokens.glyphFamily(label) === Tokens.fontMarsIcons ? marsIconMetrics : glyphMetrics
     }
 
-    function plainWidth(s: var): real {
-        return Math.max(Tokens.workspaceMinSlot, Math.ceil(metricsOf(s.label).advanceWidth(s.label)) + 2 * Tokens.workspaceLabelPad)
+    function labelWidth(label: string): real {
+        return Math.ceil(metricsOf(label).advanceWidth(label))
     }
+
+    function plainWidth(s: var): real {
+        return Math.max(Tokens.workspaceMinSlot, s.labelWidth + 2 * Tokens.workspaceLabelPad)
+    }
+
+    readonly property var rects: layout(false)
 
     function layout(settled: bool): var {
         let x = -settledTotal / 2
-        const out = []
+        const out = new Map()
         for (const s of list) {
             const w = slotWidth(s, settled)
             x += Tokens.workspaceMargin
-            out.push({ id: s.id, x0: x, x1: x + w })
+            out.set(s.id, { x0: x, x1: x + w })
             x += w + Tokens.workspaceMargin
         }
         return out
     }
 
-    function rectOf(id: string, settled: bool): var {
-        for (const r of layout(settled))
-            if (r.id === id)
-                return r
-        return null
+    function rectOf(id: string): var {
+        return rects.get(id) ?? null
     }
 
     function slotAt(cx: real): string {
-        for (const r of layout(false))
+        for (const [id, r] of rects)
             if (r.x0 - Tokens.workspaceMargin <= cx && cx <= r.x1 + Tokens.workspaceMargin)
-                return r.id
+                return id
         return ""
     }
 
@@ -127,7 +124,7 @@ Item {
         for (const r of rows) {
             if (r.active)
                 act = r.id
-            fresh.push({ id: r.id, label: r.label, empty: r.empty })
+            fresh.push({ id: r.id, label: r.label, empty: r.empty, labelWidth: labelWidth(r.label) })
             if (!springs[r.id])
                 springs[r.id] = wideSpring.createObject(strip, { target: 0 })
         }
@@ -159,13 +156,12 @@ Item {
         }
         if (moved || resized || !placed)
             aim(!placed || !mapped)
-        frame++
     }
 
     readonly property bool mapped: visible && Window.window !== null && Window.window.visible
 
     function aim(jump: bool): void {
-        const t = active !== "" ? rectOf(active, true) : null
+        const t = active !== "" ? layout(true).get(active) : undefined
         if (!t)
             return
         if (jump) {
@@ -177,7 +173,7 @@ Item {
     }
 
     function remeasure(): void {
-        frame++
+        list = list.map(s => Object.assign({}, s, { labelWidth: labelWidth(s.label) }))
         if (placed && !following)
             aim(true)
     }
@@ -198,7 +194,8 @@ Item {
             sp.feel = Feels.track
             sp.target = (s.id === active ? 1 - amount : 0) + (s.id === toward ? amount : 0)
         }
-        const here = rectOf(active, true), there = rectOf(toward, true)
+        const settled = layout(true)
+        const here = settled.get(active), there = settled.get(toward)
         if (!here || !there)
             return
         const a = list.find(s => s.id === active), b = list.find(s => s.id === toward)
@@ -243,22 +240,10 @@ Item {
     onSlotsChanged: read()
     Component.onCompleted: read()
 
-    FrameTicker {
-        running: {
-            strip.frame
-            for (const id in strip.widenings)
-                if (strip.widenings[id].running)
-                    return true
-            return false
-        }
-        onTick: strip.frame++
-    }
-
-    readonly property var geometry: { frame; return layout(false) }
     readonly property real cx: width / 2
 
     RoundedBox {
-        readonly property var r: strip.hover !== "" && strip.hover !== strip.active ? strip.rectOf(strip.hover, false) : null
+        readonly property var r: strip.hover !== "" && strip.hover !== strip.active ? strip.rectOf(strip.hover) : null
         visible: r !== null
         x: r ? strip.cx + r.x0 - Tokens.workspaceHoverReach : 0
         y: Tokens.workspaceMargin
@@ -272,7 +257,7 @@ Item {
         model: strip.slots
         delegate: Text {
             required property var row
-            readonly property var r: { strip.frame; return strip.rectOf(row.id, false) }
+            readonly property var r: strip.rectOf(row.id)
             x: r ? (strip.cx + (r.x0 + r.x1) / 2 - implicitWidth / 2) : 0
             height: strip.height
             verticalAlignment: Text.AlignVCenter
@@ -292,7 +277,7 @@ Item {
             model: strip.slots
             delegate: Text {
                 required property var row
-                readonly property var r: { strip.frame; return strip.rectOf(row.id, false) }
+                readonly property var r: strip.rectOf(row.id)
                 x: r ? (strip.cx + (r.x0 + r.x1) / 2 - implicitWidth / 2) : 0
                 height: strip.height
                 verticalAlignment: Text.AlignVCenter
@@ -329,7 +314,7 @@ Item {
         anchors.fill: parent
         active: handover.otherShare > 0
         sourceComponent: Mark {
-            readonly property var slot: { strip.frame; return strip.rectOf(handover.other, false) }
+            readonly property var slot: strip.rectOf(handover.other)
             visible: slot !== null
             opacity: handover.otherShare
             leftEdge: slot ? slot.x0 : 0

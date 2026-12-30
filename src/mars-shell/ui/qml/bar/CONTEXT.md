@@ -115,6 +115,11 @@ registering panel anchors.
   leads (`LEAD`) and its back edge trails (`TRAIL`), so it stretches while it goes and gathers
   when it arrives; the active slot widens by `workspaceActiveExtra` and the slot it left narrows (`GLIDE`).
   The label's colour turns exactly where the pill is (`pill.frag`).
+- The slots' places are worked out once for the whole strip (`rects`), each time a spring moves, and every
+  label reads its own. A label's width is measured when the workspaces are read and when a font changes,
+  not in between: measured in every frame, it was most of what a switch cost.
+  Measuring again hands `list` a new array, which everything here follows. A counter that a binding only
+  mentions (`frame; return layout()`) is not followed: compiled QML leaves out a line that does nothing.
 - Positions are kept relative to the strip's centre. The strip is centred in the bar, so a slot
   coming or going re-centres it; the pill stays where it is on screen while it heads for its new
   place.
