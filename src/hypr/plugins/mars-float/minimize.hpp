@@ -5,12 +5,19 @@
 
 namespace mars_float {
 
+    struct SFill {
+        Fullscreen::SFullscreenMode                  modes;
+        bool                                         fromMaximized = false;
+        Desktop::View::SFullscreenRequestSuppression suppression;
+    };
+
     struct SMinimized {
         PHLWINDOWREF window;
-        bool         filled = false;
+        SFill        fill;
     };
 
     inline std::vector<SMinimized>   g_minimized;
+    inline std::vector<SMinimized>   g_refills;
     inline std::vector<PHLWINDOWREF> g_activated;
     inline std::vector<PHLWINDOWREF> g_closedHidden;
 
@@ -28,5 +35,7 @@ namespace mars_float {
     void showReopened(const PHLWINDOW& w);
     void fillAgain(const PHLWINDOW& w);
     void setMinimized(const PHLWINDOW& w, bool minimized);
+    void onAppMinimizes(const PHLWINDOW& w, bool minimized);
+    void onAppLeavesFullscreen(const PHLWINDOW& w);
 
 }

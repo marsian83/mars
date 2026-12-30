@@ -69,6 +69,58 @@ namespace mars_float {
             w->setHidden(true);
         }
 
+        // A fullscreen app is not told, so that a browser goes on playing its video fullscreen.
+        SFill unfill(const PHLWINDOW& w) {
+            const SFill FILL = {.modes = Fullscreen::controller()->getFullscreenModes(w), .fromMaximized = w->fullscreenPolicy().restoreClientMaximized(),
+                                .suppression = w->fullscreenPolicy().requestSuppression()};
+            if (FILL.modes.internal == Fullscreen::FSMODE_FULLSCREEN) {
+                Fullscreen::controller()->setFullscreenMode(w, Fullscreen::FSMODE_NONE, std::nullopt, std::nullopt, Fullscreen::FULLSCREEN_MUTATION_TRANSFER);
+                w->fullscreenPolicy().setRestoreClientMaximized(false);
+            } else if (FILL.modes.internal == Fullscreen::FSMODE_MAXIMIZED)
+                setFilled(w, false);
+            return FILL;
+        }
+
+        void refill(const PHLWINDOW& w, const SFill& fill) {
+            if (fill.modes.internal == Fullscreen::FSMODE_MAXIMIZED) {
+                setFilled(w, true);
+                return;
+            }
+            Fullscreen::controller()->setFullscreenMode(w, fill.modes.internal, fill.modes.client, std::nullopt, Fullscreen::FULLSCREEN_MUTATION_TRANSFER);
+            w->fullscreenPolicy().setRestoreClientMaximized(fill.fromMaximized);
+        }
+
+        // Some apps ask for fullscreen every frame, which would bring the window straight back.
+        void holdRequests(const PHLWINDOW& w) {
+            auto suppression       = w->fullscreenPolicy().requestSuppression();
+            suppression.fullscreen = true;
+            w->fullscreenPolicy().setRequestSuppression(suppression);
+        }
+
+        // Hyprland loses track of what it told an app when the window changes workspace or tiles, so the app is told whatever Hyprland thinks.
+        void tellNotFullscreen(const PHLWINDOW& w) {
+            Fullscreen::controller()->setFullscreenMode(w, std::nullopt, Fullscreen::FSMODE_NONE, std::nullopt, Fullscreen::FULLSCREEN_MUTATION_TRANSFER);
+            w->backend().setFullscreen(false);
+        }
+
+        std::optional<SFill> takeRefill(const PHLWINDOW& w) {
+            const auto IT = std::ranges::find_if(g_refills, [&](const SMinimized& r) { return r.window == w; });
+            if (IT == g_refills.end())
+                return std::nullopt;
+            const auto FILL = IT->fill;
+            std::erase_if(g_refills, [&](const SMinimized& r) { return r.window.expired() || r.window == w; });
+            return FILL;
+        }
+
+        void settleFill(const PHLWINDOW& w, const SFill& fill) {
+            if (fill.modes.internal == Fullscreen::FSMODE_NONE || !w->mapped() || isFullscreen(w))
+                return;
+            if (onFloatingWorkspace(w))
+                refill(w, fill);
+            else if (fill.modes.internal == Fullscreen::FSMODE_FULLSCREEN)
+                tellNotFullscreen(w);
+        }
+
         template <typename Wanted>
         void restoreWhere(Wanted&& wanted) {
             const auto MINIMIZED = g_minimized;
@@ -84,8 +136,8 @@ namespace mars_float {
     }
 
     bool canMinimize(const PHLWINDOW& w) {
-        return w->mapped() && !w->isHidden() && w->isFloating() && !isFullscreen(w, Fullscreen::FSMODE_FULLSCREEN) && !isOverrideRedirect(w) && !isPinned(w) &&
-            !w->grouping().group() && !w->swallowing().swallowee() && onFloatingWorkspace(w);
+        return w->mapped() && !w->isHidden() && w->isFloating() && !isOverrideRedirect(w) && !isPinned(w) && !w->grouping().group() && !w->swallowing().swallowee() &&
+            onFloatingWorkspace(w);
     }
 
     void minimize(const PHLWINDOW& w) {
@@ -93,14 +145,15 @@ namespace mars_float {
             restoreMinimized(w);
         if (!canMinimize(w) || isMinimized(w))
             return;
-        const bool FILLED = isFullscreen(w, Fullscreen::FSMODE_MAXIMIZED);
-        if (FILLED)
-            setFilled(w, false);
+        const auto PENDING = takeRefill(w);
+        const auto FILL    = PENDING ? *PENDING : unfill(w);
+        if (FILL.modes.internal == Fullscreen::FSMODE_FULLSCREEN)
+            holdRequests(w);
         const bool FOCUSED = Desktop::focusState()->window() == w;
         if (w->backend().isX11())
             w->backend().setMinimized(true);
         parkOnScreen(w);
-        g_minimized.push_back({.window = w, .filled = FILLED});
+        g_minimized.push_back({.window = w, .fill = FILL});
         if (FOCUSED)
             focusNext(w);
         if (!playLeaving(w))
@@ -124,8 +177,8 @@ namespace mars_float {
         const auto RECORD = recordOf(w);
         if (RECORD == g_minimized.end())
             return;
-        if (RECORD->filled)
-            later(w, eLater::RESTORED_FILLED);
+        const auto FILL = RECORD->fill;
+        w->fullscreenPolicy().setRequestSuppression(FILL.suppression);
         unpark(w);
         dropRecord(w);
         if (w->grouping().group())
@@ -140,6 +193,12 @@ namespace mars_float {
         }
         if (w->backend().isX11())
             w->backend().setMinimized(false);
+        if (!onFloatingWorkspace(w))
+            settleFill(w, FILL);
+        else if (FILL.modes.internal != Fullscreen::FSMODE_NONE) {
+            g_refills.push_back({.window = w, .fill = FILL});
+            later(w, eLater::RESTORED_FILLED);
+        }
         announce(w, false);
     }
 
@@ -155,13 +214,19 @@ namespace mars_float {
         for (const auto& ref : CLOSED)
             if (const auto W = ref.lock(); W && W->isHidden())
                 W->setHidden(false);
+        for (const auto& refill : std::exchange(g_refills, {}))
+            if (const auto W = refill.window.lock(); W && refill.fill.modes.internal == Fullscreen::FSMODE_FULLSCREEN && !isFullscreen(W))
+                tellNotFullscreen(W);
     }
 
     void forgetClosed(const PHLWINDOW& w) {
         const bool LEAVING = leaving(w);
         dropMotionOfClosed(w);
-        if (!isMinimized(w))
+        const auto RECORD = recordOf(w);
+        if (RECORD == g_minimized.end())
             return;
+        if (RECORD->fill.modes.internal == Fullscreen::FSMODE_FULLSCREEN)
+            tellNotFullscreen(w);
         if (LEAVING && !w->isHidden())
             w->setHidden(true);
         dropRecord(w);
@@ -180,8 +245,8 @@ namespace mars_float {
     }
 
     void fillAgain(const PHLWINDOW& w) {
-        if (w->mapped() && !isMinimized(w) && !isFullscreen(w) && onFloatingWorkspace(w))
-            setFilled(w, true);
+        if (const auto FILL = takeRefill(w))
+            settleFill(w, *FILL);
     }
 
     void setMinimized(const PHLWINDOW& w, bool minimized) {
@@ -189,6 +254,21 @@ namespace mars_float {
             minimize(w);
         else
             restoreMinimized(w, true);
+    }
+
+    // A game that minimizes itself on losing the keyboard would go whenever another window is used.
+    void onAppMinimizes(const PHLWINDOW& w, bool minimized) {
+        if (minimized && isFullscreen(w, Fullscreen::FSMODE_FULLSCREEN) && Desktop::focusState()->window() != w)
+            return;
+        setMinimized(w, minimized);
+    }
+
+    void onAppLeavesFullscreen(const PHLWINDOW& w) {
+        const auto RECORD = recordOf(w);
+        if (RECORD == g_minimized.end() || RECORD->fill.modes.internal != Fullscreen::FSMODE_FULLSCREEN)
+            return;
+        RECORD->fill.modes = {.internal = RECORD->fill.fromMaximized ? Fullscreen::FSMODE_MAXIMIZED : Fullscreen::FSMODE_NONE};
+        tellNotFullscreen(w);
     }
 
     void onActivated(const PHLWINDOW& w) {

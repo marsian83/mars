@@ -68,8 +68,10 @@ namespace mars_float {
 
         void onStateRequest(const PHLWINDOWREF& ref, const Desktop::View::SBackendStateRequest& request) {
             const auto W = ref.lock();
+            if (W && request.fullscreen == false)
+                onAppLeavesFullscreen(W);
             if (W && request.minimized)
-                setMinimized(W, *request.minimized);
+                onAppMinimizes(W, *request.minimized);
         }
 
         void watch(const PHLWINDOW& w) {

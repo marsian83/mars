@@ -39,6 +39,16 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   pixel resize action, `setprop min_size/max_size`, an X11 configure request and a floating
   algorithm swap; the plugin then still lists the window as minimized until it is focused,
   and announces `,0` at that point.
+- **A fullscreen app isn't told that its window is minimized.** Hyprland holds two modes per window,
+  what it does (`internal`) and what the app was told (`client`), and a normal change syncs them.
+  `FULLSCREEN_MUTATION_TRANSFER` changes only the first (`unfill`, for fullscreen). The client mode
+  lives with the workspace's floating or tiled half and stays behind there, the app untold, when the
+  window leaves it, so what was there is kept in the record. Hyprland ignores the app's own
+  fullscreen requests meanwhile (`holdRequests`): one asking again would fill the hidden window and
+  so bring it back. Its leaving fullscreen is heard on its `stateRequest` instead. Every way back that
+  doesn't fill the window again tells the app itself (`tellNotFullscreen`), or it would sit in a
+  normal window thinking it is fullscreen; in the transfer context, since a normal change unfills
+  whatever else is filled on a workspace that has just left Floating.
 - **Focusing a hidden window works.** `rawWindowFocus` does not check `isHidden()`, so a
   workspace switch can land focus on a minimized window (its `getLastFocusedWindow`), and
   `getNextCandidate`'s history can pick one on unmap. Those reasons

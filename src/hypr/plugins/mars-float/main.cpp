@@ -87,6 +87,14 @@ namespace mars_float {
             return 1;
         }
 
+        int luaFloats(lua_State* L) {
+            const auto WINDOW  = Desktop::focusState()->window();
+            const auto MONITOR = Desktop::focusState()->monitor();
+            const auto WS      = WINDOW ? WINDOW->m_workspace : MONITOR ? MONITOR->getCurrentWorkspace() : nullptr;
+            lua_pushboolean(L, WS && !g_broken && modeOf(WS) == eMode::FLOATING);
+            return 1;
+        }
+
         int luaMinimized(lua_State* L) {
             std::string lines;
             for (const auto& entry : g_minimized)
@@ -134,6 +142,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     mars_hypr::addReducedMotion(PHANDLE, "plugin:mars_float:reduced_motion");
     addLua("minimize", luaMinimize);
     addLua("minimized", luaMinimized);
+    addLua("floats", luaFloats);
     addLua("targets", luaTargets);
 
     g_optionListener = Event::bus()->m_events.config.props_refreshed.listen([](const bool) {

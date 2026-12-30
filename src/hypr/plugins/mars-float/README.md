@@ -79,8 +79,12 @@ How it behaves:
   back; switching workspaces does not. It also comes back when its workspace stops
   floating, when it is moved to a tiled workspace, and when the plugin is unloaded. On
   tiled workspaces a minimize request does nothing, as before. Each change is posted on
-  Hyprland's event socket as `marsfloat>>minimized,ADDRESS,1` (or `,0`). A maximized window
-  comes back maximized.
+  Hyprland's event socket as `marsfloat>>minimized,ADDRESS,1` (or `,0`). A maximized or
+  fullscreen window comes back as it was, and a fullscreen app is not told in between: a browser
+  playing a fullscreen video is still playing it fullscreen. If the app leaves fullscreen while it
+  is minimized, it comes back as it was before that, normal or maximized. A fullscreen app that
+  minimizes itself while another window is in use is left alone (some games do that whenever they
+  lose the keyboard).
 - **Window buttons.** Hold Super for 0.2 s and the window under the pointer shows minimize,
   fill (or restore) and close in its top-right corner; they follow the pointer from window to
   window. A shade under them is dark on a dark app and light on a light one. Letting go of
@@ -104,6 +108,9 @@ opens, before anything of it was drawn: it never flashes up.
   would, and answers whether it is now minimized; with no address, the focused window. SUPER+M
   calls it (bindings/tiling.lua), and the shell's dock does through core.
 - `hl.plugin.mars_float.minimized()` answers the minimized windows' addresses, one per line.
+- `hl.plugin.mars_float.floats()` answers whether the workspace in use is a floating one.
+  bindings/tiling.lua asks it: there SUPER+` maximizes and restores, since a window tiled there is
+  floated again at once, and SUPER+SHIFT+arrows do nothing.
 - `hl.plugin.mars_float.targets("0xADDRESS x,y,w,h\n...")` replaces where each window minimizes
   to: its app's dock icon, in global logical coordinates, one window per line. An empty string
   clears them. The shell calls it whenever the dock's layout changes; answers true.
