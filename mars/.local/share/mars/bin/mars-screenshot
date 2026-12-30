@@ -27,6 +27,7 @@ trap 'kill $freeze 2>/dev/null; rm -f ${part:+"$part"}' EXIT
 trap 'exit 1' HUP INT TERM
 
 failed() {
+  exec 7>&- 8>&- 9>&- # a notice that hangs holds up no other shot
   notify-send -a Screenshot -h boolean:x-mars-own:true -u critical "Screenshot failed" "$1"
   exit 1
 }
@@ -93,12 +94,21 @@ if [ -n "$freeze" ]; then
   kill "$freeze" 2>/dev/null
   freeze=
 fi
-[ -s "$part" ] && "${MARS_PREFIX:-/usr}/bin/mars-shell-send" send sounds play screen-capture 2>/dev/null
+# On its own, without the locks: a mars-core that doesn't answer delays neither this picture nor
+# the next press.
+if [ -s "$part" ]; then
+  timeout -k 1 5 "${MARS_PREFIX:-/usr}/bin/mars-shell-send" send sounds play screen-capture >/dev/null 2>&1 3<&- 9>&- &
+fi
 
-# Taken before the next press can start, so the clipboard ends up with the newest picture.
-exec 8>"$run/mars-screenshot.order"
-flock -w 30 8
+# Each shot has a lock file of its own under the same name and waits for the one before it, so
+# the clipboard ends up with the newest picture and no press has to wait.
+last="$run/mars-screenshot.last"
+exec 7<>"$last"
+rm "$last"
+exec 8>"$last"
+flock 8
 exec 9>&- # the next press can start a new one
+flock -w 30 7
 
 cat <&3 >>"$part" || written=1
 exec 3<&-
@@ -108,8 +118,10 @@ taken=$?
 [ "$taken" = 0 ] || failed "grim ${target[*]}"
 mv "$part" "$file" || failed "Couldn't save the picture in $dir"
 
-wl-copy --type image/png <"$file" 8>&-
+timeout -k 1 5 wl-copy --type image/png <"$file" 7>&- 8>&-
+copied=$?
 exec 8>&-
+[ "$copied" = 0 ] || failed "Couldn't copy the picture, it is in $file"
 # mars-core posts the notification, so a click on it can open the picture.
 if [ "$clipboard" = 1 ]; then kept=copied; else kept=saved; fi
 "${MARS_PREFIX:-/usr}/bin/mars-shell-send" send capture taken "$kept" "$file" ||
