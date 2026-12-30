@@ -14,8 +14,10 @@ from joining a network on another channel. It comes back once the laptop has rej
 
 Where the connection is gets asked for (two iw runs) only when it can have changed: any line
 from `iw event`, a resume, hostapd ending, new settings, and every CHANNEL_S in case nothing
-said so (an access point that changes only its width, in its beacons, sends no event). With
-`iw event` itself gone it is asked every time round.
+said so (an access point that changes only its width, in its beacons, sends no event). "Not
+connected" can be a wrong answer (iw failing, a driver still settling), so it is asked again
+after each of NOTHING_S, from the first once more at the next event, and then every CHANNEL_S.
+With `iw event` itself gone it is asked every time round.
 
 Clients get addresses from dnsmasq (10.42.0.0/24, DNS through systemd-resolved) and are
 NATed out of whatever the laptop's route is: through the VPN's tunnel when one is up, and the
@@ -125,6 +127,7 @@ DOCKER = [["-i", AP, "-j", "ACCEPT"],
           ["-o", AP, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"]]
 NO_REGION = ("00", "99")        # the world / intersection regdomains: no country
 CHANNEL_S = 30                  # s the station's channel is trusted while no event says otherwise
+NOTHING_S = (1, 1, 2, 4, 8)     # s until asking again after "not connected", which can be wrong; then CHANNEL_S
 START_S = 12                    # for hostapd to bring the AP up before that attempt counts as failed
 MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 STA = re.compile(r"AP-STA-(CONNECTED|DISCONNECTED) ([0-9a-fA-F:]{17})(?:.*\bkeyid=(\S+))?")
@@ -751,6 +754,7 @@ class Hotspot:
         self.resumed = False        # SIGUSR1 (the sleep hook after a resume, or Look again) came in
         self.station_at = None      # channel()'s last answer
         self.look_at = 0.0          # when to ask it again; 0 once something may have changed it
+        self.nothing = iter(NOTHING_S)  # the waits left while it answers "not connected"
         self.state = {}
         self.next_docker = 0.0
         self.direct = None          # clients around the VPN (route() as applied)
@@ -974,7 +978,7 @@ class Hotspot:
                 if self.resumed:
                     self.resumed = False
                     self.hinted = None
-                    self.look_at = 0.0
+                    self.ask_channel()
                     self.retry("resumed")
                     self.region_step()
                 if self.until and time.monotonic() > self.until:
@@ -1054,7 +1058,10 @@ class Hotspot:
             log(f"couldn't move the clients' routes: {e}")
         self.apply_live()
         if changed or now >= self.look_at or self.events.poll() is not None:
-            self.station_at, self.look_at = channel(self.ifname), now + CHANNEL_S
+            self.station_at = channel(self.ifname)
+            if self.station_at:
+                self.nothing = iter(NOTHING_S)
+            self.look_at = now + (CHANNEL_S if self.station_at else next(self.nothing, CHANNEL_S))
         where = self.station_at
         if not self.settings:
             self.stop_ap()
@@ -1084,6 +1091,12 @@ class Hotspot:
         self.region_step()
         self.tries = ([good] if good else []) + [a for a in attempts(where, sae) if a != good]
         self.next_attempt()
+
+    def ask_channel(self) -> None:
+        """The station may have moved, come or gone: ask at the next tick, and soon again if
+        the answer is "not connected"."""
+        self.look_at = 0.0
+        self.nothing = iter(NOTHING_S)
 
     def next_attempt(self, why: str = "") -> None:
         if self.ap:
@@ -1130,7 +1143,7 @@ class Hotspot:
 
     def hostapd_exited(self) -> None:
         code = self.ap.wait() if self.ap else None
-        self.look_at = 0.0
+        self.ask_channel()
         if self.state.get("state") == "starting":
             self.next_attempt(f"exited ({code})")
         else:
@@ -1150,7 +1163,7 @@ class Hotspot:
             log(f"hostapd: {line}")
 
     def on_event(self, line: str) -> None:
-        self.look_at = 0.0  # any line: a channel switch is "wlan0: ...", a roam "wlan0 (phy #0): ..."
+        self.ask_channel()  # any line: a channel switch is "wlan0: ...", a roam "wlan0 (phy #0): ..."
         if "regulatory domain change" in line or "reg_change" in line:
             log(f"regulatory event: {line}")  # temporary: how often and when the region changes
             region = current_region(self.phy)

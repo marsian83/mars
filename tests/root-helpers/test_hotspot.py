@@ -869,6 +869,43 @@ class StationChannel(DaemonCase):
         self.run_for(1)
         self.assertEqual(self.started_on, [6, 11])
 
+    def test_one_wrong_not_connected_is_over_within_two_seconds(self):
+        self.at = None
+        self.spot.on_event("wlan0 (phy #0): scan started")
+        self.run_for(1)
+        self.assertEqual(self.spot.state["state"], "waiting")
+        self.at = 6
+        self.run_for(1)
+        self.assertEqual(self.started_on, [6, 6])
+
+    def test_a_channel_known_only_after_the_connection_is_found_soon(self):
+        self.at = None
+        self.spot.on_event("wlan0 (phy #0): disconnected (by AP) reason: 3")
+        self.run_for(60)
+        self.spot.on_event("wlan0 (phy #0): connected to aa:bb:cc:dd:ee:03")
+        self.run_for(1)
+        self.at = 11
+        self.run_for(1)
+        self.assertEqual(self.started_on, [6, 11])
+
+    def test_a_wrong_answer_to_the_slow_look_is_over_as_soon(self):
+        self.run_for(self.module.CHANNEL_S - 1)
+        self.at = None
+        self.run_for(1)
+        self.at = 6
+        self.run_for(1)
+        self.assertEqual(self.started_on, [6, 6])
+
+    def test_wifi_that_stays_off_is_asked_about_ever_less(self):
+        self.at = None
+        self.spot.on_event("wlan0 (phy #0): disconnected (by AP) reason: 3")
+        before = self.asked()
+        self.run_for(60)
+        self.assertLessEqual(self.asked() - before, 7)
+        before = self.asked()
+        self.run_for(600)
+        self.assertEqual(self.asked() - before, 600 // self.module.CHANNEL_S)
+
     def test_hostapd_ending_looks_again_before_starting_it(self):
         self.at = 11
         self.spot.ap = mock.Mock(wait=lambda: 1)
