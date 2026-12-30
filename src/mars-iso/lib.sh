@@ -56,10 +56,10 @@ tagged_release() {
 }
 
 # other_releases RELEASE: of the "NAME VERSION" lines on stdin, the packages built from the Mars
-# source whose version is not RELEASE's. The keyring, the mirrorlist and the snapshot have
-# versions of their own
+# source whose version is not RELEASE's. The keyring, the mirrorlist, the snapshot and the
+# camera's drivers (a repository of their own) have versions of their own
 other_releases() {
-  awk -v release="$1" '$1 ~ /^mars(-|$)/ && $1 !~ /^mars-(keyring|mirrorlist|snapshot)$/ {
+  awk -v release="$1" '$1 ~ /^mars(-|$)/ && $1 !~ /^mars-(keyring|mirrorlist|snapshot|camera-dkms)$/ {
     version = $2; sub(/-[^-]*$/, "", version); if (version != release) print }'
 }
 
