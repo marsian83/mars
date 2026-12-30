@@ -90,8 +90,14 @@ with an app password. A thread is a chat, a mail a message.
   still ends in the refusal, so `serve` tries again after `RETRY_AFTER` to `RETRY_AFTER_LONGEST`.
   More than `MOST` refusals in one look mean Gmail refuses in general: the look's place is not
   saved and the whole look is done again later. A refusal never takes a thread out of the store.
-  When Gmail refuses a thread's missing mails together they are fetched one by one, so the good
-  ones are kept once and not downloaded again at every try.
+  When Gmail refuses a thread's missing mails together they are fetched one by one, the newest
+  first, so the good ones are kept once and not downloaded again at every try. After
+  `REFUSED_IN_A_ROW` it is Gmail holding back, not one sick mail, and the rest is left for the
+  next look; so is the one by one of the threads after it (`Gm.holding_back`), until a mail
+  comes through again. A refused mail or draft holds up nothing else of its thread: unread count, labels
+  and what left it are brought up to date first, unless nothing of the thread is kept yet.
+- `look` answers `Ok(Some(refusal))` when only some threads were refused. `serve` then still reads
+  whom you wrote to when that is due; after an `Err` it asks Gmail for nothing more.
 - A mail is known by its Message-ID, whatever UIDs Gmail gives it, so a first look cut short
   goes on where it stopped instead of fetching every mail again; the list fills in as it goes.
 - Meta `newest uid`: a mail above it is new, one below it only changed (an old thread
@@ -110,6 +116,9 @@ with an app password. A thread is a chat, a mail a message.
   read again whole as it opens.
 - `change_newest`: marking a thread unread marks its last mail. `uids_of` expects one UID in
   All Mail unless Gmail holds a copy twice.
+- Tests of a whole look use `stand_in::signed_in`: a `Gm` whose working connection
+  ends in a made-up mailbox. Built for tests, `imap/wire.rs` is a pipe in memory and never dials. No mail in it is Primary, so no test ever sends a
+  notification to the desktop it runs on.
 
 ## Reading a mail (`mail.rs`, `quote.rs`, `layout.rs`)
 

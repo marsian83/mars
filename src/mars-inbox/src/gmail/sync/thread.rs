@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 
-use anyhow::Result;
+use anyhow::{Error, Result};
 
 use super::Arrival;
 use crate::gmail::imap::{self, Declined, OUTLINE, Row, Session, WHOLE, uid_set};
@@ -9,6 +9,8 @@ use crate::gmail::mail::{self, Mail};
 use crate::gmail::{Gm, drafts, labels, notes, people, reading};
 use crate::lock::lock;
 use crate::store::{ChatFacts, Message, Shown, status};
+
+const REFUSED_IN_A_ROW: usize = 3;
 
 struct Outline {
     unsent: Vec<Row>,
@@ -80,10 +82,22 @@ pub(crate) async fn look_at_thread(
         .filter(|(id, _)| !look.kept.contains_key(id) || stale.contains(id))
         .map(|(_, row)| row.uid)
         .collect();
-    look.keep_missing(session, &missing, &outline).await?;
+    let bodies = declined(look.keep_missing(session, &missing, &outline).await)?;
+    if bodies.is_some() && gm.store.messages(&chat, 0, 1)?.is_empty() {
+        return bodies.map_or(Ok(()), Err);
+    }
     look.sync_marks(&ids).await?;
     look.forget_gone(&ids).await?;
-    look.refresh_chat(session, &outline).await
+    let draft = look.refresh_chat(session, &outline).await?;
+    bodies.or(draft).map_or(Ok(()), Err)
+}
+
+fn declined(done: Result<()>) -> Result<Option<Error>> {
+    match done {
+        Ok(()) => Ok(None),
+        Err(e) if e.is::<Declined>() => Ok(Some(e)),
+        Err(e) => Err(e),
+    }
 }
 
 async fn forget_thread(gm: &Gm, chat: &str) -> Result<()> {
@@ -143,20 +157,44 @@ impl Look<'_> {
         missing: &[u32],
         outline: &Outline,
     ) -> Result<()> {
-        let refused = match imap::fetch(session, &uid_set(missing), WHOLE, "").await {
-            Ok(rows) => return self.keep_whole(rows, outline).await,
-            Err(e) if e.is::<Declined>() && missing.len() > 1 => e,
+        match imap::fetch(session, &uid_set(missing), WHOLE, "").await {
+            Ok(rows) => {
+                if !missing.is_empty() {
+                    self.gm.holding_back.store(false, Ordering::Relaxed);
+                }
+                return self.keep_whole(rows, outline).await;
+            }
+            Err(e)
+                if e.is::<Declined>()
+                    && missing.len() > 1
+                    && !self.gm.holding_back.load(Ordering::Relaxed) => {}
             Err(e) => return Err(e),
-        };
-        let mut sick = false;
-        for uid in missing {
+        }
+        let mut good = Vec::new();
+        let mut in_a_row = 0;
+        let mut fetched = Ok(());
+        for uid in missing.iter().rev() {
             match imap::fetch(session, &uid.to_string(), WHOLE, "").await {
-                Ok(rows) => self.keep_whole(rows, outline).await?,
-                Err(e) if e.is::<Declined>() => sick = true,
-                Err(e) => return Err(e),
+                Ok(rows) => {
+                    good.extend(rows);
+                    in_a_row = 0;
+                }
+                Err(e) => {
+                    let lost = !e.is::<Declined>();
+                    fetched = Err(e);
+                    in_a_row += 1;
+                    if lost || in_a_row == REFUSED_IN_A_ROW {
+                        break;
+                    }
+                }
             }
         }
-        if sick { Err(refused) } else { Ok(()) }
+        self.gm
+            .holding_back
+            .store(in_a_row == REFUSED_IN_A_ROW, Ordering::Relaxed);
+        good.reverse();
+        self.keep_whole(good, outline).await?;
+        fetched
     }
 
     async fn keep_whole(&self, rows: Vec<Row>, outline: &Outline) -> Result<()> {
@@ -235,17 +273,17 @@ impl Look<'_> {
         Ok(())
     }
 
-    async fn refresh_chat(&self, session: &mut Session, outline: &Outline) -> Result<()> {
+    async fn refresh_chat(
+        &self,
+        session: &mut Session,
+        outline: &Outline,
+    ) -> Result<Option<Error>> {
         let (gm, chat) = (self.gm, self.chat);
         let rows = &outline.rows;
-        drafts::look_at_draft(
-            gm,
-            session,
-            chat,
-            outline.unsent.iter().max_by_key(|row| row.uid),
-            rows.is_empty(),
-        )
-        .await?;
+        let newest_draft = outline.unsent.iter().max_by_key(|row| row.uid);
+        let draft = declined(
+            drafts::look_at_draft(gm, session, chat, newest_draft, rows.is_empty()).await,
+        )?;
         gm.store
             .set_labels(chat, &labels::of_thread(rows, &gm.folders()))?;
         if !rows.is_empty() {
@@ -270,7 +308,7 @@ impl Look<'_> {
         if self.arrival == Arrival::Live {
             gm.chat_changed(chat).await;
         }
-        Ok(())
+        Ok(draft)
     }
 }
 

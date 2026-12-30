@@ -66,8 +66,9 @@ async fn connect_and_look(gm: &Gm) -> Result<()> {
     gm.set_state(State::Connecting, "").await;
     gm.connect().await?;
     gm.signed_in_as().await?;
-    if let Err(e) = sync::look(gm, Arrival::Found).await {
-        warn!("first look at the inbox: {e:#}");
+    match sync::look(gm, Arrival::Found).await {
+        Ok(None) => {}
+        Ok(Some(e)) | Err(e) => warn!("first look at the inbox: {e:#}"),
     }
     Ok(())
 }
@@ -94,12 +95,15 @@ pub(super) async fn serve(gm: &Arc<Gm>) -> Result<()> {
             }
             _ = tokio::signal::ctrl_c() => return Ok(()),
         }
-        let Err(e) = sync::look(gm, Arrival::Live).await else {
+        let looked = sync::look(gm, Arrival::Live).await;
+        if looked.is_ok()
+            && let Err(e) = people::harvest_if_due(gm).await
+        {
+            warn!("reading whom you wrote to: {e:#}");
+        }
+        let Some(e) = looked.unwrap_or_else(Some) else {
             retry = RETRY_AFTER;
             again = None;
-            if let Err(e) = people::harvest_if_due(gm).await {
-                warn!("reading whom you wrote to: {e:#}");
-            }
             continue;
         };
         warn!("changes: {e:#}");
@@ -118,3 +122,6 @@ async fn reached(when: Option<Instant>) {
         None => pending().await,
     }
 }
+
+#[cfg(test)]
+mod tests;

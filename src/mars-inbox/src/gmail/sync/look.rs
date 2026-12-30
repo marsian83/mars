@@ -1,6 +1,6 @@
 use std::sync::atomic::Ordering;
 
-use anyhow::Result;
+use anyhow::{Error, Result};
 
 use super::{Arrival, Refusals, Tail};
 use crate::gmail::imap::{self, Folders, Session, THREADS, uid_set};
@@ -13,7 +13,7 @@ const MODSEQ: &str = "modseq";
 const NEWEST_UID: &str = "newest uid";
 const VALIDITY: &str = "validity";
 
-pub(crate) async fn look(gm: &Gm, arrival: Arrival) -> Result<()> {
+pub(crate) async fn look(gm: &Gm, arrival: Arrival) -> Result<Option<Error>> {
     let refused = gm
         .with_session(async |session, folders| {
             imap::noop(session).await?;
@@ -34,6 +34,7 @@ pub(crate) async fn look(gm: &Gm, arrival: Arrival) -> Result<()> {
                 _ => newest_uid(session).await?,
             };
             gm.arrived_after.store(newest, Ordering::Relaxed);
+            gm.holding_back.store(false, Ordering::Relaxed);
             let mut refusals = Refusals::remembered(&gm.store);
             if !same_folder {
                 refusals = refusals.counted_from(newest);
@@ -52,7 +53,7 @@ pub(crate) async fn look(gm: &Gm, arrival: Arrival) -> Result<()> {
     if let Some(bus) = gm.bus.get() {
         bus.unread_changed().await;
     }
-    refused.map_or(Ok(()), Err)
+    Ok(refused)
 }
 
 async fn inbox_threads(gm: &Gm, session: &mut Session) -> Result<Vec<u64>> {
@@ -171,3 +172,6 @@ async fn changed_threads(
     gm.store.set_meta(NEWEST_UID, &newest_uid.to_string())?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
