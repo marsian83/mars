@@ -11,7 +11,7 @@ use super::job::{Halt, ItemError, JobKind, Phase, ProblemCode};
 use super::manifest::Manifest;
 use super::mounts::MountKind;
 use super::progress::Totals;
-use super::putting_aside::{MadeByTheJob, PutAside};
+use super::putting_aside::{MadeByTheJob, put_aside};
 use super::removing::{self, Keeper, name_text};
 use super::renaming;
 use super::tree_copy::Copier;
@@ -37,17 +37,18 @@ pub(super) fn undo_all(work: &Work, plan: &UndoPlan) -> Result<(), Halt> {
         .items
         .iter()
         .partition(|item| matches!(item, Undoable::Trashed(_)));
-    let mut aside = PutAside::new(work, &table);
+    let mut made_in_a_row = Vec::new();
     for item in others.into_iter().chain(put_backs) {
-        work.checkpoint()?;
         if let Some(made) = MadeByTheJob::in_item(item, plan.undoes) {
-            aside.add(made)?;
+            made_in_a_row.push(made);
             continue;
         }
-        aside.finish()?;
+        put_aside(work, &table, &made_in_a_row)?;
+        made_in_a_row.clear();
+        work.checkpoint()?;
         undone_alone(work, item)?;
     }
-    aside.finish()
+    put_aside(work, &table, &made_in_a_row)
 }
 
 fn undone_alone(work: &Work, item: &Undoable) -> Result<(), Halt> {

@@ -99,15 +99,20 @@ hard link), the entry is renamed back and `exists` answers; if that rename back 
   stale one).
 - Durability: an item is never renamed in before its own info file is `fdatasync`ed
   (`Recorded::moved_in` syncs it itself unless its batch already did). `fileops.trash`
-  (`removing::trash_all`) goes in batches of `TRASHED_TOGETHER` (128): `trash::recorded` writes each
+  and an undo go in batches of at most `TRASHED_TOGETHER` (128): `trash::recorded` writes each
   info file unsynced, `made_durable` starts writeback of all of them, then fdatasyncs them on up to
   64 threads side by side, all joined before any rename (syncs that wait together share one ext4
   journal commit: 10k items 3.3 s against 20 s for batches of 64 synced one after another; `syncfs`
   is faster when idle but waits on every other writer of the drive). Every item of a batch holds its
-  info file open and jobs have no limit on how many run at once, so the batch size decides how many
-  big jobs fit under the 1024 soft fd limit: 7 beside the about 94 files the core holds, where 256
-  fit only 3. Beside 256, 10k items take about 13% longer with 128 and 40% longer with 64. Then the
-  renames run in order, with cancel and pause checked before each; either one drops the rest of the
+  info file open, jobs have no limit on how many run at once, and the core's soft fd limit is 1024
+  with about 94 in use. So the jobs of one `Serving` share an `InfoFileRoom`: 256 open info files in
+  all, each new batch taking at most half of what is free, so one job alone gets 128, many settle
+  on even parts, and batches stuck on a slow drive never take it all. One item always goes
+  through and nothing waits for room, so jobs can't hold each other up. Raising the fd limit
+  instead would reach every program the core starts. A job in a helper process has a room of its
+  own. Beside batches of 256, 10k items take about 13% longer with 128 and 40% longer with 64. With
+  no thread to start, the syncs run one after another. Then the renames run in order, with cancel
+  and pause checked before each; either one drops the rest of the
   batch, so a paused job holds no file open, and Resume records them again. A batch ends early at an
   item whose info file can't be written, so earlier items still move before its error. A crash
   between the sync and the renames leaves info files without entries: not rows, removed by Empty

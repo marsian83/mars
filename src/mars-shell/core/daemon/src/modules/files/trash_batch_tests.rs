@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use super::trash::steps::{self, Step};
-use super::trash::{self, TrashPlace, own_drive_trash, usable_in};
+use super::trash::{self, InfoFileRoom, TrashPlace, own_drive_trash, usable_in};
 
 struct Scratch(PathBuf);
 
@@ -186,4 +186,17 @@ fn an_item_never_moves_in_under_another_writers_info_file() {
     );
     assert!(trash.join("files/kept.txt.2").exists());
     assert!(!trash.join("files/kept.txt").exists());
+}
+
+#[test]
+fn while_one_batch_is_open_the_next_takes_half_of_what_it_leaves() {
+    let room = InfoFileRoom::default();
+
+    let held = room.for_batch_of(1_000);
+    let beside_it = room.for_batch_of(1_000);
+
+    assert_eq!((held.items(), beside_it.items()), (128, 64));
+    drop(held);
+    drop(beside_it);
+    assert_eq!(room.for_batch_of(1_000).items(), 128);
 }

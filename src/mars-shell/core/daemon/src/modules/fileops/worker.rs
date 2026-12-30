@@ -221,7 +221,7 @@ fn one_item(copier: &mut Copier<'_>, source: &Path, into: Option<&Folder>) -> Re
         Ok(found) => found,
         Err(error) => return work.noted(source, Err(ItemError::from(error))),
     };
-    if work.request.retrying && parent.stat_of(&name).is_err() {
+    if work.request.retrying && parent.lacks(&name) {
         return Ok(());
     }
     if let Some(landed) = work.request.landed_as(source)
