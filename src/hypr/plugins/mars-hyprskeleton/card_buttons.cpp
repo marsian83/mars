@@ -18,7 +18,8 @@ std::optional<CButtons> g_buttons;
 bool                    g_broken = false;
 
 bool takesButtons(const SP<SCard>& card) {
-    return canMinimize(*card) && card->workspace->visible() && !inHand(card) && find(card->token) && largeEnough(card->box.size());
+    const bool FULLSCREEN = card->fill && card->fill->mode == Fullscreen::FSMODE_FULLSCREEN;
+    return canMinimize(*card) && !FULLSCREEN && card->workspace->visible() && !inHand(card) && find(card->token) && largeEnough(card->box.size());
 }
 
 class CCardHolder : public IHolder {

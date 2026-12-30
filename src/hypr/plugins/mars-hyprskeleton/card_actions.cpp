@@ -59,7 +59,7 @@ void refill(SCard& c) {
 }
 
 bool canMinimize(const SCard& c) {
-    return c.floating && standing(c) && floatsWindows(c.workspace.lock()) && !(c.fill && c.fill->mode == Fullscreen::FSMODE_FULLSCREEN);
+    return c.floating && standing(c) && floatsWindows(c.workspace.lock());
 }
 
 bool minimizeCard(const SP<SCard>& card) {
