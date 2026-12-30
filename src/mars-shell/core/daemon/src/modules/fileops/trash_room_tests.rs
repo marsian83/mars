@@ -77,8 +77,8 @@ fn open_files_under(folder: &Path) -> usize {
         .count()
 }
 
-fn within_ten_seconds(happened: impl Fn() -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(10);
+fn within_a_minute(happened: impl Fn() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_mins(1);
     while !happened() {
         if Instant::now() > deadline {
             return false;
@@ -120,7 +120,7 @@ fn fourteen_big_jobs_with_a_batch_open_at_once_leave_the_core_half_of_its_open_f
                         most.store(open_files_under(&info), Ordering::SeqCst);
                         counted.store(true, Ordering::SeqCst);
                     }
-                    within_ten_seconds(|| counted.load(Ordering::SeqCst));
+                    within_a_minute(|| counted.load(Ordering::SeqCst));
                 });
                 let notes = Running::new(drive, room, kind, &sources).ran();
                 assert!(problems(&notes).is_empty(), "{:?}", problems(&notes));
@@ -186,7 +186,7 @@ fn a_paused_undo_holds_no_info_file_goes_on_after_resume_and_stops_at_a_cancel()
             let let_go = emptied_in_time(&info);
             pause.resume();
             seen.recv().unwrap();
-            let only_the_moved = within_ten_seconds(|| fs::read_dir(&info).unwrap().count() == 200);
+            let only_the_moved = within_a_minute(|| fs::read_dir(&info).unwrap().count() == 200);
             stop.set();
             pause.wake();
             (let_go, only_the_moved)

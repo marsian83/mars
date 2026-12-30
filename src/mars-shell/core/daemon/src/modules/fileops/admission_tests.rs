@@ -1,3 +1,5 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -6,6 +8,7 @@ use super::commands;
 use super::job::{JobKind, Request};
 use super::mounts::FILE_SYSTEM_LIMIT;
 use super::tests::Scratch;
+use super::undo_tests;
 use mars_core_testkit::DeadMount;
 
 fn empty_one(trash: PathBuf) -> Request {
@@ -42,7 +45,7 @@ async fn a_dead_mount_holds_one_check_however_often_its_trash_is_asked_for() {
     let hung = first.hung.unwrap();
     assert_eq!(
         hung.tops,
-        [std::fs::canonicalize(&scratch.0).unwrap().join("mount")]
+        [fs::canonicalize(&scratch.0).unwrap().join("mount")]
     );
     stuck.hung(&hung.tops);
     let asked_again = Instant::now();
@@ -88,4 +91,33 @@ async fn a_slow_check_on_local_places_is_waited_for_past_the_limit() {
     let answered = admission::answered_unless_stalled(check, [&scratch.0]).await;
 
     assert_eq!(answered.ok().map(Result::unwrap), Some("answered"));
+}
+
+#[tokio::test]
+async fn a_retry_drops_the_sources_that_are_gone_and_keeps_those_it_cannot_look_at() {
+    if rustix::process::getuid().is_root() {
+        return;
+    }
+    let scratch = Scratch::new("admit-retry");
+    let (closed, open) = (scratch.dir("closed"), scratch.dir("open"));
+    let (unreadable, there) = (closed.join("a.txt"), open.join("b.txt"));
+    fs::write(&unreadable, "a").unwrap();
+    fs::write(&there, "b").unwrap();
+    let sources = vec![open.join("gone.txt"), unreadable.clone(), there.clone()];
+    for kind in [JobKind::Trash, JobKind::Delete, JobKind::Move] {
+        let into = (kind == JobKind::Move).then_some(open.as_path());
+        let mut request = undo_tests::request(kind, sources.clone(), into);
+        request.retrying = true;
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o400)).unwrap();
+
+        let admitted = StuckTops::default().admission(request).unwrap().await;
+
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(admitted.verdict.is_ok(), "{kind:?}");
+        assert_eq!(
+            admitted.request.sources,
+            [unreadable.clone(), there.clone()],
+            "{kind:?}"
+        );
+    }
 }

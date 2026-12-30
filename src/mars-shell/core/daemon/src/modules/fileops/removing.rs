@@ -174,12 +174,8 @@ pub(super) fn trash_all(work: &Work) -> Result<(), Halt> {
     )
 }
 
-fn read_through_its_folder(path: &Path) -> Result<Fingerprint, Errno> {
-    Folder::holding(path).and_then(|(folder, name)| Fingerprint::read_at(&folder, &name))
-}
-
 fn first_step(work: &Work, table: &trash::MountTable, path: &Path) -> FirstStep<Stays> {
-    match read_through_its_folder(path) {
+    match Fingerprint::read(path) {
         Err(Errno::NOENT) if work.request.retrying => {
             return FirstStep::Stays(Stays::GoneSinceTheLastTry);
         }
@@ -231,7 +227,7 @@ fn moved_in(work: &Work, path: &Path, recorded: trash::Recorded) -> Result<(), H
 }
 
 fn changed_since_checked(work: &Work, path: &Path) -> Option<&'static str> {
-    read_through_its_folder(path)
+    Fingerprint::read(path)
         .ok()
         .and_then(|now| not_the_chosen_item(work, path, &now))
 }

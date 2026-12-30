@@ -23,6 +23,7 @@ verbs, job states and rows: `serving/CONTEXT.md`.
   kept (no print, as from an older journal: kept too). A trash checks before writing its info
   file and again after its batch is synced, just before the rename (`changed_since_checked`),
   so an item saved under the name during the sync stays. Retries and continues keep the prints.
+  They skip a source only when it is not found: one that can't be looked at runs and gets its problem.
 - Jobs of a `picker-` window (`Job::shown_by_its_picker`) post no end note and aren't kept
   until dismissed: the picker shows their problems (ui `JobEnds.trouble`).
 - Jobs of every kind (copy, move, duplicate, link, trash, delete, undo, restore, purge, empty,

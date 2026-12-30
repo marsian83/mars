@@ -130,8 +130,9 @@ pub(super) fn admitted(request: &Request) -> Result<Option<Lane>, CmdError> {
         .transpose()
         .map_err(|error| CmdError::new("failed", error.to_string()))?;
     for source in &request.sources {
-        let (parent, name) = Folder::holding(source).map_err(|_| not_found(source))?;
-        let stat = parent.stat_of(&name).map_err(|_| not_found(source))?;
+        let Some((parent, stat)) = found_unless_retried(request, source)? else {
+            continue;
+        };
         if holding
             .as_ref()
             .is_some_and(|chain| walking::is_folder(&stat) && chain.contains(&Identity::of(&stat)))
@@ -154,13 +155,27 @@ pub(super) fn admitted(request: &Request) -> Result<Option<Lane>, CmdError> {
             archive: None,
         });
     }
-    let first = lanes.first().copied();
     let renames_only = request.kind == JobKind::Trash
         || request.kind == JobKind::Move
             && lanes
                 .iter()
                 .all(|lane| lane.source_device == lane.target_device);
-    Ok(first.filter(|_| !renames_only))
+    Ok(lanes.first().copied().filter(|_| !renames_only))
+}
+
+fn found_unless_retried(
+    request: &Request,
+    source: &Path,
+) -> Result<Option<(Folder, Stat)>, CmdError> {
+    let found = Folder::holding(source).and_then(|(parent, name)| {
+        let stat = parent.stat_of(&name)?;
+        Ok((parent, stat))
+    });
+    match found {
+        Ok(found) => Ok(Some(found)),
+        Err(_) if request.retrying => Ok(None),
+        Err(_) => Err(not_found(source)),
+    }
 }
 
 pub(super) fn scanned(work: &Work, into: Option<&Folder>) -> Result<Plan, Halt> {

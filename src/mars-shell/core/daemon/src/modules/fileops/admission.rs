@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::future::Future;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use tokio::task::{JoinError, JoinHandle};
@@ -134,9 +135,7 @@ fn checked(mut checking: Request) -> Checked {
         checking.kind = JobKind::Extract;
     }
     if checking.retrying {
-        checking
-            .sources
-            .retain(|source| source.symlink_metadata().is_ok());
+        checking.sources.retain(|source| !is_gone(source));
     }
     let place = checking.into.as_deref().and_then(places::place_holding);
     let verdict = plan::admitted(&checking);
@@ -144,6 +143,12 @@ fn checked(mut checking: Request) -> Checked {
         checking.print_the_chosen_items();
     }
     (verdict, place, checking)
+}
+
+fn is_gone(source: &Path) -> bool {
+    source
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
 fn paths_of(request: &Request) -> impl Iterator<Item = &PathBuf> {

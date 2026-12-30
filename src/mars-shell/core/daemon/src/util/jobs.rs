@@ -62,6 +62,7 @@ impl PauseGate {
     }
 
     pub fn wake(&self) {
+        let _no_check_of_the_stop_flag_under_way = self.paused();
         self.0.1.notify_all();
     }
 

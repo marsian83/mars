@@ -106,7 +106,8 @@ hard link), the entry is renamed back and `exists` answers; if that rename back 
   is faster when idle but waits on every other writer of the drive). Every item of a batch holds its
   info file open, jobs have no limit on how many run at once, and the core's soft fd limit is 1024
   with about 94 in use. So the jobs of one `Serving` share an `InfoFileRoom`: 256 open info files in
-  all, each new batch taking an even part of it for the batches open then. One item always goes
+  all, each new batch taking at most half of what is free, so one job alone gets 128, many settle
+  on even parts, and batches stuck on a slow drive never take it all. One item always goes
   through and nothing waits for room, so jobs can't hold each other up. Raising the fd limit
   instead would reach every program the core starts. A job in a helper process has a room of its
   own. Beside batches of 256, 10k items take about 13% longer with 128 and 40% longer with 64. With
