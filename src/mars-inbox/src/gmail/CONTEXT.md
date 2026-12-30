@@ -114,6 +114,15 @@ with an app password. A thread is a chat, a mail a message.
   again, `REREAD_EVERY` per exchange, each batch its own job so what the shell asks goes in
   between; only their text (`REREAD_BYTES`), not attachments. A thread opened meanwhile is
   read again whole as it opens.
+- `mark_seen` (opening a thread, "Mark as read") puts \Seen on the whole thread: one search, one
+  change. Only for a thread in `refused threads` it asks for the headers too and leaves out the
+  mails the store doesn't hold: nobody saw them, so they stay unread, on the phone too, and notify
+  once they come. If Gmail refuses those headers, nothing is marked. Such a thread still counts as
+  unread after it was opened. The shell does not ask again for that: it sets its own count to 0 as
+  it sends MarkRead, and only a new message or opening the thread anew raises it, never the count
+  the daemon tells meanwhile.
+- A mail Gmail refused in a look that was not saved (more than `MOST` refusals, a lost line) is not
+  known as refused, and neither is one it answered with an empty body: opening marks those read.
 - `change_newest`: marking a thread unread marks its last mail. `uids_of` expects one UID in
   All Mail unless Gmail holds a copy twice.
 - Tests of a whole look use `stand_in::signed_in`: a `Gm` whose working connection
@@ -225,6 +234,12 @@ with an app password. A thread is a chat, a mail a message.
   each, in a few exchanges however many there are (a thread looked at whole takes four). A
   thread is looked at whole once it is opened (`want`), asked about once a run: a thread the
   store holds whole stays so, the changes look sees to that.
+- A found thread Gmail refuses while it is looked at whole goes into `refused threads`
+  (`Refusals::add_found`), wherever it is: `shallow` is off by then, so opening it again would
+  not ask. It leaves the list as any other does, once a look at it succeeds or finds it gone; while
+  Gmail refuses it, it stays. Found threads are added only while fewer than `MOST_WITH_FOUND`
+  threads wait, so that they alone never make a look go over `MOST`. One that finds no room stays
+  as it is until something in it changes.
 - One search brings: one search, one fetch of where the newest found mails are, one fetch of
   the newest of each new thread, one search of which are in Primary. A search finds every mail
   of a long thread, hence `MAILS_PER_THREAD`. A thread is partly here when some mails came

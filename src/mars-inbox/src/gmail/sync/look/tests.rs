@@ -1,24 +1,9 @@
 use super::look;
 use crate::gmail::Gm;
 use crate::gmail::imap::Declined;
-use crate::gmail::stand_in::{Place, StoodInMail, signed_in};
+use crate::gmail::stand_in::{Place, StoodInMail, kept, mail, refused, signed_in};
 use crate::gmail::sync::{Arrival, Tail};
 use crate::lock::lock;
-
-fn mail(thread: u64, uid: u32) -> StoodInMail {
-    StoodInMail {
-        uid,
-        thread,
-        ..StoodInMail::default()
-    }
-}
-
-fn refused(thread: u64, uid: u32) -> StoodInMail {
-    StoodInMail {
-        refused: true,
-        ..mail(thread, uid)
-    }
-}
 
 async fn looked(gm: &Gm) {
     assert!(look(gm, Arrival::Live).await.unwrap().is_none());
@@ -27,13 +12,6 @@ async fn looked(gm: &Gm) {
 async fn looked_but_for_a_refusal(gm: &Gm) {
     let refusal = look(gm, Arrival::Live).await.unwrap().unwrap();
     assert!(refusal.is::<Declined>());
-}
-
-fn kept(gm: &Gm, thread: u64) -> Vec<String> {
-    let mails = gm.store.messages(&thread.to_string(), 0, u32::MAX).unwrap();
-    let mut texts: Vec<String> = mails.into_iter().map(|mail| mail.text).collect();
-    texts.sort();
-    texts
 }
 
 fn unread_and_archived(gm: &Gm, thread: u64) -> (u32, bool) {

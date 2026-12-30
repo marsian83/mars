@@ -1,8 +1,11 @@
+use std::collections::HashSet;
+
 use anyhow::{Result, bail};
 
+use super::Refusals;
 use crate::gmail::Gm;
-use crate::gmail::imap::{self, Session};
-use crate::gmail::mail::GMAIL_ID;
+use crate::gmail::imap::{self, OUTLINE, Row, Session, uid_set};
+use crate::gmail::mail::{self, GMAIL_ID};
 
 fn criteria(message: &str) -> String {
     match message.strip_prefix(GMAIL_ID) {
@@ -33,6 +36,38 @@ pub(crate) async fn change_thread(gm: &Gm, chat: &str, change: &str) -> Result<(
         imap::store(session, &uids, change).await
     })
     .await
+}
+
+pub(crate) async fn mark_seen(gm: &Gm, chat: &str) -> Result<u32> {
+    gm.with_session(async |session, _| {
+        let mut uids = imap::search(session, &format!("X-GM-THRID {chat}")).await?;
+        let mut not_shown = Vec::new();
+        if Refusals::remembered(&gm.store).waits_for(chat) {
+            not_shown = mails_not_kept(gm, session, chat, &uids).await?;
+            uids.retain(|uid| not_shown.iter().all(|row| row.uid != *uid));
+        }
+        imap::store(session, &uids, "+FLAGS.SILENT (\\Seen)").await?;
+        let unread = not_shown.iter().filter(|row| !row.seen).count();
+        Ok(u32::try_from(unread).unwrap_or(u32::MAX))
+    })
+    .await
+}
+
+async fn mails_not_kept(
+    gm: &Gm,
+    session: &mut Session,
+    chat: &str,
+    uids: &[u32],
+) -> Result<Vec<Row>> {
+    let kept: HashSet<String> = gm
+        .store
+        .messages(chat, 0, u32::MAX)?
+        .into_iter()
+        .map(|shown| shown.id)
+        .collect();
+    let mut rows = imap::fetch(session, &uid_set(uids), OUTLINE, "").await?;
+    rows.retain(|row| !row.draft && !kept.contains(&mail::id_in_header(&row.data, row.gmail_id)));
+    Ok(rows)
 }
 
 pub(crate) async fn change_newest(gm: &Gm, chat: &str, change: &str) -> Result<()> {

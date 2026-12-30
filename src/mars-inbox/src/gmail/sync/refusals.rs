@@ -12,6 +12,7 @@ use crate::store::Store;
 
 const REFUSED_THREADS: &str = "refused threads";
 const MOST: usize = 20;
+const MOST_WITH_FOUND: usize = MOST / 2;
 
 #[derive(Default)]
 pub(crate) struct Refusals {
@@ -31,6 +32,24 @@ impl Refusals {
     pub(super) fn counted_from(mut self, newest: u32) -> Self {
         self.waiting.values_mut().for_each(|after| *after = newest);
         self
+    }
+
+    pub(super) fn waits_for(&self, chat: &str) -> bool {
+        chat.parse()
+            .is_ok_and(|thread: u64| self.waiting.contains_key(&thread))
+    }
+
+    pub(crate) fn add_found(gm: &Gm, thread: u64) -> Result<bool> {
+        let mut waiting = Self::remembered(&gm.store).waiting;
+        if waiting.contains_key(&thread) {
+            return Ok(true);
+        }
+        if waiting.len() >= MOST_WITH_FOUND {
+            return Ok(false);
+        }
+        waiting.insert(thread, gm.arrived_after.load(Ordering::Relaxed));
+        gm.store.set_meta(REFUSED_THREADS, &written(&waiting))?;
+        Ok(true)
     }
 
     pub(super) fn waiting(&self) -> Vec<u64> {

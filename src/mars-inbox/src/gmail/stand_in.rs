@@ -26,6 +26,28 @@ pub(super) struct StoodInMail {
     pub(super) modseq: u64,
 }
 
+pub(super) fn mail(thread: u64, uid: u32) -> StoodInMail {
+    StoodInMail {
+        uid,
+        thread,
+        ..StoodInMail::default()
+    }
+}
+
+pub(super) fn refused(thread: u64, uid: u32) -> StoodInMail {
+    StoodInMail {
+        refused: true,
+        ..mail(thread, uid)
+    }
+}
+
+pub(super) fn kept(gm: &Gm, thread: u64) -> Vec<String> {
+    let mails = gm.store.messages(&thread.to_string(), 0, u32::MAX).unwrap();
+    let mut texts: Vec<String> = mails.into_iter().map(|mail| mail.text).collect();
+    texts.sort();
+    texts
+}
+
 #[derive(Default)]
 pub(super) struct Mailbox {
     pub(super) mails: Vec<StoodInMail>,
@@ -63,11 +85,29 @@ impl Mailbox {
             Some(self.search(criteria))
         } else if let Some(rest) = command.strip_prefix("UID FETCH ") {
             self.fetch(rest)
+        } else if let Some(rest) = command.strip_prefix("UID STORE ") {
+            self.store(rest);
+            Some(String::new())
         } else {
             Some(String::new())
         };
         self.refusals += usize::from(answer.is_none());
         answer
+    }
+
+    fn store(&mut self, rest: &str) {
+        let (uids, change) = rest.split_once(' ').unwrap();
+        let modseq = self.newest_change() + 1;
+        for mail in self.mails.iter_mut().filter(|mail| within(uids, mail.uid)) {
+            assert_eq!(change, "+FLAGS.SILENT (\\Seen)");
+            mail.seen = true;
+            mail.modseq = modseq;
+        }
+    }
+
+    pub(super) fn unseen(&self) -> Vec<u32> {
+        let unseen = self.mails.iter().filter(|mail| !mail.seen);
+        unseen.map(|mail| mail.uid).collect()
     }
 
     fn search(&self, criteria: &str) -> String {
