@@ -29,6 +29,7 @@ class AppSurface : public SurfaceItems, public QQmlParserStatus
     Q_PROPERTY(int maximumWidth READ maximumWidth WRITE setMaximumWidth NOTIFY limitsChanged)
     Q_PROPERTY(int maximumHeight READ maximumHeight WRITE setMaximumHeight NOTIFY limitsChanged)
     Q_PROPERTY(int moveBand MEMBER m_moveBand NOTIFY moveBandChanged)
+    Q_PROPERTY(bool incubatesInFrames MEMBER m_incubatesInFrames NOTIFY incubatesInFramesChanged)
     Q_PROPERTY(int width READ width NOTIFY sizeChanged)
     Q_PROPERTY(int height READ height NOTIFY sizeChanged)
     Q_PROPERTY(bool shown READ shown WRITE setShown NOTIFY shownChanged)
@@ -77,6 +78,7 @@ Q_SIGNALS:
     void limitsChanged();
     void blurAreasOnlyChanged();
     void moveBandChanged();
+    void incubatesInFramesChanged();
     void shownChanged();
     void activeChanged();
     void windowChanged();
@@ -103,6 +105,7 @@ private:
     QSize m_maximum{kLargestWindowSide, kLargestWindowSide};
     int m_moveBand = 0;
     bool m_shown = false, m_complete = false, m_blurAreasOnly = false;
+    bool m_incubatesInFrames = false;
     QQuickWindow *m_window = nullptr;
     std::unique_ptr<BackgroundEffect> m_background;
 };

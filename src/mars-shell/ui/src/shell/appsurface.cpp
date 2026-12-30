@@ -2,6 +2,7 @@
 
 #include <QEvent>
 #include <QGuiApplication>
+#include <QQmlEngine>
 #include <QQuickWindow>
 #include <QScreen>
 #include <QSurfaceFormat>
@@ -222,6 +223,9 @@ void AppSurface::createWindow()
     });
     connect(m_window, &QWindow::activeChanged, this, &AppSurface::activeChanged);
     FrameClock::attach(m_window);
+    if (QQmlEngine *engine = qmlEngine(this);
+        m_incubatesInFrames && engine && !engine->incubationController())
+        engine->setIncubationController(m_window->incubationController());
     m_window->create();
     if (!m_appId.isEmpty())
         keepAppId(m_window, m_appId);

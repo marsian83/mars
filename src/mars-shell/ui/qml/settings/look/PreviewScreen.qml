@@ -12,6 +12,7 @@ Item {
     required property string panel
     required property var scheme
     property bool windows: true
+    property bool cardsAhead: false
 
     readonly property var note: ({ app: "WhatsApp", summary: "Mom", body: "Did you eat? Call me when you are free", ts: Clock.minute * 60000,
         actions: [["reply", "Reply"], ["read", "Mark read"]] })
@@ -38,6 +39,25 @@ Item {
 
     Topic { id: barTopic; name: "bar" }
     Topic { id: dockTopic; name: Core.catalog.indexOf("dock") >= 0 ? "dock" : "" }
+
+    component CardHolder: Loader {
+        id: holder
+        required property bool picked
+        required property bool ahead
+        property bool held: false
+
+        function hold(): void {
+            if (!picked)
+                return
+            asynchronous = false
+            held = true
+        }
+
+        active: held || ahead
+        asynchronous: true
+        onPickedChanged: holder.hold()
+        Component.onCompleted: holder.hold()
+    }
 
     Item {
         id: scene
@@ -134,9 +154,13 @@ Item {
         PanelStandIn {
             behind: scene
             seen: Qt.rect(music.x, music.y, musicCard.width, musicCard.height)
-            MediaCard {
+            CardHolder {
                 id: musicCard
-                following: screen.panel === "music"
+                picked: screen.panel === "music"
+                ahead: screen.cardsAhead
+                sourceComponent: MediaCard {
+                    following: screen.panel === "music" && musicCard.status === Loader.Ready
+                }
             }
         }
     }
@@ -149,9 +173,13 @@ Item {
         PanelStandIn {
             behind: scene
             seen: Qt.rect(wifi.x, wifi.y, wifiCard.width, wifiCard.height)
-            WifiCard {
+            CardHolder {
                 id: wifiCard
-                following: screen.panel === "wifi"
+                picked: screen.panel === "wifi"
+                ahead: screen.cardsAhead
+                sourceComponent: WifiCard {
+                    following: screen.panel === "wifi" && wifiCard.status === Loader.Ready
+                }
             }
         }
     }
@@ -164,13 +192,17 @@ Item {
         PanelStandIn {
             behind: scene
             seen: Qt.rect(toast.x, toast.y, noteCard.width, noteCard.height)
-            NoteCard {
+            CardHolder {
                 id: noteCard
-                width: Tokens.toastWidth
-                glass: true
-                edgeWay: screen.toastAtEnd ? 1 : -1
-                lines: 3
-                note: screen.note
+                picked: screen.panel === "notif"
+                ahead: screen.cardsAhead
+                sourceComponent: NoteCard {
+                    width: Tokens.toastWidth
+                    glass: true
+                    edgeWay: screen.toastAtEnd ? 1 : -1
+                    lines: 3
+                    note: screen.note
+                }
             }
         }
     }

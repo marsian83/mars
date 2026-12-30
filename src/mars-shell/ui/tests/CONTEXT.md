@@ -117,6 +117,21 @@ Checks and measurements.
   what stops the search: a key that steers, a click; not a letter, a held key, nor focus that moves
   by itself. `arrive()` waits first: rows hidden and shown within one frame change no height.
 
+## Preview cards
+
+- `previewcards/previewcardscheck.cpp` (run by `tools/check`): the real `PreviewScreen` and
+  `PreviewSection` of Settings > Theme with stand-ins for what they draw. No panel card while
+  no panel is picked, a picked one at once with its size (`panelRect` frames it), turned to
+  `following` after it is made, one picked while it is still being built is there at once, and all of
+  them soon after the Settings preview's first frame.
+
+## App surface
+
+- `appsurface/appsurfacecheck.cpp` (run by `tools/check`): `AppSurface` as it is, with stand-ins
+  (`standins/`) for the shell, launch and blur parts it calls, copied beside it so its includes find
+  them. An `asynchronous` Loader in its window waits for frames with `incubatesInFrames` and is made
+  at once without.
+
 ## Measurements (rerun when the host, PanelSlot or a panel's model changes)
 
 - `panelmem.py`: smaps_rollup PSS and private (clean + dirty) at 1 s (bar only, before the warm
