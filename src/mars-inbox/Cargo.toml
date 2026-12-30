@@ -37,6 +37,9 @@ tokio-websockets = { version = "0.13.3", features = ["client", "rustls-bring-you
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
+[dev-dependencies]
+rusqlite = { version = "0.42", features = ["hooks"] }
+
 [profile.dev]
 debug = "line-tables-only"
 

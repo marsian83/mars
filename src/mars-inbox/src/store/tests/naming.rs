@@ -1,4 +1,8 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use super::support::{message, names};
+use crate::lock::lock;
 use crate::store::names::title;
 use crate::store::{ChatFacts, Store, fallback_name};
 
@@ -347,4 +351,49 @@ fn merging_two_ids_of_one_person() {
     store.merge_chat("92@s.whatsapp.net", "8@lid").unwrap();
     assert!(store.chat("8@lid").unwrap().is_none());
     assert_eq!(store.name_of("8@lid", "", false), "Bo");
+}
+
+fn steps_to_look_up_one_among(others: u32) -> u64 {
+    let store = Store::in_memory().unwrap();
+    for other in 0..others {
+        let id = format!("{other}@lid");
+        store.set_person(&id, Some("Bob"), None).unwrap();
+    }
+    store.set_person("alice@lid", Some("Alice"), None).unwrap();
+    store
+        .set_alias("15555550100@s.whatsapp.net", "alice@lid")
+        .unwrap();
+    let steps = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&steps);
+    lock(&store.db)
+        .progress_handler(
+            1,
+            Some(move || {
+                counted.fetch_add(1, Ordering::Relaxed);
+                false
+            }),
+        )
+        .unwrap();
+    for id in ["alice@lid", "15555550100@s.whatsapp.net", ""] {
+        store.name_of(id, "", false);
+        store.other_id(id);
+    }
+    steps.load(Ordering::Relaxed)
+}
+
+#[test]
+fn looking_one_person_up_does_not_read_everyone_else() {
+    let few = steps_to_look_up_one_among(10);
+    let many = steps_to_look_up_one_among(2000);
+    assert!(many < few * 2, "{few} steps among 10, {many} among 2000");
+}
+
+#[test]
+fn an_empty_id_is_nobody() {
+    let store = Store::in_memory().unwrap();
+    store
+        .set_person("15555550100@s.whatsapp.net", Some("Alice"), None)
+        .unwrap();
+    assert!(!store.has_number(""));
+    assert_eq!(store.other_id(""), None);
 }

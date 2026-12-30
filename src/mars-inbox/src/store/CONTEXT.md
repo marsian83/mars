@@ -111,3 +111,7 @@ milliseconds in `ts`.
 - Steps 3, 5 and 10 delete the `synced` meta key to ask the service for contacts and pins
   again: the alias between a person's two ids comes with the contacts, pins come with the
   chat settings, and contacts past the event queue's first 256 were lost before 10.
+- `people_by_alias` covers only rows with an `alias_of`: a lookup uses it only when its SQL says
+  `alias_of != ''` too. Without that it reads every person, and an empty id matches them all. It
+  must not cover the empty ones, or SQLite picks it for `alias_of = ''`, which is most rows on
+  some services. It is made at every open, and a full disk does not stop the store opening.
