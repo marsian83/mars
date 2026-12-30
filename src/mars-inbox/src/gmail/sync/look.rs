@@ -45,7 +45,9 @@ pub(crate) async fn look(gm: &Gm, arrival: Arrival) -> Result<Option<Error>> {
                 }
                 _ => first_look(gm, session, folders, &mut refusals).await?,
             }
-            drafts::check(gm, session, arrival, &mut refusals).await?;
+            let checked = drafts::check(gm, session, arrival, &mut refusals).await;
+            refusals.remember(&gm.store)?;
+            checked?;
             labels::refresh(gm, session).await?;
             Ok(refusals.first())
         })

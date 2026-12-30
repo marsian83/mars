@@ -81,6 +81,27 @@ async fn a_thread_with_a_refused_draft_still_follows_what_happens_to_it() {
 }
 
 #[tokio::test]
+async fn a_mail_refused_in_a_thread_looked_at_for_its_draft_is_asked_for_again() {
+    let (gm, mailbox) = signed_in(vec![mail(7, 1)]).await;
+    looked(&gm).await;
+    for (place, sent) in [
+        (Place::Archive, refused(8, 2)),
+        (Place::Archive, mail(8, 3)),
+        (Place::Drafts, mail(8, 4)),
+    ] {
+        lock(&mailbox).arrives(StoodInMail { place, ..sent });
+    }
+    looked_but_for_a_refusal(&gm).await;
+    assert_eq!(kept(&gm, 8), ["Text 3"]);
+    assert_eq!(gm.store.chat("8").unwrap().unwrap().draft, "Text 4");
+
+    looked_but_for_a_refusal(&gm).await;
+    lock(&mailbox).mails[1].refused = false;
+    looked(&gm).await;
+    assert_eq!(kept(&gm, 8), ["Text 2", "Text 3"]);
+}
+
+#[tokio::test]
 async fn a_thread_refused_whole_is_not_asked_for_mail_by_mail_to_the_end() {
     let (gm, mailbox) = signed_in(vec![mail(7, 1)]).await;
     looked(&gm).await;

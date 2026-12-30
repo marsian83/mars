@@ -86,7 +86,8 @@ with an app password. A thread is a chat, a mail a message.
 - `Refusals`: a search or fetch Gmail answers with NO or BAD (`imap::Declined`) ends the look at
   that one thread, not the whole look. The thread goes into meta `refused threads` (`thread:uid`,
   the uid being `arrived_after` at the first refusal, so its new mail still notifies) before
-  `modseq` moves on, is asked about once per look, and is forgotten once a look at it succeeds. The look
+  `modseq` moves on, and once more after the drafts, whose threads may be outside the inbox. It is
+  asked about once per look, and is forgotten once a look at it succeeds. The look
   still ends in the refusal, so `serve` tries again after `RETRY_AFTER` to `RETRY_AFTER_LONGEST`.
   More than `MOST` refusals in one look mean Gmail refuses in general: the look's place is not
   saved and the whole look is done again later. A refusal never takes a thread out of the store.
