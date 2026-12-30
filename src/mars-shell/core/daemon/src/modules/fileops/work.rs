@@ -74,10 +74,13 @@ pub(super) struct Work {
     mounts: OnceCell<MountTable>,
     chosen: OnceCell<HashMap<PathBuf, Fingerprint>>,
     #[cfg(test)]
-    trashes_into: Option<TrashPlace>,
+    trashes_into: Option<TrashPlaceOf>,
     #[cfg(test)]
     at_trash_step: Option<Box<dyn Fn() + Send>>,
 }
+
+#[cfg(test)]
+type TrashPlaceOf = Box<dyn Fn(&Path) -> TrashPlace + Send>;
 
 pub(super) struct Controls {
     pub stop: StopFlag,
@@ -150,8 +153,17 @@ impl Work {
 
     #[cfg(test)]
     #[must_use]
-    pub(super) fn trashing_into(mut self, place: TrashPlace) -> Work {
-        self.trashes_into = Some(place);
+    pub(super) fn trashing_into(self, place: TrashPlace) -> Work {
+        self.trashing_each_into(move |_| place.clone())
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(super) fn trashing_each_into(
+        mut self,
+        place_of: impl Fn(&Path) -> TrashPlace + Send + 'static,
+    ) -> Work {
+        self.trashes_into = Some(Box::new(place_of));
         self
     }
 
@@ -199,8 +211,8 @@ impl Work {
         path: &Path,
     ) -> Result<Usable, Untrashable> {
         #[cfg(test)]
-        if let Some(place) = &self.trashes_into {
-            return trash::usable_in(place.clone(), path);
+        if let Some(place_of) = &self.trashes_into {
+            return trash::usable_in(place_of(path), path);
         }
         trash::usable_place(path, table)
     }

@@ -8,15 +8,16 @@ use std::time::{Duration, Instant};
 use super::super::files::trash::steps::{self, Step};
 use super::super::files::trash::{self, TrashPlace};
 use super::job::{JobKind, ProblemCode};
-use super::tests::Scratch;
-use super::undo::Undoable;
+use super::tests::{self, Scratch};
+use super::undo::{UndoPlan, Undoable};
 use super::undo_tests::{noted_trashing_gated, noted_trashing_into, problems, request, undoable};
 use super::work::Note;
 use super::worker;
+use crate::util::fingerprint::Fingerprint;
 use crate::util::jobs::PauseGate;
 
 pub(super) struct Drive {
-    scratch: Scratch,
+    pub(super) scratch: Scratch,
     pub(super) top: PathBuf,
 }
 
@@ -329,4 +330,127 @@ fn an_item_saved_under_its_name_while_the_batch_was_made_durable_stays_where_it_
     assert_eq!(fs::read_to_string(&chosen).unwrap(), "saved since");
     assert!(drive.names_in("files").is_empty());
     assert!(drive.names_in("info").is_empty());
+}
+
+fn saved_over(path: &Path) {
+    let new = path.with_extension("new");
+    fs::write(&new, "someone else's").unwrap();
+    fs::rename(new, path).unwrap();
+}
+
+#[test]
+fn an_item_swapped_while_its_batch_syncs_is_never_offered_for_deleting_for_good() {
+    let drive = Drive::new("swapped-trashless");
+    let sources = drive.files("folder", 3);
+    let (swapped, trashless) = (sources[0].clone(), sources[1].clone());
+    let (work, mut noted, _owner) = tests::work(
+        tests::request(JobKind::Trash, &[&swapped, &trashless, &sources[2]], None),
+        None,
+    );
+    let last = sources[2].clone();
+    let top = drive.top.clone();
+    let work = work.trashing_each_into(move |path| {
+        if path == last {
+            TrashPlace::Drive { top: top.clone() }
+        } else {
+            TrashPlace::NoTrashHere {
+                why: "network places have no Trash here",
+            }
+        }
+    });
+    let saved = swapped.clone();
+    steps::on_synced(move || saved_over(&saved));
+
+    worker::run(&work);
+    steps::on_synced(|| {});
+
+    let mut notes = Vec::new();
+    while let Ok((_, note)) = noted.try_recv() {
+        notes.push(note);
+    }
+    assert_eq!(
+        problems(&notes),
+        [
+            (ProblemCode::Changed, swapped.clone()),
+            (ProblemCode::NoTrashHere, trashless.clone())
+        ]
+    );
+    let offered: Vec<PathBuf> = undoable(notes)
+        .iter()
+        .filter(|item| item.deletes_for_good())
+        .map(|item| item.shown_path().to_path_buf())
+        .collect();
+    assert_eq!(offered, [trashless]);
+    assert_eq!(fs::read_to_string(&swapped).unwrap(), "someone else's");
+}
+
+fn saved_over_at_the_second_sync(item: PathBuf, mut swept_at_the_first: Option<PathBuf>) {
+    let mut syncs = 0;
+    steps::on_synced(move || {
+        syncs += 1;
+        if let Some(info) = swept_at_the_first.take() {
+            fs::remove_file(info).unwrap();
+        }
+        if syncs == 2 {
+            saved_over(&item);
+        }
+    });
+}
+
+#[test]
+fn an_item_swapped_while_its_info_file_is_written_a_second_time_stays() {
+    for kind in [JobKind::Trash, JobKind::Undo] {
+        for name_taken in [true, false] {
+            let drive = Drive::new(&format!("swapped-again-{kind:?}-{name_taken}"));
+            let item = drive.files("folder", 1).remove(0);
+            let plan = (kind == JobKind::Undo).then(|| UndoPlan {
+                undoes: Some(JobKind::Copy),
+                items: vec![Undoable::Made {
+                    path: item.clone(),
+                    print: Fingerprint::read(&item).unwrap(),
+                    folder: false,
+                }],
+            });
+            fs::create_dir_all(drive.trash().join("files")).unwrap();
+            fs::create_dir_all(drive.trash().join("info")).unwrap();
+            if name_taken {
+                fs::write(drive.trash().join("files/item-000.txt"), "older").unwrap();
+            }
+            let info = drive.trash().join("info/item-000.txt.trashinfo");
+            saved_over_at_the_second_sync(item.clone(), (!name_taken).then_some(info));
+            let sources = (kind == JobKind::Trash).then(|| item.clone());
+
+            let notes = noted_trashing_into(
+                Some(TrashPlace::Drive {
+                    top: drive.top.clone(),
+                }),
+                tests::request(
+                    kind,
+                    &sources.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
+                    None,
+                ),
+                plan,
+                worker::run,
+            );
+            steps::on_synced(|| {});
+
+            let case = format!("{kind:?}, name taken: {name_taken}");
+            assert_eq!(
+                problems(&notes),
+                [(ProblemCode::Changed, item.clone())],
+                "{case}"
+            );
+            assert_eq!(
+                fs::read_to_string(&item).unwrap(),
+                "someone else's",
+                "{case}"
+            );
+            assert!(drive.names_in("info").is_empty(), "{case}");
+            assert_eq!(
+                drive.names_in("files").len(),
+                usize::from(name_taken),
+                "{case}"
+            );
+        }
+    }
 }

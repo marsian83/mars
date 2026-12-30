@@ -4,7 +4,7 @@ use std::path::Path;
 use rustix::fs::AtFlags;
 use rustix::io::Errno;
 
-use super::super::files::trash::{self, Untrashable};
+use super::super::files::trash::{self, NotMoved, Untrashable};
 use super::job::{Halt, ItemError, ProblemCode};
 use super::trash_batches::{FirstStep, trashed_in_batches};
 use super::undo::{Removal, Undoable};
@@ -197,16 +197,14 @@ fn settled(work: &Work, path: &Path, step: FirstStep<Stays>) -> Result<(), Halt>
     match step {
         FirstStep::Stays(Stays::GoneSinceTheLastTry) => {}
         FirstStep::Stays(Stays::NotChosen(why)) => left_as_it_is(work, path, why),
-        FirstStep::Stays(Stays::Refused(why)) => refused_trash(
-            work,
-            path,
-            &why,
-            Fingerprint::read(path).ok().map(Removal::Whole),
-        ),
-        FirstStep::Recorded(recorded) => match changed_since_checked(work, path) {
-            Some(why) => left_as_it_is(work, path, why),
-            None => moved_in(work, path, recorded)?,
-        },
+        FirstStep::Stays(Stays::Refused(why)) => {
+            let now = Fingerprint::read(path).ok();
+            match now.and_then(|now| not_the_chosen_item(work, path, &now)) {
+                Some(changed) => left_as_it_is(work, path, changed),
+                None => refused_trash(work, path, &why, now.map(Removal::Whole)),
+            }
+        }
+        FirstStep::Recorded(recorded) => moved_in(work, path, recorded)?,
         FirstStep::Unrecorded(error) => {
             work.noted(path, Err(ItemError::from(error)))?;
             work.journal_finished(path);
@@ -217,19 +215,16 @@ fn settled(work: &Work, path: &Path, step: FirstStep<Stays>) -> Result<(), Halt>
 }
 
 fn moved_in(work: &Work, path: &Path, recorded: trash::Recorded) -> Result<(), Halt> {
-    let moved = recorded
-        .moved_in()
-        .map(|trashed| work.undoable(Undoable::Trashed(trashed)))
-        .map_err(ItemError::from);
-    work.noted(path, moved)?;
+    match recorded.moved_in_unless(|now| not_the_chosen_item(work, path, now)) {
+        Ok(trashed) => work.undoable(Undoable::Trashed(trashed)),
+        Err(NotMoved::Unwanted(why)) => {
+            left_as_it_is(work, path, why);
+            return Ok(());
+        }
+        Err(NotMoved::Failed(error)) => work.noted(path, Err(ItemError::from(error)))?,
+    }
     work.journal_finished(path);
     Ok(())
-}
-
-fn changed_since_checked(work: &Work, path: &Path) -> Option<&'static str> {
-    Fingerprint::read(path)
-        .ok()
-        .and_then(|now| not_the_chosen_item(work, path, &now))
 }
 
 fn left_as_it_is(work: &Work, path: &Path, why: &str) {

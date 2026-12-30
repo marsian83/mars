@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::super::files::trash::{MountTable, Untrashable};
+use super::super::files::trash::{MountTable, NotMoved, Untrashable};
 use super::job::{Halt, JobKind, ProblemCode};
 use super::manifest::{Contents, Manifest};
 use super::removing::{self, name_text};
@@ -52,7 +52,11 @@ impl<'plan> MadeByTheJob<'plan> {
     }
 
     fn unchanged(&self) -> bool {
-        Fingerprint::read(self.path).is_ok_and(|now| now.unchanged(&self.print))
+        Fingerprint::read(self.path).is_ok_and(|now| self.is_still(&now))
+    }
+
+    fn is_still(&self, now: &Fingerprint) -> bool {
+        now.unchanged(&self.print)
     }
 }
 
@@ -89,11 +93,12 @@ fn settled(work: &Work, made: MadeByTheJob<'_>, step: FirstStep<Stays>) {
         FirstStep::Stays(Stays::Changed) => changed(work, made.path),
         FirstStep::Stays(Stays::Refused(why)) => refused(work, made, &why),
         FirstStep::Recorded(recorded) => {
-            if !made.unchanged() {
-                return changed(work, made.path);
-            }
-            if let Err(error) = recorded.moved_in() {
-                work.problem(made.path, ProblemCode::Failed, error.to_string());
+            match recorded.moved_in_unless(|now| (!made.is_still(now)).then_some(())) {
+                Ok(_) => {}
+                Err(NotMoved::Failed(error)) if made.unchanged() => {
+                    work.problem(made.path, ProblemCode::Failed, error.to_string());
+                }
+                Err(_) => changed(work, made.path),
             }
         }
         FirstStep::Unrecorded(error) => {

@@ -21,8 +21,9 @@ verbs, job states and rows: `serving/CONTEXT.md`.
   `Fingerprint` (`Request::print_the_chosen_items`, `prints`, journaled); `removing` reads the
   item through its folder fd right before and goes on only if `same_item`, else `changed` and
   kept (no print, as from an older journal: kept too). A trash checks before writing its info
-  file and again after its batch is synced, just before the rename (`changed_since_checked`),
-  so an item saved under the name during the sync stays.
+  file and again right before every rename (`Recorded::moved_in_unless`; a taken name or a swept
+  info file means a second sync and a second rename), so an item saved under the name during a
+  sync stays. One with no Trash is checked again before it is offered for deleting for good.
   Retries and continues keep the prints. They skip a source only when it is not found or its
   folder is a file now: one that can't be looked at runs and gets its problem. The skip comes
   before `archive_edits::routed`, so a retry never edits an archive that took a folder's name;

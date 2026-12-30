@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
@@ -73,6 +74,17 @@ pub(crate) struct Recorded {
     file: fs::File,
     synced: Option<io::Result<()>>,
     moved: bool,
+}
+
+pub(crate) enum NotMoved<Why> {
+    Unwanted(Why),
+    Failed(io::Error),
+}
+
+impl<Why> From<io::Error> for NotMoved<Why> {
+    fn from(error: io::Error) -> NotMoved<Why> {
+        NotMoved::Failed(error)
+    }
 }
 
 pub(crate) fn recorded(current: &Path, original: &Path, usable: &Usable) -> io::Result<Recorded> {
@@ -165,32 +177,45 @@ impl Recorded {
         Ok(recorded)
     }
 
-    pub(crate) fn moved_in(mut self) -> io::Result<Trashed> {
+    pub(crate) fn moved_in(self) -> io::Result<Trashed> {
+        self.moved_in_unless(|_| None::<Infallible>)
+            .map_err(|stayed| match stayed {
+                NotMoved::Unwanted(never) => match never {},
+                NotMoved::Failed(error) => error,
+            })
+    }
+
+    pub(crate) fn moved_in_unless<Why>(
+        mut self,
+        unwanted: impl Fn(&Fingerprint) -> Option<Why>,
+    ) -> Result<Trashed, NotMoved<Why>> {
         loop {
             self.synced.take().unwrap_or_else(|| synced(&self.file))?;
             if !self.still_holds_its_info() {
                 self = self.recorded_again()?;
                 continue;
             }
+            let print = Fingerprint::read(&self.bound.current).map_err(io::Error::from)?;
+            if let Some(why) = unwanted(&print) {
+                return Err(NotMoved::Unwanted(why));
+            }
             match self.moved() {
-                Ok(print) => return Ok(self.kept(print)),
+                Ok(()) => return Ok(self.kept(print)),
                 Err(MoveError::Taken) => self = self.under_next_name()?,
-                Err(MoveError::Failed(error)) => return Err(error),
+                Err(MoveError::Failed(error)) => return Err(NotMoved::Failed(error)),
                 Err(error @ MoveError::NoReplaceUnsupported) => {
-                    return Err(io::Error::other(error));
+                    return Err(NotMoved::Failed(io::Error::other(error)));
                 }
             }
         }
     }
 
-    fn moved(&self) -> Result<Fingerprint, MoveError> {
-        let current = &self.bound.current;
-        let print = Fingerprint::read(current).map_err(|error| MoveError::Failed(error.into()))?;
+    fn moved(&self) -> Result<(), MoveError> {
         let inside = self.bound.trash.join("files").join(&self.trash_name);
-        moving::moved_without_replacing(current, &inside)?;
+        moving::moved_without_replacing(&self.bound.current, &inside)?;
         #[cfg(test)]
         steps::note(steps::Step::Moved);
-        Ok(print)
+        Ok(())
     }
 
     fn recorded_again(self) -> io::Result<Recorded> {
