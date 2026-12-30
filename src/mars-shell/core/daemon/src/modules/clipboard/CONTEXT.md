@@ -31,7 +31,8 @@ search the ui's filter follows (INTERFACE 4.2), kept here only as that spec's go
 Kept on disk in `$XDG_CACHE_HOME/mars/clipthumbs/`, named by the item's id and the first 10
 hex digits of the SHA-1 of its preview; a cache hit is touched so it counts as recently shown,
 and mars-cleanup's job `clipboard-thumbnails` bounds the folder. A new one is written to a `.tmp`
-and renamed in whole.
+and renamed in whole. The ones already on disk are part of the first publish of the rows; a new
+one is a one-row edit, since publishing the list again for each picture cost pictures times rows.
 
 What is drawn: a copied image's bytes from `cliphist decode ID` (a read of the history), a
 single copied image file, or a single video's frame at 0.5 s (taken 320 wide,

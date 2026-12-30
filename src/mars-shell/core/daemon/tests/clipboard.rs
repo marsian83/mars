@@ -17,6 +17,8 @@ use common::calls;
 use common::eventually;
 use common::logging_script;
 use common::snap;
+use mars_core_proto::FromCore;
+use mars_core_proto::ListOp;
 use mars_core_proto::Role;
 use mars_core_proto::client::Client;
 use serde_json::json;
@@ -273,4 +275,77 @@ fn a_copy_from_elsewhere_shows_while_open() {
     drop(core);
     fs::remove_dir_all(&bin).ok();
     fs::remove_dir_all(&users_cache).ok();
+}
+
+const TWO_PICTURES: &str =
+    "2\t[[ binary data 2 KiB png 20x20 ]]\n1\t[[ binary data 1 KiB png 10x10 ]]\n";
+
+fn row_publishes(ui: &mut Client, quiet: Duration) -> Vec<Vec<ListOp>> {
+    let mut publishes = Vec::new();
+    while let Some(msg) = ui.recv_timeout(quiet).unwrap() {
+        if let FromCore::List { topic, ops, .. } = msg
+            && topic == "clipboard.items"
+        {
+            publishes.push(ops.into_owned());
+        }
+    }
+    publishes
+}
+
+#[test]
+fn cached_thumbnails_come_with_the_rows_in_one_publish() {
+    let bin = scratch("cached");
+    fs::write(bin.join("listing"), TWO_PICTURES).unwrap();
+    logging_script(&bin, "cliphist", LISTING_CLIPHIST);
+    logging_script(&bin, "ffmpeg", FAKE_FFMPEG);
+    let path = format!("{}:{}", bin.display(), env::var("PATH").unwrap_or_default());
+    let core = Core::start_with(&["--modules", "clipboard", "--observe"], &[("PATH", &path)]);
+    let mut ui = core.client(Role::Ui);
+    set_shown(&mut ui, &["clipboard"]);
+    eventually(Duration::from_secs(3), || {
+        let rows = snap(&core.socket(), "clipboard.items");
+        rows[0]["thumb"].is_string() && rows[1]["thumb"].is_string()
+    });
+    set_shown(&mut ui, &[]);
+    ui.sub(&["clipboard.items"]).unwrap().unwrap();
+    row_publishes(&mut ui, Duration::from_millis(300));
+
+    set_shown(&mut ui, &["clipboard"]);
+    let publishes = row_publishes(&mut ui, Duration::from_millis(500));
+    assert_eq!(publishes.len(), 1, "{publishes:?}");
+    let [ListOp::Insert { rows, .. }] = publishes[0].as_slice() else {
+        panic!("{publishes:?}");
+    };
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row["thumb"].is_string()), "{rows:?}");
+    drop(core);
+    fs::remove_dir_all(&bin).ok();
+}
+
+#[test]
+fn an_item_deleted_while_its_picture_is_drawn_stays_gone() {
+    let bin = scratch("deleted-while-drawn");
+    fs::write(bin.join("listing"), TWO_PICTURES).unwrap();
+    logging_script(&bin, "cliphist", LISTING_CLIPHIST);
+    logging_script(
+        &bin,
+        "ffmpeg",
+        "cat > /dev/null\nsleep 0.3\nprintf 'THUMB'\n",
+    );
+    let path = format!("{}:{}", bin.display(), env::var("PATH").unwrap_or_default());
+    let core = Core::start_with(&["--modules", "clipboard"], &[("PATH", &path)]);
+    let mut ui = core.client(Role::Ui);
+    set_shown(&mut ui, &["clipboard"]);
+    eventually(Duration::from_secs(3), || {
+        snap(&core.socket(), "clipboard")["state"] == "ready"
+    });
+    ui.call("clipboard.delete", json!({"id": "2"}))
+        .unwrap()
+        .unwrap();
+    first_thumbnail_arrives(&core);
+    let rows = snap(&core.socket(), "clipboard.items");
+    assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+    assert_eq!(rows[0]["id"], "1");
+    drop(core);
+    fs::remove_dir_all(&bin).ok();
 }
