@@ -17,7 +17,10 @@ from `iw event`, a resume, hostapd ending, new settings, and every CHANNEL_S in 
 said so (an access point that changes only its width, in its beacons, sends no event). "Not
 connected" can be a wrong answer (iw failing, a driver still settling), so it is asked again
 after each of NOTHING_S, from the first once more at the next event, and then every CHANNEL_S.
-With `iw event` itself gone it is asked every time round.
+A scan is asked after once and starts nothing over: a laptop without a connection scans all the
+time. For SETTLING_S after a resume it is asked every time round, since an access point left on
+an old channel meanwhile can move the laptop without an event. With `iw event` itself gone it is
+asked every time round, too.
 
 Clients get addresses from dnsmasq (10.42.0.0/24, DNS through systemd-resolved) and are
 NATed out of whatever the laptop's route is: through the VPN's tunnel when one is up, and the
@@ -128,6 +131,7 @@ DOCKER = [["-i", AP, "-j", "ACCEPT"],
 NO_REGION = ("00", "99")        # the world / intersection regdomains: no country
 CHANNEL_S = 30                  # s the station's channel is trusted while no event says otherwise
 NOTHING_S = (1, 1, 2, 4, 8)     # s until asking again after "not connected", which can be wrong; then CHANNEL_S
+SETTLING_S = 10                 # s after a resume in which the connection may still move without an event
 START_S = 12                    # for hostapd to bring the AP up before that attempt counts as failed
 MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 STA = re.compile(r"AP-STA-(CONNECTED|DISCONNECTED) ([0-9a-fA-F:]{17})(?:.*\bkeyid=(\S+))?")
@@ -755,6 +759,7 @@ class Hotspot:
         self.station_at = None      # channel()'s last answer
         self.look_at = 0.0          # when to ask it again; 0 once something may have changed it
         self.nothing = iter(NOTHING_S)  # the waits left while it answers "not connected"
+        self.settled_at = 0.0       # SETTLING_S after the last resume
         self.state = {}
         self.next_docker = 0.0
         self.direct = None          # clients around the VPN (route() as applied)
@@ -979,6 +984,7 @@ class Hotspot:
                     self.resumed = False
                     self.hinted = None
                     self.ask_channel()
+                    self.settled_at = time.monotonic() + SETTLING_S
                     self.retry("resumed")
                     self.region_step()
                 if self.until and time.monotonic() > self.until:
@@ -1057,9 +1063,9 @@ class Hotspot:
         except (subprocess.CalledProcessError, OSError) as e:
             log(f"couldn't move the clients' routes: {e}")
         self.apply_live()
-        if changed or now >= self.look_at or self.events.poll() is not None:
+        if changed or now >= self.look_at or now < self.settled_at or self.events.poll() is not None:
             self.station_at = channel(self.ifname)
-            if self.station_at:
+            if self.station_at or now < self.settled_at:
                 self.nothing = iter(NOTHING_S)
             self.look_at = now + (CHANNEL_S if self.station_at else next(self.nothing, CHANNEL_S))
         where = self.station_at
@@ -1163,7 +1169,10 @@ class Hotspot:
             log(f"hostapd: {line}")
 
     def on_event(self, line: str) -> None:
-        self.ask_channel()  # any line: a channel switch is "wlan0: ...", a roam "wlan0 (phy #0): ..."
+        if ": scan " in line:  # "scan started", "scan finished: ...", "scan aborted: ..."
+            self.look_at = 0.0
+        else:  # any other line: a channel switch is "wlan0: ...", a roam "wlan0 (phy #0): ..."
+            self.ask_channel()
         if "regulatory domain change" in line or "reg_change" in line:
             log(f"regulatory event: {line}")  # temporary: how often and when the region changes
             region = current_region(self.phy)

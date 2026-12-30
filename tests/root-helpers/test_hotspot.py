@@ -906,6 +906,27 @@ class StationChannel(DaemonCase):
         self.run_for(600)
         self.assertEqual(self.asked() - before, 600 // self.module.CHANNEL_S)
 
+    def test_scans_while_wifi_is_off_start_no_quick_looks(self):
+        self.at = None
+        self.spot.on_event("wlan0 (phy #0): disconnected (by AP) reason: 3")
+        self.run_for(60)
+        before = self.asked()
+        for _ in range(20):
+            self.spot.on_event("wlan0 (phy #0): scan started")
+            self.run_for(4)
+            self.spot.on_event('wlan0 (phy #0): scan finished: 2412 2437 5180, ""')
+            self.run_for(26)
+        self.assertLessEqual(self.asked() - before, 40)
+
+    def test_a_connection_seen_at_a_scan_only_is_followed_at_once(self):
+        self.at = None
+        self.spot.on_event("wlan0 (phy #0): disconnected (by AP) reason: 3")
+        self.run_for(60)
+        self.at = 11
+        self.spot.on_event('wlan0 (phy #0): scan aborted: 2412, ""')
+        self.run_for(1)
+        self.assertEqual(self.started_on, [6, 11])
+
     def test_hostapd_ending_looks_again_before_starting_it(self):
         self.at = 11
         self.spot.ap = mock.Mock(wait=lambda: 1)
@@ -919,15 +940,16 @@ class StationChannel(DaemonCase):
         self.run_for(1)
         self.assertEqual(self.started_on, [6, 11])
 
-    def test_a_resume_looks_again(self):
-        rounds = []
+    def run_rounds(self, *rounds):
+        """The daemon's own loop, a second and one of these at a time."""
+        left = iter(rounds)
 
         def select(timeout):
-            rounds.append(timeout)
-            if len(rounds) == 1:
-                self.at, self.spot.resumed = 11, True
-            else:
+            self.clock.now += timeout
+            if (happens := next(left, None)) is None:
                 self.spot.stop = True
+            else:
+                happens()
             return []
 
         read, write = os.pipe()
@@ -946,7 +968,29 @@ class StationChannel(DaemonCase):
                 mock.patch.object(self.module, "missing_programs", list), \
                 mock.patch.object(self.spot, "start_dhcp", lambda: None):
             self.spot.run_owning_ap()
+
+    def resume(self, at):
+        self.at, self.spot.resumed = at, True
+
+    def test_a_resume_looks_again(self):
+        self.run_rounds(lambda: self.resume(11))
         self.assertEqual(self.started_on, [6, 11])
+
+    def test_a_silent_move_soon_after_a_resume_is_followed_at_once(self):
+        quiet = [lambda: None] * 4
+        self.run_rounds(lambda: self.resume(6), *quiet, lambda: setattr(self, "at", 11))
+        self.assertEqual(self.started_on, [6, 11])
+
+    def test_wifi_still_away_after_the_looks_after_a_resume_is_found_soon(self):
+        away = [lambda: None] * self.module.SETTLING_S
+        self.run_rounds(lambda: self.resume(None), *away, lambda: setattr(self, "at", 11), lambda: None, lambda: None)
+        self.assertEqual(self.started_on, [6, 11])
+
+    def test_the_looks_after_a_resume_end(self):
+        asked = []
+        note = lambda: asked.append(self.asked())
+        self.run_rounds(lambda: self.resume(6), *[note] * (self.module.SETTLING_S + self.module.CHANNEL_S - 2))
+        self.assertEqual(asked[self.module.SETTLING_S], asked[-1])
 
     def test_with_iw_event_gone_it_looks_every_time(self):
         self.spot.events.returncode = 1
