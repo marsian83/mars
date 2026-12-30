@@ -80,7 +80,8 @@ with an app password. A thread is a chat, a mail a message.
   into it is known at once. When fewer than `MOST` are left above the floor, the same look
   searches the whole inbox again: once per `SPARE` mails lost, not at each. A UID range ending in `*` always takes in the newest
   mail, even one below its start, so what is below the floor is dropped from the answer. A mail
-  pushed past the window has not left the inbox. The first look tells the shell to list again every `SHOWN_EVERY` threads.
+  pushed past the window has not left the inbox, and is still told in the look that pushes it out, so
+  what changed in it meanwhile is not missed. The first look tells the shell to list again every `SHOWN_EVERY` threads.
 - What left the inbox stays in `Tail.left` until its thread was looked at, so a refusal or a
   dropped line can't make it forgotten.
 - `Refusals`: a search or fetch Gmail answers with NO or BAD (`imap::Declined`) ends the look at

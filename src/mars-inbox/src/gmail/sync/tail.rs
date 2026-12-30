@@ -72,7 +72,7 @@ impl Tail {
             .map(|(_, thread)| *thread);
         self.left.extend(gone);
         let mut threads = Vec::new();
-        for uid in tail.iter().rev() {
+        for uid in reached.iter().rev() {
             if let Some(thread) = self.mails.get(uid)
                 && !threads.contains(thread)
             {

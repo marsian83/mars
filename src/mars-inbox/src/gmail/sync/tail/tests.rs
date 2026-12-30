@@ -95,3 +95,14 @@ fn a_thread_that_left_is_told_until_it_was_looked_at() {
     tail.looked_at(4);
     assert_eq!(tail.left(), [5]);
 }
+
+#[test]
+fn a_mail_pushed_past_the_window_is_told_once_more() {
+    let mut tail = Tail::default();
+    look(&mut tail, &inbox(1..=1500));
+    let new_mail = [(1501, 1501)];
+    let threads = tail.slide(&inbox(401..=1501), new_mail);
+    assert_eq!(threads.len(), 1001);
+    assert_eq!(threads.last(), Some(&501));
+    assert!(!tail.slide(&inbox(402..=1501), []).contains(&501));
+}

@@ -179,3 +179,17 @@ async fn a_thread_trashed_before_a_failed_look_goes_with_the_next_one() {
         assert!(gm.store.chat("7").unwrap().is_none());
     }
 }
+
+#[tokio::test]
+async fn an_old_mail_that_changed_is_listed_though_new_mail_pushed_it_past_the_window() {
+    let old = (1..=1000).map(|uid| mail(u64::from(uid), uid)).collect();
+    let (gm, mailbox) = signed_in(old).await;
+    looked(&gm).await;
+    assert!(gm.store.chat("1").unwrap().is_none());
+    lock(&mailbox).change(1, |mail| mail.seen = true);
+    lock(&mailbox).arrives(mail(1001, 1001));
+    lock(&mailbox).arrives(mail(1002, 1002));
+    looked(&gm).await;
+    assert_eq!(unread_and_archived(&gm, 1), (0, false));
+    assert!(gm.store.chat("2").unwrap().is_none());
+}
