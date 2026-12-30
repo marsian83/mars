@@ -26,6 +26,7 @@ public:
 
     void reset(const QVariantList &rows);
     bool apply(const QVariantList &ops);
+    void turnInto(const RowModel *other);
 
 Q_SIGNALS:
     void countChanged();
@@ -38,6 +39,12 @@ private:
     bool remove(const QVariantMap &op);
     bool update(const QVariantMap &op);
     bool move(const QVariantMap &op);
+    void putRows(int at, const QList<QVariantMap> &rows);
+    void takeRows(int at, int count);
+    void shiftRow(int from, int to);
+    void rewriteRow(int at, const QVariantMap &row);
+    void takeRowsMissingFrom(const QList<QVariantMap> &wanted);
+    void orderAs(const QList<QVariantMap> &wanted);
     void indexIds() const;
 
     QList<QVariantMap> m_rows;

@@ -2,6 +2,8 @@
 
 #include "client.h"
 
+#include <utility>
+
 Topic::~Topic()
 {
     detach();
@@ -36,10 +38,11 @@ void Topic::attach()
     m_data = CoreClient::instance()->acquire(m_name);
     connect(m_data, &TopicData::changed, this, &Topic::changed);
     connect(m_data, &TopicData::event, this, &Topic::event);
-    connect(m_data->rows, &RowModel::countChanged, this, &Topic::listChanged);
-    connect(m_data->rows, &RowModel::dataChanged, this, &Topic::listChanged);
-    connect(m_data->rows, &RowModel::modelReset, this, &Topic::listChanged);
-    connect(m_data->rows, &RowModel::rowsMoved, this, &Topic::listChanged);
+    connect(m_data->rows, &RowModel::countChanged, this, &Topic::markListStale);
+    connect(m_data->rows, &RowModel::dataChanged, this, &Topic::markListStale);
+    connect(m_data->rows, &RowModel::modelReset, this, &Topic::markListStale);
+    connect(m_data->rows, &RowModel::rowsMoved, this, &Topic::markListStale);
+    connect(m_data->rows, &RowModel::settled, this, &Topic::announceList);
     connect(CoreClient::instance(), &CoreClient::staleChanged, this, &Topic::changed,
             Qt::UniqueConnection);
 }
@@ -52,6 +55,13 @@ void Topic::detach()
     disconnect(m_data->rows, nullptr, this, nullptr);
     CoreClient::instance()->release(m_data);
     m_data = nullptr;
+    m_listStale = false;
+}
+
+void Topic::announceList()
+{
+    if (std::exchange(m_listStale, false))
+        Q_EMIT listChanged();
 }
 
 QVariantMap Topic::data() const

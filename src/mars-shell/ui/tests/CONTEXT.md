@@ -32,6 +32,13 @@ Checks and measurements.
   rows a new order waits, a row that is gone stands empty in its place, and the line about what grew
   neither comes nor goes; all of it follows when the hand leaves.
 
+## A topic's list
+
+- `topiclist/topiclistcheck.cpp` (run by `tools/check`): the real client and `Topic` against a stand-in
+  core: `list` is announced once per message and only when rows changed, over snapshots in parts,
+  every op, a resync, a lost link and a new name. `KeptRows` in the same check: a longer list under
+  a new name and a fresh listing build only the new rows, and any list turns into any other.
+
 ## Liquid
 
 - `liquidcheck.cpp`: the liquid's maths (src/motion/liquidmath.cpp, no Qt): untouched it stays

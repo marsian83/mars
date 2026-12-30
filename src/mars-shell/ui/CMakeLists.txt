@@ -124,6 +124,7 @@ set(MARS_UI_SHARED_SOURCES
     src/core/corehandle.h src/core/corehandle.cpp
     src/core/patch.h src/core/patch.cpp
     src/core/topic.h src/core/topic.cpp
+    src/core/keptrows.h src/core/keptrows.cpp
     src/core/replylog.h src/core/replylog.cpp
     src/shell/shell.h src/shell/shell.cpp
     src/shell/shellfiles.cpp

@@ -50,9 +50,11 @@ sign-in asks and the accounts page, `call/` the call card, `status/` stories.
   each opening. A new name is a new
   topic, empty until core answers, so the window shows the last one that was ready (a second
   `Topic` takes the asked name once it is): growing or searching never empties the list under the
-  fingers. The window's ChatRows gets that topic's rows, so a changed chat updates its row in
-  place; an array made at each change rebuilt every row, a 100-200 ms stall per incoming message
-  while scrolling. The peek does the same; the call's people pass plain arrays.
+  fingers. The window's ChatRows gets a `KeptRows` of that topic's rows, so a changed chat
+  updates its row in place and a longer list builds only the rows it adds; an array made at each
+  change rebuilt every row, a 100-200 ms stall per incoming message while scrolling, and the new
+  topic's own model rebuilt them all at each page. The peek does the same; the call's people pass
+  plain arrays.
 - Search waits 160 ms after the last key before the topic changes.
 - A chat asked for by id (`open inbox SERVICE CHAT`, a clicked notification) is shown once core
   has its first page (`inbox.chat/...` `loading` false); until then the peek shows its list, and

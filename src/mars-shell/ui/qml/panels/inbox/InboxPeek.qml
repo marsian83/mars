@@ -99,6 +99,7 @@ Popover {
         onListChanged: peek.showAsked()
     }
     Topic { id: shownChats }
+    KeptRows { id: keptChats; from: shownChats.rows }
     Topic { id: openChatState; name: peek.openChat ? `inbox.chat/${peek.openChat.service}/${peek.openChat.chat}` : "" }
     Topic {
         id: askedChatState
@@ -145,7 +146,7 @@ Popover {
                         visible: peek.chats.length > 0
                         maxHeight: Tokens.inboxPeekListHeight
                         ChatRows {
-                            rows: shownChats.rows
+                            rows: keptChats.rows
                             drafts: thread.drafts
                             takesFiles: true
                             onPicked: chat => peek.pick(chat, true)
