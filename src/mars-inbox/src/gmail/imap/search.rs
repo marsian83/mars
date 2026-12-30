@@ -1,8 +1,12 @@
 use std::collections::HashSet;
+use std::fmt::Debug;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
+use async_imap::error::Error as ImapError;
+use async_imap::imap_proto::{MailboxDatum, Response, Status};
+use tokio::io::{AsyncRead, AsyncWrite};
 
-use super::session::{Session, bounded};
+use super::session::bounded;
 use super::utf7::to_utf7;
 
 pub(crate) const DRAFTS: &str = "OR DRAFT X-GM-LABELS \"\\\\Draft\"";
@@ -15,11 +19,40 @@ pub(crate) fn gmail_search(query: &str) -> String {
     format!("X-GM-RAW {}", quoted(&query.replace(['\r', '\n'], " ")))
 }
 
-pub(crate) async fn search(session: &mut Session, criteria: &str) -> Result<Vec<u32>> {
-    let found: HashSet<u32> = bounded(async { Ok(session.uid_search(criteria).await?) }).await?;
-    let mut uids: Vec<u32> = found.into_iter().collect();
-    uids.sort_unstable();
-    Ok(uids)
+pub(crate) async fn search<S>(
+    session: &mut async_imap::Session<S>,
+    criteria: &str,
+) -> Result<Vec<u32>>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    let command = format!("UID SEARCH {criteria}");
+    let asked = bounded(async { Ok(session.run_command(command).await?) }).await?;
+    let mut found = HashSet::new();
+    loop {
+        let response = bounded(async { Ok(session.read_response().await?) })
+            .await?
+            .ok_or(ImapError::ConnectionLost)?;
+        match response.parsed() {
+            Response::MailboxData(MailboxDatum::Search(uids)) => found.extend(uids),
+            Response::Done {
+                tag,
+                status,
+                outcome,
+            } if *tag == asked => {
+                if *status != Status::Ok {
+                    bail!(
+                        "searching: {}",
+                        outcome.information.as_deref().unwrap_or("refused")
+                    );
+                }
+                let mut uids: Vec<u32> = found.into_iter().collect();
+                uids.sort_unstable();
+                return Ok(uids);
+            }
+            _ => {}
+        }
+    }
 }
 
 pub(crate) fn uid_set(uids: &[u32]) -> String {
@@ -55,7 +88,51 @@ pub(crate) fn labelled(label: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{any_of, gmail_search, labelled, uid_set};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, duplex};
+
+    use super::{any_of, gmail_search, labelled, search, uid_set};
+
+    async fn answering(
+        untagged: &'static str,
+        done: Option<&'static str>,
+    ) -> anyhow::Result<Vec<u32>> {
+        let (ours, theirs) = duplex(4096);
+        let server = tokio::spawn(serve(theirs, untagged, done));
+        let mut client = async_imap::Client::new(ours);
+        client.read_response().await?;
+        let mut session = client.login("alice", "x").await.map_err(|(e, _)| e)?;
+        let found = search(&mut session, "ALL").await;
+        server.await?;
+        found
+    }
+
+    async fn serve(stream: DuplexStream, untagged: &str, done: Option<&str>) {
+        let mut stream = BufReader::new(stream);
+        stream.write_all(b"* OK ready\r\n").await.unwrap();
+        for (untagged, done) in [("", Some("OK")), (untagged, done)] {
+            let mut line = String::new();
+            stream.read_line(&mut line).await.unwrap();
+            let tag = line.split(' ').next().unwrap();
+            let mut answer = untagged.to_string();
+            if let Some(done) = done {
+                answer = format!("{answer}{tag} {done} said\r\n");
+            }
+            stream.write_all(answer.as_bytes()).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answered_search_gives_its_uids_in_order() {
+        let found = answering("* SEARCH 9 4\r\n", Some("OK")).await;
+        assert_eq!(found.unwrap(), [4, 9]);
+    }
+
+    #[tokio::test]
+    async fn a_search_cut_off_or_refused_is_not_one_that_found_nothing() {
+        assert!(answering("", None).await.is_err());
+        assert!(answering("* SEARCH 4\r\n", None).await.is_err());
+        assert!(answering("", Some("NO")).await.is_err());
+    }
 
     #[test]
     fn a_label_is_searched_as_imap_spells_it() {
