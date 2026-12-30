@@ -31,7 +31,7 @@ fn tree(scratch: &Scratch, name: &str, files: &[(&str, &str)]) -> PathBuf {
     tree
 }
 
-fn packed(scratch: &Scratch, name: &str, files: &[(&str, &str)]) -> PathBuf {
+pub(super) fn packed(scratch: &Scratch, name: &str, files: &[(&str, &str)]) -> PathBuf {
     let from = tree(scratch, &format!("{name}-tree"), files);
     let archive = scratch.0.join(name);
     let made = if Path::new(name)
@@ -80,7 +80,7 @@ fn is_tar(archive: &Path) -> bool {
     archive.to_string_lossy().contains(".tar")
 }
 
-fn names(archive: &Path) -> Vec<String> {
+pub(super) fn names(archive: &Path) -> Vec<String> {
     let mut found: Vec<String> = if is_tar(archive) {
         let listed = Command::new("bsdtar")
             .arg("-tf")
@@ -168,7 +168,7 @@ fn routed(kind: JobKind, sources: &[PathBuf], into: Option<&Path>) -> Request {
 
 type Act = Box<dyn FnOnce(&StopFlag) + Send>;
 
-struct Run {
+pub(super) struct Run {
     passwords: Vec<Option<&'static str>>,
     answer: Option<ClashAnswer>,
     plan: Option<UndoPlan>,
@@ -177,7 +177,7 @@ struct Run {
 }
 
 impl Run {
-    fn plain() -> Run {
+    pub(super) fn plain() -> Run {
         Run {
             passwords: Vec::new(),
             answer: None,
@@ -188,7 +188,7 @@ impl Run {
     }
 }
 
-fn ran(request: Request, run: Run) -> Vec<Note> {
+pub(super) fn ran(request: Request, run: Run) -> Vec<Note> {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let handle = runtime.handle().clone();
     let (notes, mut noted) = tokio::sync::mpsc::unbounded_channel();

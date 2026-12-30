@@ -118,12 +118,16 @@ fn checked(mut checking: Request) -> Checked {
         let verdict = renaming::admitted(&checking).map(|()| None);
         return (verdict, None, checking);
     }
-    if let Err(error) = archive_edits::routed(&mut checking) {
-        return (Err(error), None, checking);
-    }
     if checking.kind == JobKind::Compress
         && let Err(error) = compressing::refuse_several_folders(&checking)
     {
+        return (Err(error), None, checking);
+    }
+    if checking.retrying {
+        let kind = checking.kind;
+        checking.sources.retain(|source| !is_gone(kind, source));
+    }
+    if let Err(error) = archive_edits::routed(&mut checking) {
         return (Err(error), None, checking);
     }
     if checking.kind == JobKind::Copy
@@ -134,9 +138,6 @@ fn checked(mut checking: Request) -> Checked {
     {
         checking.kind = JobKind::Extract;
     }
-    if checking.retrying {
-        checking.sources.retain(|source| !is_gone(source));
-    }
     let place = checking.into.as_deref().and_then(places::place_holding);
     let verdict = plan::admitted(&checking);
     if verdict.is_ok() && !checking.retrying {
@@ -145,10 +146,14 @@ fn checked(mut checking: Request) -> Checked {
     (verdict, place, checking)
 }
 
-fn is_gone(source: &Path) -> bool {
+fn is_gone(kind: JobKind, source: &Path) -> bool {
     source
         .symlink_metadata()
-        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        .is_err_and(|error| match error.kind() {
+            io::ErrorKind::NotFound => true,
+            io::ErrorKind::NotADirectory => kind != JobKind::Extract,
+            _ => false,
+        })
 }
 
 fn paths_of(request: &Request) -> impl Iterator<Item = &PathBuf> {

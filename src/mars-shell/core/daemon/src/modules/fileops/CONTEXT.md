@@ -22,8 +22,11 @@ verbs, job states and rows: `serving/CONTEXT.md`.
   item through its folder fd right before and goes on only if `same_item`, else `changed` and
   kept (no print, as from an older journal: kept too). A trash checks before writing its info
   file and again after its batch is synced, just before the rename (`changed_since_checked`),
-  so an item saved under the name during the sync stays. Retries and continues keep the prints.
-  They skip a source only when it is not found: one that can't be looked at runs and gets its problem.
+  so an item saved under the name during the sync stays.
+  Retries and continues keep the prints. They skip a source only when it is not found or its
+  folder is a file now: one that can't be looked at runs and gets its problem. The skip comes
+  before `archive_edits::routed`, so a retry never edits an archive that took a folder's name;
+  only an extract keeps such sources, since they are inside its archive.
 - Jobs of a `picker-` window (`Job::shown_by_its_picker`) post no end note and aren't kept
   until dismissed: the picker shows their problems (ui `JobEnds.trouble`).
 - Jobs of every kind (copy, move, duplicate, link, trash, delete, undo, restore, purge, empty,
