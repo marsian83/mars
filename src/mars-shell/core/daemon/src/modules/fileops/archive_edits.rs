@@ -220,7 +220,9 @@ pub(super) fn admitted(request: &Request) -> Result<Option<Lane>, CmdError> {
     }
     plan::writable(archive.parent().unwrap_or(Path::new("/")))?;
     for source in &request.sources {
-        rustix::fs::lstat(source).map_err(|_| not_there(source))?;
+        if rustix::fs::lstat(source).is_err() && !request.retrying {
+            return Err(not_there(source));
+        }
         if archive.starts_with(source) {
             return Err(CmdError::new(
                 "into_itself",

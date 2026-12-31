@@ -35,6 +35,7 @@ mod restoring;
 mod serving;
 mod staging;
 mod summary;
+mod trash_batches;
 mod trashed;
 mod tree_copy;
 mod tree_move;
@@ -89,6 +90,8 @@ mod tests;
 mod together_tests;
 #[cfg(test)]
 mod trash_batch_tests;
+#[cfg(test)]
+mod trash_room_tests;
 #[cfg(test)]
 mod trash_tests;
 #[cfg(test)]

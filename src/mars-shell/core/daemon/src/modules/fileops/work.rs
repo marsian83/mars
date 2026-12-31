@@ -14,7 +14,7 @@ use super::super::files::archive::unlocked::Unlocked;
 use super::super::files::mime::MimeDb;
 #[cfg(test)]
 use super::super::files::trash::TrashPlace;
-use super::super::files::trash::{self, MountTable, Trashed, Untrashable, Usable};
+use super::super::files::trash::{self, InfoFileRoom, MountTable, Trashed, Untrashable, Usable};
 use super::clash_list::{self, Answers, Clash};
 use super::job::{
     Answer, Halt, ItemError, JobId, LandedAs, Phase, Problem, ProblemCode, Request, Settled,
@@ -70,13 +70,17 @@ pub(super) struct Work {
     pub undoing: Option<Arc<UndoPlan>>,
     pub runtime: Option<Handle>,
     pub unlocked: Unlocked,
+    pub info_files: InfoFileRoom,
     mounts: OnceCell<MountTable>,
     chosen: OnceCell<HashMap<PathBuf, Fingerprint>>,
     #[cfg(test)]
-    trashes_into: Option<TrashPlace>,
+    trashes_into: Option<TrashPlaceOf>,
     #[cfg(test)]
     at_trash_step: Option<Box<dyn Fn() + Send>>,
 }
+
+#[cfg(test)]
+type TrashPlaceOf = Box<dyn Fn(&Path) -> TrashPlace + Send>;
 
 pub(super) struct Controls {
     pub stop: StopFlag,
@@ -108,6 +112,7 @@ impl Work {
             undoing: None,
             runtime: None,
             unlocked: Unlocked::default(),
+            info_files: InfoFileRoom::default(),
             mounts: OnceCell::new(),
             chosen: OnceCell::new(),
             #[cfg(test)]
@@ -130,6 +135,12 @@ impl Work {
     }
 
     #[must_use]
+    pub(super) fn sharing_info_files(mut self, info_files: InfoFileRoom) -> Work {
+        self.info_files = info_files;
+        self
+    }
+
+    #[must_use]
     pub(super) fn for_job(
         mut self,
         journal: Option<(PathBuf, f64)>,
@@ -142,8 +153,17 @@ impl Work {
 
     #[cfg(test)]
     #[must_use]
-    pub(super) fn trashing_into(mut self, place: TrashPlace) -> Work {
-        self.trashes_into = Some(place);
+    pub(super) fn trashing_into(self, place: TrashPlace) -> Work {
+        self.trashing_each_into(move |_| place.clone())
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(super) fn trashing_each_into(
+        mut self,
+        place_of: impl Fn(&Path) -> TrashPlace + Send + 'static,
+    ) -> Work {
+        self.trashes_into = Some(Box::new(place_of));
         self
     }
 
@@ -159,6 +179,12 @@ impl Work {
     pub(super) fn calling_at_trash_step(mut self, hook: impl Fn() + Send + 'static) -> Work {
         self.at_trash_step = Some(Box::new(hook));
         self
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(super) fn pause_gate(&self) -> PauseGate {
+        self.pause.clone()
     }
 
     pub(super) fn print_of_chosen(&self, source: &Path) -> Option<&Fingerprint> {
@@ -185,8 +211,8 @@ impl Work {
         path: &Path,
     ) -> Result<Usable, Untrashable> {
         #[cfg(test)]
-        if let Some(place) = &self.trashes_into {
-            return trash::usable_in(place.clone(), path);
+        if let Some(place_of) = &self.trashes_into {
+            return trash::usable_in(place_of(path), path);
         }
         trash::usable_place(path, table)
     }

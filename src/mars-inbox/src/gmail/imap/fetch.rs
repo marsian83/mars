@@ -1,10 +1,11 @@
 use std::sync::LazyLock;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use async_imap::error::Error as ImapError;
 use async_imap::imap_proto::{Response, Status};
 
 use super::Row;
+use super::refused::Declined;
 use super::session::{Session, bounded};
 
 pub(crate) const OUTLINE: &str =
@@ -49,10 +50,8 @@ pub(crate) async fn fetch(
                 outcome,
             } if *tag == asked => {
                 if *status != Status::Ok {
-                    bail!(
-                        "fetching: {}",
-                        outcome.information.as_deref().unwrap_or("refused")
-                    );
+                    let said = outcome.information.as_deref().unwrap_or("refused");
+                    return Err(Declined(format!("fetching: {said}")).into());
                 }
                 return Ok(rows);
             }

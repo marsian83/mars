@@ -76,10 +76,30 @@ with an app password. A thread is a chat, a mail a message.
 - `FIRST_THREADS` inbox threads are kept from the first look; later ones come as they arrive.
   `Tail` holds the newest `MOST` inbox mails (an inbox nobody archives holds tens of
   thousands). The first search of a run asks for the whole inbox; later ones for
-  `UID floor:*`, the tail's lowest, and for the whole inbox again once the tail is shorter than
-  `REFILL_BELOW` with older mails left out. A UID range ending in `*` always takes in the newest
+  `UID floor:*`, where the floor lies `SPARE` mails below the tail, so a mail that moves up
+  into it is known at once. When fewer than `MOST` are left above the floor, the same look
+  searches the whole inbox again: once per `SPARE` mails lost, not at each. A UID range ending in `*` always takes in the newest
   mail, even one below its start, so what is below the floor is dropped from the answer. A mail
-  pushed past the window has not left the inbox. The first look tells the shell to list again every `SHOWN_EVERY` threads.
+  pushed past the window has not left the inbox, and is still told in the look that pushes it out, so
+  what changed in it meanwhile is not missed. The first look tells the shell to list again every `SHOWN_EVERY` threads.
+- What left the inbox stays in `Tail.left` until its thread was looked at, so a refusal or a
+  dropped line can't make it forgotten.
+- `Refusals`: a search or fetch Gmail answers with NO or BAD (`imap::Declined`) ends the look at
+  that one thread, not the whole look. The thread goes into meta `refused threads` (`thread:uid`,
+  the uid being `arrived_after` at the first refusal, so its new mail still notifies) before
+  `modseq` moves on, and once more after the drafts, whose threads may be outside the inbox. It is
+  asked about once per look, and is forgotten once a look at it succeeds. The look
+  still ends in the refusal, so `serve` tries again after `RETRY_AFTER` to `RETRY_AFTER_LONGEST`.
+  More than `MOST` refusals in one look mean Gmail refuses in general: the look's place is not
+  saved and the whole look is done again later. A refusal never takes a thread out of the store.
+  When Gmail refuses a thread's missing mails together they are fetched one by one, the newest
+  first, so the good ones are kept once and not downloaded again at every try. After
+  `REFUSED_IN_A_ROW` it is Gmail holding back, not one sick mail, and the rest is left for the
+  next look; so is the one by one of the threads after it (`Gm.holding_back`), until a mail
+  comes through again. A refused mail or draft holds up nothing else of its thread: unread count, labels
+  and what left it are brought up to date first, unless nothing of the thread is kept yet.
+- `look` answers `Ok(Some(refusal))` when only some threads were refused. `serve` then still reads
+  whom you wrote to when that is due; after an `Err` it asks Gmail for nothing more.
 - A mail is known by its Message-ID, whatever UIDs Gmail gives it, so a first look cut short
   goes on where it stopped instead of fetching every mail again; the list fills in as it goes.
 - Meta `newest uid`: a mail above it is new, one below it only changed (an old thread
@@ -96,8 +116,20 @@ with an app password. A thread is a chat, a mail a message.
   again, `REREAD_EVERY` per exchange, each batch its own job so what the shell asks goes in
   between; only their text (`REREAD_BYTES`), not attachments. A thread opened meanwhile is
   read again whole as it opens.
+- `mark_seen` (opening a thread, "Mark as read") puts \Seen on the whole thread: one search, one
+  change. Only for a thread in `refused threads` it asks for the headers too and leaves out the
+  mails the store doesn't hold: nobody saw them, so they stay unread, on the phone too, and notify
+  once they come. If Gmail refuses those headers, nothing is marked. Such a thread still counts as
+  unread after it was opened. The shell does not ask again for that: it sets its own count to 0 as
+  it sends MarkRead, and only a new message or opening the thread anew raises it, never the count
+  the daemon tells meanwhile.
+- A mail Gmail refused in a look that was not saved (more than `MOST` refusals, a lost line) is not
+  known as refused, and neither is one it answered with an empty body: opening marks those read.
 - `change_newest`: marking a thread unread marks its last mail. `uids_of` expects one UID in
   All Mail unless Gmail holds a copy twice.
+- Tests of a whole look use `stand_in::signed_in`: a `Gm` whose working connection
+  ends in a made-up mailbox. Built for tests, `imap/wire.rs` is a pipe in memory and never dials. No mail in it is Primary, so no test ever sends a
+  notification to the desktop it runs on.
 
 ## Reading a mail (`mail.rs`, `quote.rs`, `layout.rs`)
 
@@ -204,6 +236,12 @@ with an app password. A thread is a chat, a mail a message.
   each, in a few exchanges however many there are (a thread looked at whole takes four). A
   thread is looked at whole once it is opened (`want`), asked about once a run: a thread the
   store holds whole stays so, the changes look sees to that.
+- A found thread Gmail refuses while it is looked at whole goes into `refused threads`
+  (`Refusals::add_found`), wherever it is: `shallow` is off by then, so opening it again would
+  not ask. It leaves the list as any other does, once a look at it succeeds or finds it gone; while
+  Gmail refuses it, it stays. Found threads are added only while fewer than `MOST_WITH_FOUND`
+  threads wait, so that they alone never make a look go over `MOST`. One that finds no room stays
+  as it is until something in it changes.
 - One search brings: one search, one fetch of where the newest found mails are, one fetch of
   the newest of each new thread, one search of which are in Primary. A search finds every mail
   of a long thread, hence `MAILS_PER_THREAD`. A thread is partly here when some mails came

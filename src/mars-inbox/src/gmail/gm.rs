@@ -1,7 +1,7 @@
 use crate::lock::lock;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -54,6 +54,7 @@ pub(crate) struct Gm {
     pub(super) fresh: Mutex<HashMap<String, HashSet<String>>>,
     pub(super) want: Notify,
     pub(super) arrived_after: AtomicU32,
+    pub(super) holding_back: AtomicBool,
     pub(super) drafts: Mutex<u32>,
     pub(super) labels_listed: Mutex<Option<Instant>>,
     pub(super) signed_in: Notify,
@@ -80,6 +81,7 @@ impl Gm {
             fresh: Mutex::default(),
             want: Notify::new(),
             arrived_after: AtomicU32::new(u32::MAX),
+            holding_back: AtomicBool::new(false),
             drafts: Mutex::new(0),
             labels_listed: Mutex::new(None),
         }

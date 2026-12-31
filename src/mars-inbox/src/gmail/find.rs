@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use anyhow::Result;
 use log::warn;
 
-use super::imap::{self, Folders, Row, Session, uid_set};
-use super::sync::{Arrival, keep, look_at_thread};
+use super::imap::{self, Declined, Folders, Row, Session, uid_set};
+use super::sync::{Arrival, Refusals, keep, look_at_thread};
 use super::{Gm, drafts, labels, reading};
 use crate::store::{Chat, ChatFacts};
 
@@ -170,7 +170,10 @@ pub(super) async fn look_wanted(gm: &Gm) {
         };
         let looked = gm
             .with_session(async |session, _| {
-                look_at_thread(gm, session, thread, Arrival::Found).await
+                match look_at_thread(gm, session, thread, Arrival::Found).await {
+                    Err(e) if e.is::<Declined>() && Refusals::add_found(gm, thread)? => Ok(()),
+                    looked => looked,
+                }
             })
             .await;
         if let Err(e) = looked {

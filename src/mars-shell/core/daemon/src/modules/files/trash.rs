@@ -12,6 +12,7 @@ pub(crate) use crate::util::mount_table::mounts;
 use crate::util::wire_path;
 
 mod folders;
+mod info_file_room;
 mod mount_list;
 mod places;
 mod recording;
@@ -19,8 +20,9 @@ mod usable;
 
 pub(crate) use crate::util::free_name::{LONGEST_NAME_BYTES, cut_to_fit};
 pub(crate) use folders::{home_trash, own_drive_trash, trash_folder_if_present};
+pub(crate) use info_file_room::InfoFileRoom;
 pub(crate) use places::{DriveTrash, MountTable, TrashPlace};
-pub(crate) use recording::{Recorded, TRASHED_TOGETHER, made_durable, recorded};
+pub(crate) use recording::{NotMoved, Recorded, made_durable, recorded};
 #[cfg(test)]
 pub(crate) use usable::usable_in;
 pub(crate) use usable::{Untrashable, Usable, usable_place};

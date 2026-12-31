@@ -21,8 +21,13 @@ verbs, job states and rows: `serving/CONTEXT.md`.
   `Fingerprint` (`Request::print_the_chosen_items`, `prints`, journaled); `removing` reads the
   item through its folder fd right before and goes on only if `same_item`, else `changed` and
   kept (no print, as from an older journal: kept too). A trash checks before writing its info
-  file and again after its batch is synced, just before the rename (`changed_since_checked`),
-  so an item saved under the name during the sync stays. Retries and continues keep the prints.
+  file and again right before every rename (`Recorded::moved_in_unless`; a taken name or a swept
+  info file means a second sync and a second rename), so an item saved under the name during a
+  sync stays. One with no Trash is checked again before it is offered for deleting for good.
+  Retries and continues keep the prints. They skip a source only when it is not found or its
+  folder is a file now: one that can't be looked at runs and gets its problem. The skip comes
+  before `archive_edits::routed`, so a retry never edits an archive that took a folder's name;
+  only an extract keeps such sources, since they are inside its archive.
 - Jobs of a `picker-` window (`Job::shown_by_its_picker`) post no end note and aren't kept
   until dismissed: the picker shows their problems (ui `JobEnds.trouble`).
 - Jobs of every kind (copy, move, duplicate, link, trash, delete, undo, restore, purge, empty,
@@ -266,8 +271,8 @@ EROFS too (`read_only`). Reruns: `serving/CONTEXT.md`.
   `files::trash::restored`, which checks `same_item` itself.
 - What the job made and the undo sends to the Trash goes in the Trash job's batches
   (`putting_aside.rs`): info files written ahead and synced together, each item checked
-  `unchanged` once before and again right before its rename. Every other kind of undo item ends
-  the batch first, so order is kept; pause and cancel still act between two items.
+  `unchanged` once before and again right before its rename. Every other kind of undo item waits
+  for the made ones before it, so order is kept; pause and cancel still act between two items.
 - Move back is `renameat2(NOREPLACE)` to the recorded path; `EXDEV` goes back through
   `tree_move` (only when it kept its name on arrival). Copies that can't go to the Trash stay;
   only the delete-for-good token removes them. Undo asks for the Trash through
@@ -296,7 +301,7 @@ EROFS too (`read_only`). Reruns: `serving/CONTEXT.md`.
   `Contents::TooMany` and uses none of the room; an item that isn't placed gives its room back.
   Moves have no room and list nothing (their undo never deletes). An entry added once the folder
   has its name is never counted as made.
-- A trash job goes in batches (`removing::trash_all`, files/CONTEXT.md "Durability"): one
+- Trash and undo go in batches (`trash_batches.rs`, files/CONTEXT.md "Durability"): one
   `checkpoint` per batch; renames, problems and undo items keep source order; a halt removes the
   unmoved items' info files. Its place comes from `Work::usable_trash_in` (`trashing_into`).
 - One way to delete what couldn't go to the Trash: `removing::refused_trash` makes the problem

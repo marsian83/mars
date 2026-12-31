@@ -1,12 +1,12 @@
 use std::ffi::OsStr;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rustix::fs::AtFlags;
 use rustix::io::Errno;
 
-use super::super::files::trash::{self, Untrashable};
+use super::super::files::trash::{self, NotMoved, Untrashable};
 use super::job::{Halt, ItemError, ProblemCode};
+use super::trash_batches::{FirstStep, trashed_in_batches};
 use super::undo::{Removal, Undoable};
 use super::walking::Folder;
 use super::work::Work;
@@ -158,98 +158,54 @@ fn not_the_chosen_item(work: &Work, path: &Path, now: &Fingerprint) -> Option<&'
     }
 }
 
-enum Step {
-    Skipped,
+enum Stays {
+    GoneSinceTheLastTry,
     NotChosen(&'static str),
     Refused(Untrashable),
-    Recorded(trash::Recorded),
-    Unrecorded(io::Error),
-}
-
-impl Step {
-    fn recorded(&mut self) -> Option<&mut trash::Recorded> {
-        match self {
-            Step::Recorded(recorded) => Some(recorded),
-            _ => None,
-        }
-    }
 }
 
 pub(super) fn trash_all(work: &Work) -> Result<(), Halt> {
     let table = trash::MountTable::read();
-    let mut left = work.request.sources.as_slice();
-    while !left.is_empty() {
-        work.checkpoint()?;
-        let mut batch = recorded_batch(work, &table, left);
-        trash::made_durable(batch.iter_mut().filter_map(|(_, step)| step.recorded()));
-        let mut done = 0;
-        for (path, step) in batch {
-            if work.is_held_up() {
-                break;
-            }
-            settled(work, path, step)?;
-            done += 1;
+    trashed_in_batches(
+        work,
+        &work.request.sources,
+        |path| first_step(work, &table, path),
+        |path, step| settled(work, path, step),
+    )
+}
+
+fn first_step(work: &Work, table: &trash::MountTable, path: &Path) -> FirstStep<Stays> {
+    match Fingerprint::read(path) {
+        Err(Errno::NOENT) if work.request.retrying => {
+            return FirstStep::Stays(Stays::GoneSinceTheLastTry);
         }
-        left = &left[done..];
-    }
-    Ok(())
-}
-
-fn recorded_batch<'paths>(
-    work: &Work,
-    table: &trash::MountTable,
-    paths: &'paths [PathBuf],
-) -> Vec<(&'paths Path, Step)> {
-    let mut batch = Vec::new();
-    for path in paths.iter().take(trash::TRASHED_TOGETHER) {
-        let step = first_step(work, table, path);
-        let unrecorded = matches!(step, Step::Unrecorded(_));
-        batch.push((path.as_path(), step));
-        if unrecorded {
-            break;
-        }
-    }
-    batch
-}
-
-fn read_through_its_folder(path: &Path) -> Result<Fingerprint, Errno> {
-    Folder::holding(path).and_then(|(folder, name)| Fingerprint::read_at(&folder, &name))
-}
-
-fn first_step(work: &Work, table: &trash::MountTable, path: &Path) -> Step {
-    match read_through_its_folder(path) {
-        Err(_) if work.request.retrying => return Step::Skipped,
         Ok(now) => {
             if let Some(why) = not_the_chosen_item(work, path, &now) {
-                return Step::NotChosen(why);
+                return FirstStep::Stays(Stays::NotChosen(why));
             }
         }
         Err(_) => {}
     }
     match work.usable_trash_in(table, path) {
-        Err(why) => Step::Refused(why),
-        Ok(usable) => {
-            trash::recorded(path, path, &usable).map_or_else(Step::Unrecorded, Step::Recorded)
-        }
+        Err(why) => FirstStep::Stays(Stays::Refused(why)),
+        Ok(usable) => FirstStep::recording(path, &usable),
     }
 }
 
-fn settled(work: &Work, path: &Path, step: Step) -> Result<(), Halt> {
+fn settled(work: &Work, path: &Path, step: FirstStep<Stays>) -> Result<(), Halt> {
     work.progress.set_current(name_text(path));
     match step {
-        Step::Skipped => {}
-        Step::NotChosen(why) => left_as_it_is(work, path, why),
-        Step::Refused(why) => refused_trash(
-            work,
-            path,
-            &why,
-            Fingerprint::read(path).ok().map(Removal::Whole),
-        ),
-        Step::Recorded(recorded) => match changed_since_checked(work, path) {
-            Some(why) => left_as_it_is(work, path, why),
-            None => moved_in(work, path, recorded)?,
-        },
-        Step::Unrecorded(error) => {
+        FirstStep::Stays(Stays::GoneSinceTheLastTry) => {}
+        FirstStep::Stays(Stays::NotChosen(why)) => left_as_it_is(work, path, why),
+        FirstStep::Stays(Stays::Refused(why)) => {
+            let now = Fingerprint::read(path).ok();
+            match now.and_then(|now| not_the_chosen_item(work, path, &now)) {
+                Some(changed) => left_as_it_is(work, path, changed),
+                None => refused_trash(work, path, &why, now.map(Removal::Whole)),
+            }
+        }
+        FirstStep::Recorded(recorded) => moved_in(work, path, recorded)?,
+        FirstStep::Unrecorded(error) => {
             work.noted(path, Err(ItemError::from(error)))?;
             work.journal_finished(path);
         }
@@ -259,19 +215,16 @@ fn settled(work: &Work, path: &Path, step: Step) -> Result<(), Halt> {
 }
 
 fn moved_in(work: &Work, path: &Path, recorded: trash::Recorded) -> Result<(), Halt> {
-    let moved = recorded
-        .moved_in()
-        .map(|trashed| work.undoable(Undoable::Trashed(trashed)))
-        .map_err(ItemError::from);
-    work.noted(path, moved)?;
+    match recorded.moved_in_unless(|now| not_the_chosen_item(work, path, now)) {
+        Ok(trashed) => work.undoable(Undoable::Trashed(trashed)),
+        Err(NotMoved::Unwanted(why)) => {
+            left_as_it_is(work, path, why);
+            return Ok(());
+        }
+        Err(NotMoved::Failed(error)) => work.noted(path, Err(ItemError::from(error)))?,
+    }
     work.journal_finished(path);
     Ok(())
-}
-
-fn changed_since_checked(work: &Work, path: &Path) -> Option<&'static str> {
-    read_through_its_folder(path)
-        .ok()
-        .and_then(|now| not_the_chosen_item(work, path, &now))
 }
 
 fn left_as_it_is(work: &Work, path: &Path, why: &str) {
