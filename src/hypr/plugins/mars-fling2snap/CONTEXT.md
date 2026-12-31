@@ -48,7 +48,8 @@ default to the system's `THROW` feel (0.36 / 0.88), compiled in from `feels.json
    original resets them), compute the release velocity at `Clock::now()`, stop sampling.
    A drag that was not a move of the held window, or that pulled a tiled window out,
    gets velocity 0.
-5. Original `dragEnd` (ends with `setTargetGeom(position)`; may add the window to a group).
+5. Original `dragEnd` (ends with `setTargetGeom(position)`; may add the window to a group, and mars-float
+   may put it in a half from the controller's `ended`, tagged `HALF_TAG`: then nothing is thrown).
 6. After: `liftEnd` (or `liftForget` if the window is gone), then, only if the window is
    still `throwable()`, `aim()` on its outer box and allowed area. Drop: nothing. Glide or
    park: `glide()` sets the logical box at the rest at once and springs the on-screen

@@ -5,6 +5,7 @@
 #include "park.hpp"
 #include "spring.hpp"
 #include "track.hpp"
+#include "mars_hypr/float_place.hpp"
 #include "mars_hypr/hooks.hpp"
 #include "mars_hypr/motion.hpp"
 #include "mars_hypr/version.hpp"
@@ -104,12 +105,16 @@ namespace mars_fling2snap {
             park(w, AIM.spot);
     }
 
+    bool placedInHalf(const PHLWINDOW& w) {
+        return w->m_ruleApplicator->m_tagKeeper.isTagged(mars_hypr::float_place::HALF_TAG, true);
+    }
+
     void afterRelease(const SRelease& release) {
         if (Desktop::View::validMapped(release.window))
             liftEnd(release.window);
         else
             liftForget(release.window);
-        if (throwable(release.window))
+        if (throwable(release.window) && !placedInHalf(release.window))
             throwWindow(release.window, release.velocity);
     }
 

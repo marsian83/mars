@@ -40,7 +40,8 @@ namespace mars_fling2snap {
 
         struct SLift {
             PHLWINDOWREF window;
-            Vector2D     grab        = {};
+            Vector2D     grab        = {}; // in a window of `size`: mars-float gives one its own size back mid-drag
+            Vector2D     size        = {};
             double       scale       = 1;
             double       velocity    = 0;
             double       goal        = 1;
@@ -216,7 +217,8 @@ namespace mars_fling2snap {
         }
 
         Vector2D pivotOf(const SLift& lift, const PHLWINDOW& w) {
-            return drawnMainBox(w).pos() + lift.grab;
+            const CBox MAIN = drawnMainBox(w);
+            return MAIN.pos() + Vector2D{lift.grab.x * MAIN.w / lift.size.x, std::min(lift.grab.y, MAIN.h)};
         }
 
         CBox scaledAbout(const CBox& box, const Vector2D& pivot, double scale) {
@@ -498,6 +500,7 @@ namespace mars_fling2snap {
             lift = &lifting.lifts.back();
         }
         lift->grab = (grabGlobal - MAIN.pos()).clamp({0, 0}, MAIN.size());
+        lift->size = MAIN.size();
         lift->peak = std::max(sc<double>(cfg.lift->value()), 1.0);
         lift->goal = lift->peak;
         if (lift->drawn.empty())
