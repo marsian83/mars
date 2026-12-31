@@ -53,8 +53,8 @@ namespace mars_float {
             g_stepped.push_back({.window = w, .box = goalBox(w)});
     }
 
-    bool whereItStepped(const PHLWINDOW& w) {
-        return std::ranges::any_of(g_stepped, [&](const SStepped& s) { return s.window == w && s.box == goalBox(w); });
+    bool whereItStepped(const PHLWINDOW& w, const CBox& box) {
+        return std::ranges::any_of(g_stepped, [&](const SStepped& s) { return s.window == w && s.box == box; });
     }
 
     void carryStep(const PHLWINDOW& w, const CBox& from, const CBox& to) {

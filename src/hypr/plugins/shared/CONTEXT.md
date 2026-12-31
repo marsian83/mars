@@ -134,6 +134,9 @@ Neither calls into the other. All of it, for when one of them changes:
   (`float_place.hpp`), and mars-float leaves its place alone. Both keep its top in reach (`top_in_reach.hpp`), so the window stays where the card was.
 - A window whose card was minimized gets Hyprland's own `window.minimize` event as it opens, which
   mars-float answers as it does a taskbar's request.
+- A window in a half or a quarter carries the tag `HALF_TAG` (`float_place.hpp`). A new window of its app
+  steps from where the app's windows go, not from the half, card and window alike. mars-fling2snap
+  reads it too: a drag that ends in a half is not a throw.
 
 ## Pinching into the overview (`pinch.hpp`)
 

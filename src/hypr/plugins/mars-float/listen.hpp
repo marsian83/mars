@@ -33,6 +33,7 @@ namespace mars_float {
         std::vector<SWatched>            watched;
         std::vector<SLater>              due;
         PHLWINDOWREF                     dragged;
+        bool                             resized = false;
         SP<CEventLoopTimer>              dueTimer;
     };
 

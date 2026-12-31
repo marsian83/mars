@@ -42,7 +42,6 @@ namespace mars_float {
 
         constexpr auto   LOOK_EVERY   = std::chrono::milliseconds(30);
         constexpr auto   LONGEST_GROW = std::chrono::seconds(2);
-        constexpr double SAME_PX      = 1.0;
 
         struct SHooks {
             CFunctionHook* setMode    = nullptr;
@@ -132,10 +131,6 @@ namespace mars_float {
                 return box;
             const auto RESERVED = w->getFullWindowReservedArea();
             return CBox{box.pos() + RESERVED.topLeft, box.size() - (RESERVED.topLeft + RESERVED.bottomRight)};
-        }
-
-        bool near(const Vector2D& a, const Vector2D& b) {
-            return std::abs(a.x - b.x) <= SAME_PX && std::abs(a.y - b.y) <= SAME_PX;
         }
 
         bool fillsItsBox(const PHLWINDOW& w) {

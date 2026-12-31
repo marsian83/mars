@@ -1,9 +1,13 @@
 #include "listen.hpp"
+#include "chooser.hpp"
+#include "edge_drag.hpp"
 #include "expected.hpp"
 #include "filled.hpp"
+#include "halves.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
 #include "motion.hpp"
+#include "outline.hpp"
 #include "placement.hpp"
 #include "screens.hpp"
 #include "stacking.hpp"
@@ -23,6 +27,7 @@ namespace mars_float {
             switch (what) {
                 case eLater::ARRIVED:
                     settle(w, eArrival::PLACED);
+                    halves::giveAgain(w);
                     fitToScreen(w);
                     stackArrived(w);
                     break;
@@ -94,7 +99,10 @@ namespace mars_float {
         }
 
         void onClosed(const PHLWINDOW& w) {
+            chooser::cancelFor(w);
+            edge_drag::forget(w);
             rememberPlace(w);
+            halves::closed(w);
             forgetStep(w);
             forgetScreen(w);
             buttons::forget(w);
@@ -103,17 +111,33 @@ namespace mars_float {
         }
 
         void onButton(const IPointer::SButtonEvent& e) {
-            if (e.state != WL_POINTER_BUTTON_STATE_RELEASED)
-                stackPressed(g_pInputManager->getMouseCoordsInternal());
+            if (e.state == WL_POINTER_BUTTON_STATE_RELEASED)
+                return;
+            chooser::cancel();
+            halves::dropMoved();
+            stackPressed(g_pInputManager->getMouseCoordsInternal());
         }
 
         void onDragged() {
-            const auto TARGET    = g_layoutManager->dragController()->target();
-            g_listening->dragged = TARGET ? TARGET->window() : nullptr;
+            const auto& DRAG     = g_layoutManager->dragController();
+            const auto  TARGET   = DRAG->target();
+            const auto  W        = TARGET ? TARGET->window() : nullptr;
+            g_listening->dragged = W;
+            g_listening->resized = W && DRAG->mode() != MBIND_MOVE;
+            if (!W)
+                return;
+            if (g_listening->resized)
+                halves::edgePulled(W);
+            else
+                edge_drag::moved(W);
         }
 
         void onDragEnded() {
-            later(std::exchange(g_listening->dragged, {}).lock(), eLater::PLACED_BY_HAND);
+            const auto W = std::exchange(g_listening->dragged, {}).lock();
+            edge_drag::letGo();
+            if (g_listening->resized && W && W->layoutTarget())
+                halves::edgeLetGo(W);
+            later(W, eLater::PLACED_BY_HAND);
         }
 
         template <typename Fn>
@@ -138,6 +162,7 @@ namespace mars_float {
             events.push_back(bus.window.close.listen(when("a window closing", [](PHLWINDOW w) { onClosed(w); })));
             events.push_back(bus.window.destroy.listen(when("a window going away", [](PHLWINDOWREF w) { unwatch(w); })));
             events.push_back(bus.window.moveToWorkspace.listen(when("a window moving", [](PHLWINDOW w, PHLWORKSPACE) {
+                chooser::cancelFor(w);
                 leaveScreen(w);
                 later(w, eLater::ARRIVED);
             })));
@@ -145,6 +170,7 @@ namespace mars_float {
             events.push_back(bus.window.floating.listen(when("a floating change", [](PHLWINDOW w) { later(w, eLater::FLOATING_CHANGED); })));
             events.push_back(bus.window.urgent.listen(when("an activation", [](PHLWINDOW w) { onActivated(w); })));
             events.push_back(bus.window.active.listen(when("a focus change", [](PHLWINDOW w, Desktop::eFocusReason reason) {
+                chooser::cancelUnless(w);
                 onFocused(w, reason);
                 stackFocused(w, reason);
             })));
@@ -165,10 +191,17 @@ namespace mars_float {
                 if (e.in)
                     stackPressed(g_pInputManager->getMouseCoordsInternal());
             })));
-            events.push_back(bus.input.keyboard.key.listen(when("a key", [](IKeyboard::SKeyEvent e, Event::SCallbackInfo&) { buttons::onKey(e); })));
+            events.push_back(bus.input.keyboard.key.listen(when("a key", [](IKeyboard::SKeyEvent e, Event::SCallbackInfo& info) {
+                buttons::onKey(e);
+                edge_drag::onKey(e);
+                info.cancelled |= chooser::onKey(e);
+            })));
             events.push_back(bus.monitor.layoutChanged.listen(when("a screen change", [] { fitEveryWindowLater(); })));
             events.push_back(bus.workspace.moveToMonitor.listen(when("a workspace changing screens", [](PHLWORKSPACE, PHLMONITOR) { fitEveryWindowLater(); })));
             events.push_back(bus.layer.opened.listen(when("a bar or the dock opening", [](PHLLS) { fitPushedLater(); })));
+            events.push_back(bus.layer.closed.listen(when("a bar or the dock closing", [](PHLLS) { halves::refitLater(); })));
+            events.push_back(bus.config.props_refreshed.listen(when("a changed setting", [](bool) { halves::refitLater(); })));
+            events.push_back(bus.workspace.active.listen(when("another workspace", [](PHLWORKSPACE) { chooser::cancel(); })));
             events.push_back(bus.workspace.createdLate.listen(when("a new workspace", [](PHLWORKSPACEREF ws) { followChoice(ws.lock()); })));
             events.push_back(bus.workspace.renamed.listen(when("a renamed workspace", [](PHLWORKSPACEREF ws) { followChoice(ws.lock()); })));
             events.push_back(bus.workspace.removed.listen(when("a removed workspace", [](PHLWORKSPACEREF ws) { forgetWorkspace(ws); })));
@@ -192,6 +225,8 @@ namespace mars_float {
         startLayering();
         listenToEvents(g_listening->events);
         buttons::start();
+        edge_drag::start();
+        chooser::start();
         for (const auto& w : Desktop::windowState()->windows())
             if (w && w->mapped())
                 watch(w);
@@ -203,6 +238,10 @@ namespace mars_float {
         forgetSteps();
         forgetScreens();
         buttons::stop();
+        chooser::stop();
+        edge_drag::stop();
+        outline::stop();
+        halves::clear();
         stopLayering();
         if (g_listening && g_listening->dueTimer)
             g_pEventLoopManager->removeTimer(g_listening->dueTimer);

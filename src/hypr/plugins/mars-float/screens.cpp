@@ -1,4 +1,5 @@
 #include "screens.hpp"
+#include "halves.hpp"
 #include "listen.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
@@ -15,8 +16,6 @@ namespace mars_float {
 
     namespace {
 
-        constexpr double SAME_PX        = 1.0;
-        constexpr double APP_RESIZE_PX  = 32.0;
         constexpr double SAME_SHOWN_PX2 = 1.0;
 
         struct SScreen {
@@ -66,16 +65,8 @@ namespace mars_float {
             return IT == g_seen.end() ? nullptr : &*IT;
         }
 
-        bool near(const Vector2D& a, const Vector2D& b, double px) {
-            return std::abs(a.x - b.x) <= px && std::abs(a.y - b.y) <= px;
-        }
-
         bool samePlace(const CBox& a, const CBox& b) {
-            return near(a.pos(), b.pos(), SAME_PX) && near(a.size(), b.size(), SAME_PX);
-        }
-
-        bool leftAt(const CBox& box, const CBox& given) {
-            return near(box.pos(), given.pos(), SAME_PX) && near(box.size(), given.size(), APP_RESIZE_PX);
+            return near(a.pos(), b.pos()) && near(a.size(), b.size());
         }
 
         bool leftWhereItWasPushed(const SSeen& seen, const CBox& box) {
@@ -97,7 +88,7 @@ namespace mars_float {
             const auto OVER    = State::monitorState()->query().vec(SENT_TO).run();
             const auto SHIFTED = OVER ? SENT_TO - OVER->m_position + now.origin : SENT_TO;
             const auto AT      = goalBox(w).pos();
-            return !near(AT, SENT_TO, SAME_PX) && !near(AT, SHIFTED, SAME_PX);
+            return !near(AT, SENT_TO) && !near(AT, SHIFTED);
         }
 
         double shown(const CBox& box, const CBox& area) {
@@ -176,6 +167,7 @@ namespace mars_float {
             forget(w->windowTarget());
         if (!followed(w)) {
             forget(w->layoutTarget());
+            halves::forget(w);
             return;
         }
         const auto NOW = screenOf(w);
@@ -194,6 +186,10 @@ namespace mars_float {
             seen->screen = *NOW;
             return;
         }
+        if (!isMinimized(w) && halves::refit(w)) {
+            *seen = {.target = seen->target, .screen = *NOW};
+            return;
+        }
         if (seen->spot && !seen->filled && !isMinimized(w) && movedSinceSent(w, *seen->spot, *NOW))
             seen->spot.reset();
         if (seen->screen != *NOW || seen->spot)
@@ -202,6 +198,7 @@ namespace mars_float {
     }
 
     void leaveScreen(const PHLWINDOW& w) {
+        halves::carried(w);
         auto* seen = seenOf(w);
         if (!seen || seen->spot || isFullscreen(w) || g_layoutManager->dragController()->target() == w->layoutTarget())
             return;
@@ -220,6 +217,7 @@ namespace mars_float {
             if (s.home || s.tile)
                 if (const auto TARGET = s.target.lock())
                     later(TARGET->window(), eLater::SCREEN_CHANGED);
+        halves::refitLater();
     }
 
     void parkOnScreen(const PHLWINDOW& w) {
@@ -235,6 +233,7 @@ namespace mars_float {
         fitToScreen(w);
         if (auto* seen = seenOf(w))
             seen->spot.reset();
+        halves::giveAgain(w);
     }
 
     void placedByHand(const PHLWINDOW& w) {

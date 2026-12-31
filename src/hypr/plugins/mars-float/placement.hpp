@@ -8,7 +8,7 @@ namespace mars_float {
 
     bool floatsOnItsOwn(const PHLWINDOW& w);
     void placeArrival(const PHLWINDOW& w);
-    bool whereItStepped(const PHLWINDOW& w);
+    bool whereItStepped(const PHLWINDOW& w, const CBox& box);
     void carryStep(const PHLWINDOW& w, const CBox& from, const CBox& to);
     void forgetStep(const PHLWINDOW& w);
     void forgetSteps();

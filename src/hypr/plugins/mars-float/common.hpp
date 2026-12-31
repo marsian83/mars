@@ -5,6 +5,8 @@
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/ipc/s2/S2.hpp>
+#include <hyprland/src/config/values/types/BoolValue.hpp>
+#include <hyprland/src/config/values/types/ColorValue.hpp>
 #include <hyprland/src/config/values/types/StringValue.hpp>
 #include <hyprland/src/config/shared/actions/ConfigActions.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
@@ -36,6 +38,7 @@
 #include "mars_hypr/guard.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -59,6 +62,10 @@ namespace mars_float {
 
     inline struct SConfig {
         SP<Config::Values::CStringValue> workspaces;
+        SP<Config::Values::CBoolValue>   edges;
+        SP<Config::Values::CColorValue>  accent;
+        SP<Config::Values::CColorValue>  bg;
+        SP<Config::Values::CColorValue>  fg;
     } cfg;
 
     void disableAfterError(const char* where, const char* what) noexcept;
@@ -109,6 +116,18 @@ namespace mars_float {
 
     inline bool whollyIn(const CBox& box, const CBox& area) {
         return box.x >= area.x && box.y >= area.y && box.x + box.w <= area.x + area.w && box.y + box.h <= area.y + area.h;
+    }
+
+    inline constexpr double SAME_PX       = 1.0;
+    inline constexpr double APP_RESIZE_PX = 32.0;
+
+    inline bool near(const Vector2D& a, const Vector2D& b, double px = SAME_PX) {
+        return std::abs(a.x - b.x) <= px && std::abs(a.y - b.y) <= px;
+    }
+
+    // Apps round their size to a grid, so a window is still where it was put with a slightly other size.
+    inline bool leftAt(const CBox& box, const CBox& given) {
+        return near(box.pos(), given.pos()) && near(box.size(), given.size(), APP_RESIZE_PX);
     }
 
     inline std::vector<PHLWINDOW> windowsOn(const PHLWORKSPACE& ws) {

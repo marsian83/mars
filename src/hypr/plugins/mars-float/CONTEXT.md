@@ -171,6 +171,42 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
 - `g_modes` is changed before a workspace leaves Floating, so what `keepFrontOnly` unfills there takes
   Hyprland's own path.
 
+## Halves and quarters (`halves.cpp`, `edge_drag.cpp`, `chooser.cpp`)
+
+- **A half is a floating window with a record** (`g_held`), never a tile or a fullscreen mode.
+  Whether it still is one is asked, not announced: a window no longer at the box it was given (within
+  a pixel, 32 px for an app that rounds its size) was moved, and `dropMoved()` lets it go. A resize
+  keeps it when an inner edge moved, whatever else did: Super and the right button pull a corner. A box
+  Hyprland changed itself (another workspace or screen, tabs made or undone) is marked `carried`
+  first, until the window is laid out again.
+- **The lines belong to the workspace** (`g_splits`), so a quarter and the half beside it always meet.
+  A window that can't be as narrow as its share moves the line for both, if the other can spare it.
+- **The area is `workArea(true)`**, the one a maximized window gets (`float_gaps`), so a half's outer
+  edges are where a maximized window's are.
+- **A record is kept by layout target**, so it is the group's while a window is in tabs. Making or
+  undoing tabs swaps the target: `findAgain()` follows the window that was in front.
+- **Taking a window out of its half rewrites the drag.** Hyprland works out every move from the box and
+  the grab at the drag's start, so `takeOut()` sets those to the window's own size, the grab at the
+  same share of the width.
+- **Any key ends a drag**, but the key event arrives first: Escape is noted (`dismissed`) and the
+  release that follows gives no half.
+- **The chooser's own arrow reaches `onKey` before its shortcut.** So another key ends choosing from a
+  0 ms timer, which the shortcut's `press()` calls off.
+
+## Outlines (`outline.cpp`)
+
+- Each side is its own spring, with the shell's feels for a strip of choices' thumb: the side in the
+  direction of travel runs on `LEAP`, the opposite one on `GATHER`, an axis that doesn't travel on
+  `LEAP`. The bar's `LEAD` and `TRAIL` suit a pill: across half a screen the back edge took half a
+  second. The sides pass their goal (about 13 and 41 px on a 900 px way). A new aim keeps place and
+  speed.
+- The one of a drag is drawn right before the dragged window, so it lies under it and over the rest;
+  the chooser's are over every window.
+- It doesn't cross to another screen: the old one goes, and a new one starts at its edge there.
+- Reduced motion takes the travel away; it still fades.
+- The damage each frame covers everything between where a side was and where it goes: an outline that
+  starts off the screen would otherwise never be asked to draw.
+
 ## State
 
 - `g_modes` (`modes.hpp`): one `SWorkspaceMode` per workspace seen, keyed by the workspace

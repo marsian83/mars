@@ -1,4 +1,5 @@
 #include "windows.hpp"
+#include "halves.hpp"
 #include "listen.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
@@ -154,12 +155,13 @@ namespace mars_float {
     }
 
     void rememberPlace(const PHLWINDOW& w) {
-        if (!w->mapped() || !floatedByMode(w) || !w->isFloating() || isFullscreen(w) || !onFloatingWorkspace(w) || whereItStepped(w) || pushedAside(w))
+        if (!w->mapped() || !floatedByMode(w) || !w->isFloating() || isFullscreen(w) || !onFloatingWorkspace(w))
             return;
+        const auto HOME = halves::homeOf(w);
+        const auto BOX  = HOME.value_or(goalBox(w));
         const auto AREA = usableArea(w);
-        if (!AREA)
+        if (!AREA || whereItStepped(w, BOX) || (!HOME && pushedAside(w)))
             return;
-        const auto BOX = goalBox(w);
         places::remember(w->metadata().appID(), {.offset = BOX.pos() - AREA->pos(), .size = BOX.size()});
     }
 

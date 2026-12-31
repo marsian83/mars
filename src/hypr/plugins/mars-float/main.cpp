@@ -1,11 +1,14 @@
 // mars-float: workspaces chosen in `workspaces` float their windows; off, the plugin listens to nothing but its option.
 #include "common.hpp"
+#include "chooser.hpp"
 #include "expected.hpp"
 #include "filled.hpp"
+#include "halves.hpp"
 #include "listen.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
 #include "motion.hpp"
+#include "outline.hpp"
 #include "places.hpp"
 #include "window_buttons.hpp"
 #include "windows.hpp"
@@ -60,6 +63,9 @@ namespace mars_float {
             dropLater();
             dropExpected();
             buttons::hideAll();
+            chooser::cancel();
+            outline::stop();
+            halves::clear();
             restoreEveryMinimized();
             keepFrontOnlyEverywhere();
         }
@@ -92,6 +98,17 @@ namespace mars_float {
             const auto MONITOR = Desktop::focusState()->monitor();
             const auto WS      = WINDOW ? WINDOW->m_workspace : MONITOR ? MONITOR->getCurrentWorkspace() : nullptr;
             lua_pushboolean(L, WS && !g_broken && modeOf(WS) == eMode::FLOATING);
+            return 1;
+        }
+
+        int luaChoose(lua_State* L) {
+            static constexpr const char* NAMES[] = {"left", "right", "up", "down", nullptr};
+            static constexpr eArrow      GOES[]  = {eArrow::LEFT, eArrow::RIGHT, eArrow::UP, eArrow::DOWN};
+            const auto                   ARROW   = GOES[luaL_checkoption(L, 1, nullptr, NAMES)];
+            bool                         took    = false;
+            if (!g_broken)
+                guarded("choosing a place", [&] { took = chooser::press(ARROW); });
+            lua_pushboolean(L, took);
             return 1;
         }
 
@@ -139,10 +156,18 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     cfg.workspaces = makeShared<Config::Values::CStringValue>("plugin:mars_float:workspaces",
                                                               "workspaces whose windows float: empty for none, * for every one, else a comma list of workspace names", "");
     HyprlandAPI::addConfigValueV2(PHANDLE, cfg.workspaces);
+    cfg.edges = makeShared<Config::Values::CBoolValue>("plugin:mars_float:edges", "dragging a window to a side of the screen gives it a half, a corner a quarter, the bar the whole screen", true);
+    HyprlandAPI::addConfigValueV2(PHANDLE, cfg.edges);
+    cfg.accent = makeShared<Config::Values::CColorValue>("plugin:mars_float:accent", "the outline of where a window would go, the scheme's accent", 0xFFFF8A4C);
+    cfg.bg     = makeShared<Config::Values::CColorValue>("plugin:mars_float:bg", "behind the names on the outlines, the scheme's background", 0xFF121212);
+    cfg.fg     = makeShared<Config::Values::CColorValue>("plugin:mars_float:fg", "the names on the outlines, the scheme's foreground", 0xFFE0E0E0);
+    for (const auto& colour : {cfg.accent, cfg.bg, cfg.fg})
+        HyprlandAPI::addConfigValueV2(PHANDLE, colour);
     mars_hypr::addReducedMotion(PHANDLE, "plugin:mars_float:reduced_motion");
     addLua("minimize", luaMinimize);
     addLua("minimized", luaMinimized);
     addLua("floats", luaFloats);
+    addLua("choose", luaChoose);
     addLua("targets", luaTargets);
 
     g_optionListener = Event::bus()->m_events.config.props_refreshed.listen([](const bool) {

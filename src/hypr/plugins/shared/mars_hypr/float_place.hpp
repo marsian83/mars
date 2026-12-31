@@ -5,7 +5,9 @@
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowMetadata.hpp>
 #include <hyprland/src/desktop/history/WindowHistoryTracker.hpp>
+#include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
+#include <hyprland/src/helpers/TagKeeper.hpp>
 #include <hyprland/src/helpers/math/Math.hpp>
 #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
 
@@ -27,6 +29,9 @@ namespace mars_hypr::float_place {
 
     // on a window while it opens: its launch card was put there by hand, so its spot is chosen
     inline const std::string PLACED_BY_HAND_TAG = "mars-placed-by-hand";
+
+    // on a window that fills a half or a quarter of a floating workspace, which is not a place to remember or throw it from
+    inline const std::string HALF_TAG = "mars-half";
 
     struct SPlace {
         Vector2D offset;
@@ -70,7 +75,7 @@ namespace mars_hypr::float_place {
         for (const auto& ref : HISTORY | std::views::reverse) {
             const auto W = ref.lock();
             if (W && W != arriving && W->mapped() && !W->isHidden() && W->isFloating() && W->metadata().appID() == appClass)
-                return Fullscreen::controller()->isFullscreen(W) ? unfilledSpot : W->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
+                return Fullscreen::controller()->isFullscreen(W) || W->m_ruleApplicator->m_tagKeeper.isTagged(HALF_TAG, true) ? unfilledSpot : W->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
         }
         return std::nullopt;
     }

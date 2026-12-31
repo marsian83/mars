@@ -71,6 +71,19 @@ How it behaves:
 - **The top stays in reach.** A window let go with its top behind the bar comes down to just under
   it, and one let go with its top behind the dock comes up until 40 px of it show. Hanging off a
   side or the bottom is fine, and so is a top that shows on a monitor above.
+- **Halves and quarters.** Drag a window to the left or right edge of the screen and an outline grows
+  out of it over that half; let go and the window fills it. The top or bottom quarter of the edge
+  gives that corner's quarter, and up into the bar maximizes. The outline waits for the pointer to
+  slow down, so crossing to another screen asks for nothing; moving away or Escape takes it back.
+  Windows in halves and quarters keep the gaps tiles have and share their lines: pulling the gap
+  between two (or a border of either) resizes both. They follow the bar, the dock, the gaps and the
+  screen, stay a half when sent to another workspace or screen, and dragged out get their own size
+  back. That size, not the half, is what the app's next window gets.
+- **Choosing a place with the keys.** Hold SUPER+SHIFT and press the arrows: outlines show what would
+  happen, and letting go does it. Left and Right choose a half, and again a two-thirds and a
+  third; Up and Down a quarter, then all of it or the window's own place. Tab goes through the other
+  windows for the other half, last used first, naming both. Moving a window from one half
+  or quarter onto another that is taken swaps the two. Escape, a click or any other key changes nothing.
 - **Minimize.** An app's minimize request (the Wayland `set_minimized`, an X11 iconify, a
   taskbar through `wlr-foreign-toplevel`) hides a floating window on a floating workspace (not one in a group):
   it stays open but is not drawn and takes no input, and focus goes to the window used
@@ -110,7 +123,10 @@ opens, before anything of it was drawn: it never flashes up.
 - `hl.plugin.mars_float.minimized()` answers the minimized windows' addresses, one per line.
 - `hl.plugin.mars_float.floats()` answers whether the workspace in use is a floating one.
   bindings/tiling.lua asks it: there SUPER+` maximizes and restores, since a window tiled there is
-  floated again at once, and SUPER+SHIFT+arrows do nothing.
+  floated again at once, and SUPER+SHIFT+arrows choose a half or a quarter.
+- `hl.plugin.mars_float.choose("left")` (`right`, `up`, `down`) is one press of an arrow in the chooser.
+  While modifiers are held it only shows the outline, and letting one go applies it; with none held it
+  applies at once.
 - `hl.plugin.mars_float.targets("0xADDRESS x,y,w,h\n...")` replaces where each window minimizes
   to: its app's dock icon, in global logical coordinates, one window per line. An empty string
   clears them. The shell calls it whenever the dock's layout changes; answers true.
@@ -122,9 +138,11 @@ listeners, no remembered spots in memory. One listener stays, on Hyprland's conf
 (a reload or an `hl.config` at run time), and compares the option with the last value. While some workspace floats it listens to window open, close,
 move, fullscreen, focus and minimize events, to monitors changing, workspaces changing monitor and the dock opening, to mouse buttons, pointer motion and keys (one
 check each while Super is up), and holds one listener per window for its minimize requests. Nothing runs per frame
-and nothing polls, except while a window is minimizing or coming back: then two render
+and nothing polls, except once a second while the chooser is open, whether its keys are still
+held, and while a window is minimizing or coming back: then two render
 listeners draw it, and they go away when the last such window settles. The window buttons add
-one render listener while they show. Their shaders compile the first time Super is held.
+one render listener while they show, and the outlines two while they do. Their shaders compile the
+first time Super is held or an outline shows.
 
 Four of Hyprland's fullscreen functions are hooked while some workspace floats, and unhooked with
 the listeners. With no filled window or one, they count and call the original. With more, asking
@@ -139,7 +157,9 @@ Set by `window-choices.lua` from Settings > Windows (the loader is
 | Option | Default | |
 |---|---|---|
 | `workspaces` | `""` | which workspaces float: empty for none, `*` for every one but special workspaces, else a comma list of workspace names (`1,3,web`) |
-| `reduced_motion` | `false` | a window fades where it is when it is minimized or comes back, without shrinking or moving; `hypr/motion.lua` sets it while Reduce motion is on |
+| `edges` | `true` | a window dragged to a screen edge takes a half, a quarter or, at the top, all of the screen |
+| `accent`, `bg`, `fg` | | the outline's colour, and its names' background and text: the theme's, set by `mars-float.lua` and again by `mars-theme` when the theme changes |
+| `reduced_motion` | `false` | a window fades where it is when it is minimized or comes back, without shrinking or moving, and outlines fade in place; `hypr/motion.lua` sets it while Reduce motion is on |
 
 ## When something goes wrong
 
@@ -163,6 +183,13 @@ in Hyprland itself; the rest works.
 - `stacking.cpp`: which windows sit over a maximized or fullscreen one.
 - `filled.cpp`: several filled windows on one workspace: the hooks that keep them filled, and what
   follows when another one comes to the front.
+- `part.hpp`: halves and quarters as plain geometry, and what each arrow does. No Hyprland in it;
+  `make test` checks it.
+- `halves.cpp`: which windows are in a half or a quarter, and keeping them there.
+- `edge_drag.cpp`: a window dragged to an edge or out of its half.
+- `chooser.cpp`: SUPER+SHIFT+arrows.
+- `keys.hpp`: which key a key event is.
+- `outline.cpp`: the one or two outlines and their names.
 - `places.cpp`: the remembered spots and their file.
 - `minimize.cpp`: hiding, bringing back, and where focus goes.
 - `motion.cpp`: the minimize animation and the dock icons it aims at.

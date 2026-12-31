@@ -101,6 +101,25 @@ Minimize, fill and close, shown in the top-right corner of the floating window (
 placeholder card (mars-hyprskeleton) under the pointer while Super is held. The shade is the soft dark or light patch under them.
 _Avoid_: title bar, titlebar buttons, window controls
 
+**Half**, **Quarter**:
+A floating window filling one side of the screen, or the top or bottom of a side (mars-float). Those
+on a workspace share their lines, so resizing one resizes its neighbours. A half may be a third or
+two thirds wide.
+_Avoid_: snap (Hyprland's sticking to edges, Settings > Windows), tile (a tiled window), park
+
+**Own place**:
+Where a window sat, and how big, before it took a half or a quarter. It gets it back when it leaves.
+_Avoid_: restore size, original
+
+**Outline**:
+The rounded frame that shows where a window would go before it does, at a screen edge or while
+choosing.
+_Avoid_: preview, ghost, highlight
+
+**Choosing**:
+Holding Super+Shift and pressing arrows to pick a half or a quarter in Floating; letting go applies it.
+_Avoid_: snapping, swapping (what the same keys do to tiles)
+
 **Placeholder card**:
 The glass card that holds the slot where a launched app's window will open until the window
 arrives (mars-hyprskeleton, reserved by mars-core at launch).
