@@ -81,9 +81,15 @@ hl.bind("SUPER + SHIFT + TAB", dsp.focus({ workspace = "e-1" }), { id = "workspa
 
 mars_bind_group("Windows")
 for _, d in ipairs(directions) do
+    -- in Floating it chooses a half or a quarter while the keys are held (mars-float's chooser)
     hl.bind("SUPER + SHIFT + " .. d.arrow, function()
-        if not in_floating() then hl.dispatch(dsp.window.swap({ direction = d.dir })) end
-    end, { id = "window.swap/" .. d.dir, description = "Swap window " .. d.dir, demo = "swap" })
+        if in_floating() then
+            local choose = hl.plugin.mars_float.choose
+            if choose then choose(d.dir) end
+        else
+            hl.dispatch(dsp.window.swap({ direction = d.dir }))
+        end
+    end, { id = "window.swap/" .. d.dir, description = "Swap window " .. d.dir .. ", or choose a half in Floating", demo = "swap" })
 end
 
 -- switcher.lua has what they do; it hears them while it is open, and a held Tab goes on
