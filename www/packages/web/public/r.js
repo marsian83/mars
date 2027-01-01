@@ -93,29 +93,32 @@ function show(id) {
 	}
 }
 
-async function copy(text, shown, button) {
+function copyOnClick(button, text, shown) {
 	const label = button.textContent;
-	try {
-		await navigator.clipboard.writeText(text);
-		button.textContent = "Copied";
-	} catch {
-		const range = document.createRange();
-		range.selectNodeContents(shown);
-		getSelection().removeAllRanges();
-		getSelection().addRange(range);
-		button.textContent = "Selected, now copy";
-	}
-	setTimeout(() => {
-		button.textContent = label;
-	}, 2000);
+	let back;
+	button.addEventListener("click", async () => {
+		try {
+			await navigator.clipboard.writeText(text);
+			button.textContent = "Copied";
+		} catch {
+			const range = document.createRange();
+			range.selectNodeContents(shown);
+			getSelection().removeAllRanges();
+			getSelection().addRange(range);
+			button.textContent = "Selected, now copy";
+		}
+		clearTimeout(back);
+		back = setTimeout(() => {
+			button.textContent = label;
+		}, 2000);
+	});
 }
 
 function showRaw(fragment, kind) {
 	const raw = document.getElementById("raw");
 	raw.textContent = fragment;
 	document.getElementById("raw-why").textContent = rawReasons[kind];
-	const rawCopy = document.getElementById("copy-raw");
-	rawCopy.addEventListener("click", () => copy(fragment, raw, rawCopy));
+	copyOnClick(document.getElementById("copy-raw"), fragment, raw);
 	show("raw-view");
 }
 
@@ -137,8 +140,7 @@ async function main() {
 	}
 	const report = document.getElementById("report");
 	report.textContent = text;
-	const copyButton = document.getElementById("copy");
-	copyButton.addEventListener("click", () => copy(text, report, copyButton));
+	copyOnClick(document.getElementById("copy"), text, report);
 	const shareButton = document.getElementById("share");
 	if (navigator.share) {
 		shareButton.hidden = false;

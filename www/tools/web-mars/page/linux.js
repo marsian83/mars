@@ -9,9 +9,12 @@
   async function controlledByWorker() {
     if (!navigator.serviceWorker) throw new Error('this browser has no service workers');
     await navigator.serviceWorker.register('fs-sw.js');
-    await navigator.serviceWorker.ready;
+    const { active } = await navigator.serviceWorker.ready;
     if (navigator.serviceWorker.controller) return;
-    await new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+    await new Promise((resolve) => {
+      navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
+      active.postMessage({ t: 'claim' });
+    });
   }
 
   async function imageVersion() {

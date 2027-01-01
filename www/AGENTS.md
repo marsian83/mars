@@ -51,6 +51,10 @@ requests get the checks only. To deploy by hand, only when asked, run `bunx wran
 demo in `public/try` included: to check your own work, run `bunx biome check --write PATH...`
 on your files.
 
+Tests, from the repo root: `node --test 'www/tools/web-mars/test/*.test.mjs'` (the demo's page),
+`python3 www/tools/web-mars/test/test_mars_mux.py` (the terminal's mars-mux, compiled with `cc`)
+and `node www/tools/install-report/test.mjs` (the install report page).
+
 ## Keeping it fast
 
 `web:build` ends with `tools/budget.ts`, which fails the build when the page, the scripts it

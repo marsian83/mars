@@ -16,11 +16,14 @@
 #include <termios.h>
 #include <unistd.h>
 
-enum { kSessions = 64, kChunk = 4096 };
+enum { kSessions = 64, kChunk = 4096, kTypedMost = 1 << 20 };
 
 struct session {
     int master;
     pid_t child;
+    char *typed;
+    size_t typed_at;
+    size_t typed_end;
 };
 
 static struct session sessions[kSessions];
@@ -47,6 +50,39 @@ static void send_frame(char type, int id, const void *payload, size_t size)
     write_all(link_fd, head, sizeof head);
     if (size > 0)
         write_all(link_fd, payload, size);
+}
+
+static void type_held(struct session *session)
+{
+    while (session->typed_at < session->typed_end) {
+        ssize_t done = write(session->master, session->typed + session->typed_at, session->typed_end - session->typed_at);
+        if (done > 0)
+            session->typed_at += (size_t)done;
+        else if (done == 0 || errno == EAGAIN)
+            return;
+        else if (errno != EINTR)
+            break;
+    }
+    session->typed_at = session->typed_end = 0;
+}
+
+static void type_into(struct session *session, const char *text, size_t size)
+{
+    size_t held = session->typed_end - session->typed_at;
+    size_t taken = size < kTypedMost - held ? size : kTypedMost - held;
+    if (taken == 0)
+        return;
+    if (held > 0)
+        memmove(session->typed, session->typed + session->typed_at, held);
+    session->typed_at = 0;
+    session->typed_end = held;
+    char *grown = realloc(session->typed, held + taken);
+    if (!grown)
+        return;
+    memcpy(grown + held, text, taken);
+    session->typed = grown;
+    session->typed_end += taken;
+    type_held(session);
 }
 
 static void window_size(const char *text, struct winsize *size)
@@ -91,8 +127,8 @@ static void close_session(int id, int notify)
         kill(sessions[id].child, SIGHUP);
         waitpid(sessions[id].child, NULL, WNOHANG);
     }
-    sessions[id].master = -1;
-    sessions[id].child = 0;
+    free(sessions[id].typed);
+    sessions[id] = (struct session){ .master = -1 };
     if (notify)
         send_frame('X', id, "", 0);
 }
@@ -144,7 +180,7 @@ static void handle(char type, int id, char *payload, size_t size)
         break;
     case 'D':
         if (id < kSessions && sessions[id].master >= 0)
-            write_all(sessions[id].master, payload, size);
+            type_into(&sessions[id], payload, size);
         break;
     case 'R':
         if (id < kSessions && sessions[id].master >= 0) {
@@ -204,7 +240,7 @@ int main(void)
             if (sessions[i].master < 0)
                 continue;
             fds[count].fd = sessions[i].master;
-            fds[count].events = POLLIN;
+            fds[count].events = sessions[i].typed_at < sessions[i].typed_end ? POLLIN | POLLOUT : POLLIN;
             ids[count++] = i;
         }
         if (poll(fds, (nfds_t)count, -1) < 0) {
@@ -213,9 +249,11 @@ int main(void)
             return 1;
         }
         for (int k = 1; k < count; ++k) {
+            int id = ids[k];
+            if (fds[k].revents & POLLOUT)
+                type_held(&sessions[id]);
             if (!(fds[k].revents & (POLLIN | POLLHUP | POLLERR)))
                 continue;
-            int id = ids[k];
             ssize_t got = read(sessions[id].master, buffer, sizeof buffer);
             if (got > 0)
                 send_frame('D', id, buffer, (size_t)got);

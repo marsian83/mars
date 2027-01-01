@@ -98,7 +98,7 @@ export function LauncherAsk() {
 				<div class="flex flex-col gap-0.5 pt-2" aria-live="polite">
 					{row ? (
 						<ResultRow row={row} selected trailing={row.kindName} />
-					) : (
+					) : pending.length > 0 ? null : (
 						<div class="flex items-center gap-3 px-3 py-2.5">
 							<span class="squircle flex size-9 shrink-0 items-center justify-center rounded-[9px] bg-dust/[0.06] text-dust-3">
 								<Icon name="hourglass" size={19} />

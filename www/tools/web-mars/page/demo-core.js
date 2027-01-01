@@ -19,13 +19,6 @@
     return (h >>> 0).toString(16);
   }
 
-  const PAGE_NAMES = {
-    theme: 'Theme', fonts: 'Fonts', sounds: 'Sounds', pointer: 'Pointer', windows: 'Windows', bar: 'Bar & Panels',
-    apps: 'Apps', terminal: 'Terminal', arrangement: 'Arrangement', camera: 'Camera', phones: 'Phones & Tablets',
-    input: 'Keyboard & Mouse', activity: 'Activity', game: 'Play', lock: 'Lock & Sleep', region: 'Date & Language',
-    users: 'Users', about: 'About', shortcuts: 'Shortcuts', commands: 'Commands',
-  };
-
   const APPS = [
     { id: 'app:settings', title: 'Settings', glyph: '󰒓', words: 'settings preferences theme wallpaper colours control', open: ['settings', ''] },
     { id: 'app:store', title: 'Store', glyph: '󰏓', words: 'store apps install software packages', open: ['store', ''] },
@@ -107,6 +100,8 @@
 
   function createDemoCore(data, hooks) {
     const topics = new Map();
+    const pageNames = new Map();
+    for (const { page, title } of data.settingsIndex ?? []) if (!pageNames.has(page)) pageNames.set(page, title);
     const subscribed = new Set();
     for (const name of ['handlers.defaults', 'gamemode.games'])
       if (!(data.welcome.topics ?? []).some((t) => t.name === name)) (data.welcome.topics ??= []).push({ name, kind: 'state' });
@@ -631,6 +626,7 @@
 
     const installs = new Map();
     let storeSuggested = false;
+    let storeTick = null;
 
     function loadStore() {
       if (!storeLoading) {
@@ -699,7 +695,7 @@
         else if (matches(q, hay)) hits.push([1, row]);
       }
       hits.sort((a, b) => a[0] - b[0]);
-      return hits.slice(0, limit).map(([score, r]) => ({ page: r.page, page_name: PAGE_NAMES[r.page] ?? r.page, title: r.title, score: 1 - score * 0.3 }));
+      return hits.slice(0, limit).map(([score, r]) => ({ page: r.page, page_name: pageNames.get(r.page), title: r.title, score: 1 - score * 0.3 }));
     }
 
     function launcherRows(text) {
@@ -812,7 +808,7 @@
         if (app) openApp(...app.open);
         else if (row.startsWith('page:')) {
           const [, page, ...title] = row.split(':');
-          settingsOpen(page, title.join(':') === PAGE_NAMES[page] ? '' : title.join(':'));
+          settingsOpen(page, title.join(':') === pageNames.get(page) ? '' : title.join(':'));
         } else if (row.startsWith('store:')) {
           openApp('store', '');
           hooks.storeShow?.(store?.apps[row.slice(6)]?.name ?? row.slice(6));
@@ -1041,7 +1037,6 @@
         });
         return {};
       },
-      'handlers.set_role': () => ({}),
       'region.set': (args) => { publish('hours24' in args || 'week_start' in args ? 'region' : 'region.page', args, true); return {}; },
       'users.set_name': ({ name }) => { update('users/all', (u) => ({ ...u, me: { ...u.me, full_name: name } })); return {}; },
       'users.set_picture': async () => {
@@ -1242,6 +1237,7 @@
         const id = planId.replace(/^plan-/, '');
         const page = store?.apps[id];
         if (!page) throw fail('not_found', 'That plan is gone');
+        if (storeTick) throw fail('busy', "The Store is already changing software. Try again when it's done.");
         const removing = installs.has(id);
         let fraction = 0;
         const job = () => ({ id: 'job-1', kind: removing ? 'remove' : 'install', title: `${removing ? 'Removing' : 'Installing'} ${page.name}`, apps: [page.id],
@@ -1249,10 +1245,11 @@
           step: fraction > 0.72 && fraction < 1 ? { n: 1, of: 1, package: page.package } : null, fraction: Math.min(1, fraction),
           bytes_done: Math.round(64000000 * Math.min(1, fraction)), bytes_total: 64000000, cancellable: fraction < 0.72,
           outcome: fraction >= 1 ? 'done' : null, error: null, started: now(), ended: fraction >= 1 ? now() : null });
-        const tick = setInterval(() => {
+        storeTick = setInterval(() => {
           fraction += 0.045 + Math.random() * 0.04;
           if (fraction >= 1) {
-            clearInterval(tick);
+            clearInterval(storeTick);
+            storeTick = null;
             if (removing) installs.delete(id);
             else installs.set(id, { installed: { version: page.releases?.[0]?.version ?? '1.0', size: 98000000 }, removable: true,
                                     state: 'installed', desktop: `${id}.desktop`,
@@ -1271,7 +1268,13 @@
         notify('Mars', `${page?.name ?? 'That app'} would open now`, 'Apps stay out of this browser demo. On Mars it opens in its own window.', '󰏓');
         return {};
       },
-      'store.cancel': () => { publish('store.job', {}); return {}; },
+      'store.cancel': () => {
+        if (!storeTick) return {};
+        clearInterval(storeTick);
+        storeTick = null;
+        update('store.job', (job) => ({ ...job, stage: 'canceled', cancellable: false, ended: now() }));
+        return {};
+      },
       'demo.pacman': async ({ op, names = '' }) => {
         if (op === 'start') {
           if (storeSuggested) return {};

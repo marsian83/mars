@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import { deflateRawSync } from "node:zlib";
 import {
 	decodeReport,
@@ -82,4 +83,47 @@ globalThis.DecompressionStream = class {
 assert.equal(await kind(code(report)), "unsupported");
 globalThis.DecompressionStream = browserInflate;
 
-console.log("install report decode: ok");
+const elements = new Map();
+const element = (id) => {
+	if (!elements.has(id)) {
+		const row = { textContent: "", querySelector: () => ({}) };
+		row.addEventListener = (_type, press) => {
+			row.press = press;
+		};
+		elements.set(id, row);
+	}
+	return elements.get(id);
+};
+const copied = [];
+let shown;
+const pageShown = new Promise((resolve) => {
+	shown = resolve;
+});
+globalThis.document = {
+	getElementById: element,
+	querySelectorAll: () => {
+		shown();
+		return [];
+	},
+};
+globalThis.location = { hash: `#${code(report)}` };
+globalThis.addEventListener = () => {};
+Object.defineProperty(globalThis, "navigator", {
+	value: { clipboard: { writeText: async (text) => copied.push(text) } },
+});
+const copyButton = element("copy");
+copyButton.textContent = "Copy";
+await import("../../packages/web/public/r.js?page");
+await pageShown;
+assert.ok(copyButton.press, "the report wasn't shown");
+mock.timers.enable({ apis: ["setTimeout"] });
+await copyButton.press();
+mock.timers.tick(1000);
+await copyButton.press();
+mock.timers.tick(1500);
+assert.equal(copyButton.textContent, "Copied");
+mock.timers.tick(500);
+assert.equal(copyButton.textContent, "Copy");
+assert.deepEqual(copied, [report, report]);
+
+console.log("install report page: ok");

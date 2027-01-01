@@ -1,5 +1,8 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('message', (event) => {
+  if (event.data?.t === 'claim') event.waitUntil(self.clients.claim());
+});
 const scope = new URL(self.registration.scope).pathname;
 const fsBase = `${scope}fs/`;
 const imagePath = new RegExp(`^${scope}img/([0-9a-f]{16})/marsweb\\.erofs$`);

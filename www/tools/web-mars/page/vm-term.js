@@ -2,6 +2,9 @@
   const BASE = new URL('vm/', location.href);
   const MEMORY = 96 << 20;
   const CHUNK = 60000;
+  const PIECE = 1024;
+  const FULL_WAIT_MS = 10;
+  const FULL_WAIT_MOST_MS = 500;
   const WARM_SESSION = 63;
   const encoder = new TextEncoder();
 
@@ -11,7 +14,9 @@
   let live = false;
   let warm = true;
   let inbox = new Uint8Array(0);
-  const waiting = [];
+  let fullWait = 0;
+  let fullWaitMs = FULL_WAIT_MS;
+  const outbox = [];
   const sessions = new Map();
   const byMux = new Map();
   const sizes = new Map();
@@ -23,8 +28,25 @@
     out[2] = payload.length & 255;
     out[3] = payload.length >> 8;
     out.set(payload, 4);
-    if (live) emulator.bus.send('virtio-console0-input-bytes', out);
-    else waiting.push(out);
+    outbox.push(out);
+    if (live) deliver();
+  }
+
+  function deliver() {
+    clearTimeout(fullWait);
+    const input = emulator.v86.cpu.devices.virtio_console.virtio.queues[0];
+    while (outbox.length > 0) {
+      if (!input.has_request()) {
+        fullWait = setTimeout(deliver, fullWaitMs);
+        fullWaitMs = Math.min(fullWaitMs * 2, FULL_WAIT_MOST_MS);
+        return;
+      }
+      fullWaitMs = FULL_WAIT_MS;
+      const [out] = outbox;
+      emulator.bus.send('virtio-console0-input-bytes', out.subarray(0, PIECE));
+      if (out.length > PIECE) outbox[0] = out.subarray(PIECE);
+      else outbox.shift();
+    }
   }
 
   function send(type, mux, text) {
@@ -44,10 +66,12 @@
 
   function goLive() {
     if (live) return;
+    const held = outbox.splice(0);
     live = true;
     frame('T', 0, encoder.encode(String(Math.floor(Date.now() / 1000))));
     frame('E', 0, crypto.getRandomValues(new Uint8Array(64)));
-    for (const out of waiting.splice(0)) emulator.bus.send('virtio-console0-input-bytes', out);
+    outbox.push(...held);
+    deliver();
   }
 
   function received(bytes) {
@@ -174,8 +198,13 @@
       else send('R', this.mux, `${cols} ${rows}`);
     }
     hangup() {
-      if (globalThis.marsVmBoot) this.pty?.close();
-      else send('K', this.mux, '');
+      if (globalThis.marsVmBoot) {
+        this.pty?.close();
+        byMux.delete(this.mux);
+        return;
+      }
+      byMux.set(this.mux, { write() {}, end: () => byMux.delete(this.mux) });
+      send('K', this.mux, '');
     }
     async startVm() {
       const vm = await globalThis.marsVmBoot;
@@ -289,7 +318,6 @@
       const session = sessions.get(id);
       if (!session) return;
       session.hangup();
-      byMux.delete(session.mux);
       sessions.delete(id);
       session.term.dispose();
     },

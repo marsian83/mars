@@ -77,6 +77,7 @@
 
     function publishWifi() {
       const current = wifiOn ? networks.find((n) => n.id === joined) : null;
+      const state = !wifiOn ? 'off' : current ? 'connected' : joining ? 'connecting' : 'disconnected';
       const rows = wifiOn ? networks.filter((n) => n !== current).map((n) => ({
         id: n.id, name: n.name, group: n.known ? 'known' : 'other', glyph: SIGNAL[n.bars], lock: n.lock,
         known: n.known ? n.id : null, connected: false, joining: joining === n.id,
@@ -86,9 +87,9 @@
       rows.sort((a, b) => (a.group === b.group ? 0 : a.group === 'known' ? -1 : 1));
       const known = networks.filter((n) => n.known);
       publish('wifi', {
-        state: !wifiOn ? 'off' : current ? 'connected' : 'connecting', on: wifiOn,
+        state, on: wifiOn,
         glyph: !wifiOn ? WIFI_OFF : current ? SIGNAL[current.bars] : SIGNAL[4],
-        sub: !wifiOn ? 'Off' : current ? 'Connected' : 'Joining…', switch: wifiOn, switchable: true,
+        sub: { off: 'Off', connected: 'Connected', connecting: 'Joining…', disconnected: 'Not connected' }[state], switch: wifiOn, switchable: true,
         current: current ? { id: current.id, name: current.name, glyph: SIGNAL[current.bars], known: current.id, sub: '5 GHz · 866 Mb/s' } : null,
         lists: wifiOn, more: true, scanning, list_title: grouped ? 'Known Networks' : 'Networks',
         list_empty: null, saved: String(known.length), hotspot: 'Off', can_host: true,
@@ -102,9 +103,9 @@
         live: { address: '192.168.1.24', mask: '255.255.255.0', router: '192.168.1.1', servers: ['192.168.1.1'] },
       } : { joined: false });
       publish('wifi.bar', {
-        kind: !wifiOn ? 'off' : current ? 'connected' : 'connecting', name: current?.name ?? '', bars: current?.bars ?? 0, hotspot: false,
-        glyph: !wifiOn ? WIFI_OFF : current ? SIGNAL[current.bars] : WIFI_WAIT,
-        tooltip: !wifiOn ? 'Wi-Fi is off' : current?.name ?? 'Joining…',
+        kind: state, name: current?.name ?? '', bars: current?.bars ?? 0, hotspot: false,
+        glyph: { off: WIFI_OFF, connected: SIGNAL[current?.bars], connecting: WIFI_WAIT, disconnected: SIGNAL[0] }[state],
+        tooltip: { off: 'Wi-Fi is off', connected: current?.name, connecting: 'Joining…', disconnected: 'Not connected' }[state],
       });
     }
 
