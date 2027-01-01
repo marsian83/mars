@@ -27,9 +27,19 @@ pub(super) async fn fetch(tg: &Tg, chat: &str, query: &str) -> Result<()> {
         }
         *last = Some((chat.to_string(), query.to_string(), Instant::now()));
     }
-    tokio::time::timeout(WAIT, matches(tg, chat, query))
+    let brought = tokio::time::timeout(WAIT, matches(tg, chat, query))
         .await
-        .map_err(|_| anyhow!("Telegram's matches didn't come"))?
+        .unwrap_or_else(|_| Err(anyhow!("Telegram's matches didn't come")));
+    if brought.is_err() {
+        let mut last = lock(&LAST);
+        if last
+            .as_ref()
+            .is_some_and(|(c, q, _)| c == chat && q == query)
+        {
+            *last = None;
+        }
+    }
+    brought
 }
 
 async fn matches(tg: &Tg, chat: &str, query: &str) -> Result<()> {
@@ -51,4 +61,25 @@ async fn matches(tg: &Tg, chat: &str, query: &str) -> Result<()> {
         log::info!("search: {kept} older messages fetched");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::*;
+    use crate::store::Store;
+    use crate::telegram::session::SqlSession;
+
+    #[tokio::test]
+    async fn a_search_that_failed_is_asked_again_at_once() {
+        let tg = Tg::new(
+            Store::in_memory().unwrap(),
+            SqlSession::open(Path::new(":memory:")).unwrap(),
+            PathBuf::new(),
+            PathBuf::new(),
+        );
+        assert!(fetch(&tg, "", "lunch").await.is_err());
+        assert!(fetch(&tg, "", "lunch").await.is_err());
+    }
 }

@@ -33,6 +33,7 @@ pub(in crate::whatsapp) const KINDS: &[EventKind] = &[
     EventKind::DeleteMessageForMeUpdate,
     EventKind::UndecryptableMessage,
     EventKind::StarUpdate,
+    EventKind::UserStatusMuteUpdate,
 ];
 
 pub(in crate::whatsapp) async fn on_event(wa: &Arc<Wa>, client: &Arc<Client>, event: &Event) {
@@ -94,4 +95,25 @@ async fn changed_chat(wa: &Arc<Wa>, client: &Arc<Client>, event: &Event) -> Opti
 async fn nothing(work: impl Future<Output = ()>) -> Option<String> {
     work.await;
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_event_handled_is_asked_for() {
+        let code = include_str!("event.rs");
+        let handling = code.split("#[cfg(test)]").next().unwrap();
+        let asked: Vec<String> = KINDS.iter().map(|kind| format!("{kind:?}")).collect();
+        let handled: Vec<&str> = handling
+            .split(" Event::")
+            .skip(1)
+            .filter_map(|rest| rest.split('(').next())
+            .collect();
+        assert!(handled.contains(&"UserStatusMuteUpdate"));
+        for name in handled {
+            assert!(asked.iter().any(|kind| kind == name), "{name}");
+        }
+    }
 }

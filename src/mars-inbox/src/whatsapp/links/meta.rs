@@ -1,20 +1,10 @@
 use std::collections::HashMap;
 
-pub(super) fn absolute(page: &str, picture: &str) -> String {
-    if picture.starts_with("http://") || picture.starts_with("https://") {
-        return picture.to_string();
-    }
-    let scheme = page.split("://").next().unwrap_or("https");
-    if let Some(rest) = picture.strip_prefix("//") {
-        return format!("{scheme}://{rest}");
-    }
-    let after = page.split_once("://").map_or(page, |(_, rest)| rest);
-    let host = after.split('/').next().unwrap_or(after);
-    if picture.starts_with('/') {
-        format!("{scheme}://{host}{picture}")
-    } else {
-        format!("{scheme}://{host}/{picture}")
-    }
+use ammonia::Url;
+
+pub(super) fn absolute(page: &str, picture: &str) -> Option<String> {
+    let picture = Url::parse(page).ok()?.join(picture).ok()?;
+    matches!(picture.scheme(), "http" | "https").then(|| picture.into())
 }
 
 pub(super) fn tidy(text: &str, most: usize) -> String {
@@ -35,7 +25,7 @@ pub(super) fn metas(html: &str) -> HashMap<String, String> {
     let mut from = 0;
     while let Some(i) = head[from..].find("<meta") {
         let start = from + i;
-        let Some(end) = head[start..].find('>') else {
+        let Some(end) = tag_end(&head[start..]) else {
             break;
         };
         let attrs = attributes(&html[start + 5..start + end]);
@@ -50,6 +40,24 @@ pub(super) fn metas(html: &str) -> HashMap<String, String> {
     }
     out
 }
+
+fn tag_end(tag: &str) -> Option<usize> {
+    let mut quote = None;
+    let mut before = b' ';
+    for (at, byte) in tag.bytes().enumerate() {
+        match (quote, byte) {
+            (Some(open), _) if byte == open => quote = None,
+            (None, b'"' | b'\'') if before == b'=' => quote = Some(byte),
+            (None, b'>') => return Some(at),
+            _ => {}
+        }
+        if !byte.is_ascii_whitespace() {
+            before = byte;
+        }
+    }
+    tag.find('>')
+}
+
 fn attributes(tag: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();
     let b = tag.as_bytes();

@@ -218,7 +218,7 @@
 - The store holds only the pages of each chat read so far, so a search first asks Telegram for
   its matches and keeps them (not as new); the store's own search then finds them among the
   rest. One letter matches nearly everything, so it is not asked. The same search within a
-  minute is not asked again. A search on screen does not wait for Telegram longer than five
+  minute is not asked again, unless it failed. A search on screen does not wait for Telegram longer than five
   seconds; the store's matches show anyway.
 
 ## Sharing, buttons, polls, reactors
@@ -228,7 +228,8 @@
 - A link's preview waits for Telegram at most 3 seconds in all (Telegram may still be fetching
   the page; it is asked again after a growing pause). Previews are kept in memory (32) so
   typing past a link does not ask again. The picture is the smallest size at least 160 px on
-  its short side, else the blurry one that came along.
+  its short side, else the blurry one that came along. Where that size exists and didn't come
+  in time, the blurry one stands in and neither it nor the preview is kept, so it is tried again.
 - Buttons under a message (inline) answer through the bot; a keyboard's buttons send their
   label as a text. A link's button gives its address back; kinds only Telegram's own apps do
   (password, game, payment, mini app, phone/location/poll requests) are refused with a short

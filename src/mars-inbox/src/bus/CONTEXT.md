@@ -105,7 +105,8 @@ them. The surface is listed in README.md; this file holds what the types don't s
   file stays about 850 lines.
 - The D-Bus methods in `inbox.rs` keep every argument (they are the wire signature); the
   `Backend` methods behind them take the structs in `outgoing.rs` instead. `SendReplyFile`'s
-  `in_chat` reaches no service: none sends a file into the chat as well as the thread.
+  `in_chat` reaches no service: none sends a file into the chat as well as the thread, so the
+  shell doesn't offer it with a file.
 
 ## Backend contract
 

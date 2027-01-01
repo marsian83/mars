@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::api::is_code;
 use super::availability::{self, Dnd};
 use super::{Sl, reactions};
+use crate::file_name::write_whole;
 
 const RECENT: usize = 5;
 const TODAY: &str = "Today";
@@ -54,6 +55,7 @@ pub(super) fn clear_words(until: i64, now: i64) -> (String, i64) {
     }
     let minutes = ((until - now).max(60) + 30) / 60;
     let words = match (minutes / 60, minutes % 60) {
+        (0, 1) => "1 minute".to_string(),
         (0, m) => format!("{m} minutes"),
         (1, 0) => "1 hour".to_string(),
         (h, 0) => format!("{h} hours"),
@@ -113,10 +115,8 @@ pub(super) fn remember(state_dir: &Path, status: Recent) {
     kept.retain(|r| !(r.emoji == status.emoji && r.text == status.text));
     kept.insert(0, status);
     kept.truncate(RECENT);
-    let file = recent_file(state_dir);
-    let part = file.with_extension("part");
     let text = serde_json::to_string(&kept).unwrap_or_default();
-    if let Err(e) = std::fs::write(&part, text).and_then(|()| std::fs::rename(&part, &file)) {
+    if let Err(e) = write_whole(&recent_file(state_dir), text.as_bytes()) {
         warn!("keeping your statuses: {e}");
     }
 }
@@ -278,6 +278,7 @@ mod tests {
             clear_words(now + 1800, now),
             ("30 minutes".to_string(), 1800)
         );
+        assert_eq!(clear_words(now + 40, now), ("1 minute".to_string(), 60));
         assert_eq!(clear_words(now + 3600, now), ("1 hour".to_string(), 3600));
         assert_eq!(clear_words(now + 4 * 3600 + 5, now).0, "4 hours");
         assert_eq!(clear_words(now + 5400, now).0, "1 h 30 min");

@@ -61,7 +61,8 @@ pub(super) async fn search(sl: &Arc<Sl>, chat: &str, query: &str) -> Result<Vec<
     {
         keep_match(sl, found, &mut chats, &mut wanted);
     }
-    want_people(sl, wanted);
+    let sl = Arc::clone(sl);
+    tokio::spawn(async move { people::want(&sl, wanted).await });
     Ok(chats)
 }
 
@@ -110,20 +111,6 @@ fn keep_match(sl: &Arc<Sl>, found: &Value, chats: &mut Vec<String>, wanted: &mut
     if !chats.contains(&chat) {
         chats.push(chat);
     }
-}
-
-fn want_people(sl: &Arc<Sl>, wanted: Vec<String>) {
-    let sl = Arc::clone(sl);
-    tokio::spawn(async move {
-        people::want(
-            &sl,
-            wanted
-                .into_iter()
-                .filter(|id| id.starts_with(['U', 'W']))
-                .collect(),
-        )
-        .await;
-    });
 }
 
 pub(super) async fn find_chats(sl: &Arc<Sl>, query: &str, limit: u32) -> Result<Vec<Chat>> {

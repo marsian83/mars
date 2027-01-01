@@ -52,6 +52,10 @@ fn first_filled(texts: impl IntoIterator<Item = String>) -> Option<String> {
     texts.into_iter().find(|text| !text.is_empty())
 }
 
+pub(in crate::slack) fn is_person(id: &str) -> bool {
+    id.starts_with(['U', 'W'])
+}
+
 pub(in crate::slack) fn person_of(user: &Value, now: i64) -> Option<(String, Person)> {
     let id = user.get("id").and_then(Value::as_str)?.to_string();
     let profile = user.get("profile");

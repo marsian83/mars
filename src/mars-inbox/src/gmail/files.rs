@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 
 use super::imap::{self, WHOLE, uid_set};
 use super::{Gm, mail, sync};
+use crate::file_name::{LONGEST_NAME_BYTES, shortened};
 use crate::store::hex;
 
 fn folder(gm: &Gm, message: &str) -> PathBuf {
@@ -19,7 +20,7 @@ fn file_name(name: &str) -> String {
         .collect();
     match safe.trim_start_matches('.') {
         "" => "attachment".to_string(),
-        rest => rest.to_string(),
+        rest => shortened(rest, LONGEST_NAME_BYTES),
     }
 }
 
@@ -102,5 +103,20 @@ mod tests {
         assert_eq!(file_name("../../.bashrc"), "_.._.bashrc");
         assert_eq!(file_name("menu.pdf"), "menu.pdf");
         assert_eq!(file_name(".."), "attachment");
+    }
+
+    #[test]
+    fn a_long_file_name_is_cut_to_what_a_folder_can_hold_and_keeps_its_type() {
+        let longest = format!("{}.pdf", "a".repeat(251));
+        assert_eq!(file_name(&longest), longest);
+        assert_eq!(
+            file_name(&format!("{}.pdf", "\u{6f22}".repeat(90))),
+            format!("{}.pdf", "\u{6f22}".repeat(83))
+        );
+        assert_eq!(file_name(&"a".repeat(300)), "a".repeat(255));
+        assert_eq!(
+            file_name(&format!("a.{}", "b".repeat(300))),
+            format!("a.{}", "b".repeat(253))
+        );
     }
 }

@@ -262,5 +262,6 @@ with an app password. A thread is a chat, a mail a message.
 - Attachments and originals are files in the cache, fetched whole from Gmail the first time
   one is asked for, each mail in a folder of its own (named by a hash of its id, which can
   hold any character). A file is written beside its place and moved in whole, so a fetch cut
-  short never leaves half a file. A sender's file name is made safe to be a file's.
+  short never leaves half a file. A sender's file name is made safe to be a file's, and cut to
+  the 255 bytes a name may have, its extension kept.
 - Gmail's notifications are a thread's, as `chat_notes` has them, titled with the sender.

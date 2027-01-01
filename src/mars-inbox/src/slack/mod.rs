@@ -41,7 +41,7 @@ use anyhow::Result;
 use crate::bus::Bus;
 use crate::store::Store;
 
-pub(crate) use cache::cached;
+pub(crate) use cache::{cached, named_after};
 pub(crate) use emoji_files::emoji_wanted;
 pub(crate) use sl::Sl;
 

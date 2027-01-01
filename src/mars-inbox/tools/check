@@ -12,7 +12,7 @@ step() {
 }
 
 step "context file sizes" tools/contextsize.sh
-step "no comments" python3 -I tools/nocomments.py
+step "no comments" bash -c 'python3 -I -m unittest discover -q -s ../../tools -p nocomments_test.py && python3 -I ../../tools/nocomments.py src tools'
 step "rust format" cargo fmt --check -q
 step "rust lints" cargo clippy --locked --all-targets -q -- -D warnings
 step "rust tests" cargo test --locked --no-fail-fast -q

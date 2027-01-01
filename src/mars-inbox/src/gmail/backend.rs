@@ -1,9 +1,11 @@
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use log::warn;
+use tokio::sync::oneshot;
 
 use super::gm::Kept;
+use super::imap::{Folders, Session};
 use super::login::Login;
 use super::{Gm, drafts, files, find, imap, labels, mail, people, send, sync};
 use crate::bus::{Backend, Draft, MailReply, Reply};
@@ -11,6 +13,35 @@ use crate::lock::lock;
 use crate::store::{Chat, ChatFacts, Shown};
 
 const EXIT_LOGGED_OUT: i32 = 3;
+
+impl Gm {
+    async fn finish_sign_in(
+        &self,
+        login: Login,
+        opened: Result<(Session, Folders)>,
+        waiting: oneshot::Sender<()>,
+    ) -> Result<()> {
+        let kept = opened.and_then(|opened| {
+            login.save(&self.state_dir)?;
+            Ok(opened)
+        });
+        let (session, folders) = match kept {
+            Ok(opened) => opened,
+            Err(e) => {
+                *lock(&self.signing_in) = Some(waiting);
+                return Err(e);
+            }
+        };
+        *lock(&self.folders) = folders;
+        *self.work.lock().await = Some(Kept::now(session));
+        *lock(&self.login) = Some(login);
+        self.signed_in.notify_one();
+        if waiting.send(()).is_err() {
+            warn!("signed in, with nothing waiting for it");
+        }
+        Ok(())
+    }
+}
 
 impl Backend for Gm {
     fn send<'a>(&'a self, chat: &'a str, text: &'a str, reply_to: &'a str) -> Reply<'a, String> {
@@ -220,22 +251,8 @@ impl Backend for Gm {
                 .take()
                 .ok_or_else(|| anyhow!("not waiting for a sign-in"))?;
             let login = Login::typed(address, password);
-            let (session, folders) = match imap::connect(&login.address, &login.password).await {
-                Ok(opened) => opened,
-                Err(e) => {
-                    *lock(&self.signing_in) = Some(waiting);
-                    return Err(e);
-                }
-            };
-            login.save(&self.state_dir)?;
-            *lock(&self.folders) = folders;
-            *self.work.lock().await = Some(Kept::now(session));
-            *lock(&self.login) = Some(login);
-            self.signed_in.notify_one();
-            if waiting.send(()).is_err() {
-                warn!("signed in, with nothing waiting for it");
-            }
-            Ok(())
+            let opened = imap::connect(&login.address, &login.password).await;
+            self.finish_sign_in(login, opened, waiting).await
         })
     }
 

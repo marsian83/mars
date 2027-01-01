@@ -1,6 +1,6 @@
 use crate::lock::lock;
-use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -11,6 +11,7 @@ use whatsapp_rust::wacore_binary::JidExt;
 use whatsapp_rust::{AppStateResyncMode, Client, WAPatchName};
 
 use super::{calls, links, media, voice};
+use crate::asked::Asked;
 use crate::bus::{Bus, State};
 use crate::chat_notes;
 use crate::store::{ChatFacts, Store};
@@ -48,7 +49,7 @@ pub(super) struct Wa {
     pub(super) presence_turn: tokio::sync::Mutex<()>,
     pub(super) recording: Mutex<Option<voice::Recording>>,
     pub(super) history_asked: Mutex<HashMap<String, Instant>>,
-    pub(super) typing_pictures_asked: Mutex<HashSet<String>>,
+    pub(super) typing_pictures_asked: Asked,
     pub(super) fetches: Mutex<HashMap<String, Arc<media::Flight>>>,
     pub(super) previews: links::Previews,
     pub(super) leaving: Mutex<bool>,
@@ -61,6 +62,10 @@ impl Wa {
     pub(super) fn open(account: crate::Account) -> Result<Arc<Self>> {
         let state_dir = account.state_dir()?;
         let cache = account.cache_dir()?;
+        Self::open_in(account, state_dir, &cache)
+    }
+
+    fn open_in(account: crate::Account, state_dir: PathBuf, cache: &Path) -> Result<Arc<Self>> {
         let (pictures, media) = (cache.join("pictures"), cache.join("media"));
         std::fs::create_dir_all(&pictures)?;
         std::fs::create_dir_all(&media)?;
@@ -78,7 +83,7 @@ impl Wa {
             presence_turn: tokio::sync::Mutex::new(()),
             recording: Mutex::new(None),
             history_asked: Mutex::default(),
-            typing_pictures_asked: Mutex::default(),
+            typing_pictures_asked: Asked::default(),
             fetches: Mutex::default(),
             previews: links::Previews::default(),
             leaving: Mutex::new(false),
@@ -88,6 +93,19 @@ impl Wa {
         });
         wa.weak_self.set(Arc::downgrade(&wa)).ok();
         Ok(wa)
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_tests(name: &str) -> (Arc<Self>, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("mars-inbox-wa-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let account = crate::Account {
+            id: format!("test-{name}"),
+            service: APP.to_string(),
+        };
+        let wa = Self::open_in(account, dir.clone(), &dir.join("cache")).unwrap();
+        (wa, dir)
     }
 
     pub(super) fn client(&self) -> Result<&Arc<Client>> {

@@ -82,15 +82,6 @@ pub(in crate::slack) async fn history(
     let messages = fetch_messages(sl, chat, before, after, limit).await?;
     let wanted = keep_all(sl, chat, &messages);
     let sl = Arc::clone(sl);
-    tokio::spawn(async move {
-        people::want(
-            &sl,
-            wanted
-                .into_iter()
-                .filter(|id| id.starts_with(['U', 'W']))
-                .collect(),
-        )
-        .await;
-    });
+    tokio::spawn(async move { people::want(&sl, wanted).await });
     Ok(messages.len())
 }

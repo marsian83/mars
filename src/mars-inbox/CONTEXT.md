@@ -27,6 +27,16 @@ memory to be shown later.
 - Voice messages (`voice.rs`) are shared by WhatsApp, Telegram and Slack clips. Notifications
   (`notify.rs`, `chat_notes.rs`) are shared by all four; `lock.rs` is the one place a
   poisoned mutex is treated as impossible.
+- `asked.rs`: a picture fetched in the background is asked for once at a time, and one that
+  failed again after 5 minutes. `file_name.rs` cuts a sender's file name to what a folder
+  can hold, keeping its extension; its `Part` is the half-fetched file beside it, removed
+  unless put in place, and `write_whole` puts bytes already here in place through one.
+- `public_agent.rs` fetches addresses somebody else chose (a link's page and picture, Slack's
+  public pictures) and refuses those inside our own network: every name is checked where ureq
+  resolves it, on redirects too. Behind an HTTP proxy ureq resolves only the proxy, so there
+  the written address is checked before each connection, and a name without a dot is refused;
+  what any other name leads to is the proxy's to know. Telegram makes its previews itself, Gmail fetches nothing a mail names, and
+  WhatsApp's files and pictures come from WhatsApp's own servers.
 
 ## Notifications
 
@@ -42,7 +52,7 @@ memory to be shown later.
   still known. When another daemon takes the name over (or none), ids the last one gave mean
   nothing (`ServerChanged`).
 - `chat_notes`: one notification per chat, growing as messages come (the last 4 lines), gone
-  when the chat is read anywhere. A click opens the chat in the shell. Reply answers from
+  when the chat is read anywhere, also while it is still being posted. A click opens the chat in the shell. Reply answers from
   the notification where its server takes the text, and opens the chat where it can't.
 - One-time codes are only taken where the words say it is a code. "pin" counts only as
   upper-case PIN (a location pin or a pinned message is not a code). A number after a point
@@ -50,6 +60,9 @@ memory to be shown later.
   INR, $, €, £ before it) and years (19xx, 20xx) are not codes. A code has 4 to 8 digits. The
   Copy button carries the newest line's code, a mail's from its whole text (`code_in_a_mail`, with fewer
   words, as a mail has many numbers): core offers it to Zen by that button's key.
+  A mail made of HTML often has its code on a line of its own, below the words about it. A copied
+  code goes to `wl-copy` on stdin (every program can read a command line), marked `--sensitive`
+  so the clipboard history leaves it out.
 
 ## Voice messages
 

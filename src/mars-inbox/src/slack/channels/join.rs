@@ -51,7 +51,12 @@ pub(crate) async fn leave(sl: &Arc<Sl>, chat: &str) -> Result<()> {
         }
         Err(e) => return Err(e),
     }
+    left(sl, chat).await
+}
+
+pub(crate) async fn left(sl: &Sl, chat: &str) -> Result<()> {
     sl.store.delete_chat(chat)?;
+    lock(&sl.browsed).at = None;
     sl.notes.forget(chat).await;
     sl.chat_changed(chat).await;
     if let Some(bus) = sl.bus.get() {

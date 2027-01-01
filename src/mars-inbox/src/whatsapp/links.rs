@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use super::Wa;
 use crate::lock::lock;
-use page::make;
+use page::{agent, make};
 
 const FETCH: Duration = Duration::from_secs(5);
 const KEEP: Duration = Duration::from_mins(30);
@@ -44,7 +44,7 @@ pub(super) async fn preview(wa: &Wa, url: &str) -> Option<Preview> {
         format!("https://{url}")
     };
     let written = url.to_string();
-    let made = tokio::task::spawn_blocking(move || make(&address, written))
+    let made = tokio::task::spawn_blocking(move || make(&agent(), &address, written))
         .await
         .ok()
         .flatten();

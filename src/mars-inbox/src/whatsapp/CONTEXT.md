@@ -103,6 +103,9 @@ chat is still on screen. A new connection starts not online, whatever the last o
   small photo is fetched at once so it is there when the chat opens, and the message is
   announced again once it has it. Kind `notice` is a line about the chat: nothing to fetch,
   nobody to tell.
+- A delete is followed only from the message's own sender, or as a group's admin.
+  The admin's (`AdminRevoke`) is taken from the server's stanza as it is, not checked against
+  the group's admins: this relies on the server refusing it from anyone else.
 - A notification is titled with the person's name, or the group's with each line saying who.
 - A reaction is kept on its message, not as a message; only one to something of ours calls for
   you.
@@ -161,10 +164,10 @@ chat is still on screen. A new connection starts not online, whatever the last o
 - Status posts are messages of the chat `STATUS_CHAT` (in no chat list), so they are fetched,
   shown and deleted like messages; they are cleared a day (`LASTS`) after posting, swept every
   30 minutes.
-- A viewed post is marked seen and the poster is told, unless our read receipts are off (then
-  neither side learns who saw what). The setting is asked of the server and trusted for 10
-  minutes; if it can't be read, it counts as off so nobody is told something the user may have
-  chosen not to tell.
+- A viewed post is marked seen once the poster is told (offline it stays new).
+  With our read receipts off nobody is told (then neither side learns who saw what). The
+  setting is asked of the server and trusted for 10 minutes; if it can't be read, the last
+  answer still counts, and without one the post stays new.
 - Our posts go to whom the phone's Status privacy says (all contacts, an allow list or a deny
   list); the audience comes from the account's synced privacy action, and close-friends or
   custom lists can't be posted to from here. A listed person may be listed by either of their
@@ -198,7 +201,8 @@ chat is still on screen. A new connection starts not online, whatever the last o
   (`Call.silent`).
 - A reject with a reason ("busy", "enc") is one of their devices that can't take it (a linked
   one without calls, one already in a call); their other devices ring on. A reject with none
-  is a decline. A terminate before we answered is the caller giving up; after, it is the end
+  is a decline. Hanging up while an answer is still on its way ends the call as soon as it is
+  through. A terminate before we answered is the caller giving up; after, it is the end
   of the call.
 - "Call ended elsewhere" (answered or declined on the phone) closes our ring and leaves no line
   in the chat: nothing was missed. A missed call waits for the user like a message; any other
@@ -260,8 +264,9 @@ chat is still on screen. A new connection starts not online, whatever the last o
   the ones in between, which it never had). A write into a full pipe is retried up to 150 ms.
   With no reader, opening gives ENXIO and the frame goes nowhere.
 - In a group call each person's picture gets a pipe of their own (one decoder can't take two
-  people's pictures), at most 4, in the order they first came; `OnGroup` reports (their id,
-  pipe path, quarter turns).
+  people's pictures), at most 4, in the order they first came; one that gave no picture for 10 s
+  (left, camera off) loses the place, and a pipe's number is never used again. `OnGroup` reports
+  (their id, pipe path, quarter turns).
 - A full queue to the call drops that frame. Each pipeline has a generation number; the newest
   one counts, an older one's end says nothing about it.
 - A Sending's gst process is killed when it is dropped (`kill_on_drop`, and `Drop` calls
@@ -337,6 +342,7 @@ chat is still on screen. A new connection starts not online, whatever the last o
   none), so the Inbox can show it while you type and the send then has it at once.
 - Only the start of a page is read (512 KiB): the head is near the start, and a limit on the
   whole body would refuse a long page outright. A page's picture can be a large PNG, so 10 MiB.
+  Page, redirects and picture are never fetched from inside our own network (`public_agent.rs`).
 - Text has no NULs: D-Bus strings cannot hold them.
 - A received preview's large picture is fetched once per file (the second map in `Previews`
   holds those being fetched); a failed one may be tried again later, and the message is told

@@ -1,13 +1,14 @@
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use log::debug;
 use serde_json::Value;
 use tokio::time;
 
 use super::{Sl, api, cached, emoji, text};
+use crate::file_name::write_whole;
 use crate::lock::lock;
 
 const EMOJI_BYTES: u64 = 512 << 10;
@@ -22,27 +23,27 @@ impl Sl {
         if let Some(cached) = cached(&file) {
             return cached;
         }
-        if !lock(&self.emoji_asked).insert(name.to_string()) {
-            return String::new();
-        }
         let Ok(sl) = self.arc() else {
             return String::new();
         };
-        tokio::spawn(async move { fetch_emoji(&sl, &url, &file).await });
+        if !self.emoji_asked.begin(name, Instant::now()) {
+            return String::new();
+        }
+        let name = name.to_string();
+        tokio::spawn(async move { fetch_emoji(&sl, &name, &url, &file).await });
         String::new()
     }
 }
 
-async fn fetch_emoji(sl: &Sl, url: &str, file: &Path) {
+async fn fetch_emoji(sl: &Sl, name: &str, url: &str, file: &Path) {
     let fetched = api::fetch_public(url, &sl.ua, EMOJI_BYTES)
         .await
         .and_then(|bytes| {
             fs::create_dir_all(&sl.emoji_dir)?;
-            let part = file.with_extension("part");
-            fs::write(&part, bytes)?;
-            fs::rename(&part, file)?;
+            write_whole(file, &bytes)?;
             Ok(())
         });
+    sl.emoji_asked.ended(name, fetched.is_ok(), Instant::now());
     match fetched {
         Ok(()) => {
             if !sl.emoji_reload.swap(true, Ordering::Relaxed) {

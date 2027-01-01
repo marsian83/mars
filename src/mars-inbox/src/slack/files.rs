@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::api::LARGEST_FILE_BYTES;
 use super::{Sl, text};
+use crate::file_name::{LONGEST_NAME_BYTES, shortened};
 use crate::media_tool;
 use crate::store::Shown;
 
@@ -136,7 +137,10 @@ fn file_for(media: &Path, chat: &str, message: &str, name: &str) -> PathBuf {
     } else {
         safe
     };
-    media.join(chat).join(format!("{message}-{safe}"))
+    media.join(chat).join(shortened(
+        &format!("{message}-{safe}"),
+        LONGEST_NAME_BYTES - ".part".len(),
+    ))
 }
 
 pub(super) async fn fetch(sl: &Arc<Sl>, chat: &str, message: &str) -> Result<String> {
@@ -298,6 +302,11 @@ mod tests {
             file_for(media, "C1", "1.0", ".bashrc"),
             Path::new("/m/C1/1.0-file.bashrc")
         );
+        let long = file_for(media, "C1", "1.0", &format!("{}.c", "\u{6f22}".repeat(100)));
+        assert_eq!(long.extension().unwrap(), "c");
+        for path in [long.with_added_extension("part"), long] {
+            assert!(path.file_name().unwrap().len() <= LONGEST_NAME_BYTES);
+        }
         let done = json!({"ok": true, "files": [{"id": "F1", "shares": {"private": {"C1": [{"ts": "1700.000100"}]}}}]});
         assert_eq!(shared_at(&done, "C1").as_deref(), Some("1700.000100"));
         assert_eq!(shared_at(&done, "C2"), None);

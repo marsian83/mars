@@ -352,6 +352,12 @@ pub(super) async fn reschedule(sl: &Arc<Sl>, id: &str, at: i64) -> Result<()> {
     if (now - whole_secs(AFTER_SENDING)..=now + whole_secs(ABOUT_TO_GO)).contains(&goes) {
         bail!("it's being sent already");
     }
+    if draft["file_ids"]
+        .as_array()
+        .is_some_and(|files| !files.is_empty())
+    {
+        bail!("its files can't be sent now from here; change its time, or send it in Slack");
+    }
     send_now(sl, id, &draft, goes, now).await
 }
 
@@ -487,6 +493,17 @@ mod tests {
         let id = new_id();
         assert_eq!((id.len(), &id[14..15]), (36, "4"));
         assert_ne!(id, new_id());
+    }
+
+    #[tokio::test]
+    async fn a_scheduled_message_with_files_is_kept_rather_than_sent_now_without_them() {
+        let sl = Sl::for_tests(Store::in_memory().unwrap());
+        let mut with_file = draft("Dr1", 500, false);
+        with_file["file_ids"] = json!(["F1"]);
+        assert!(keep(&sl, &with_file).unwrap());
+        let refused = reschedule(&sl, "Dr1", 0).await.unwrap_err();
+        assert!(refused.to_string().contains("files"), "{refused:#}");
+        assert_eq!(draft_of(&sl, "Dr1").unwrap()["file_ids"], json!(["F1"]));
     }
 
     #[tokio::test]

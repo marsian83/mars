@@ -1,7 +1,7 @@
 use crate::bus::Activity;
 use crate::lock::lock;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use log::warn;
@@ -124,14 +124,19 @@ pub(super) async fn on_activity(wa: &Wa, client: &Client, update: &ChatPresenceU
 }
 
 fn want_typing_picture(wa: &Wa, person: &str) {
-    if !lock(&wa.typing_pictures_asked).insert(person.to_string()) {
-        return;
-    }
     let (Ok(wa), Ok(client), Ok(jid)) = (wa.arc(), wa.client().cloned(), person.parse::<Jid>())
     else {
         return;
     };
-    tokio::spawn(async move { media::picture(&wa, &client, &jid).await });
+    if !wa.typing_pictures_asked.begin(person, Instant::now()) {
+        return;
+    }
+    let person = person.to_string();
+    tokio::spawn(async move {
+        let came = media::picture(&wa, &client, &jid).await.is_some();
+        wa.typing_pictures_asked
+            .ended(&person, came, Instant::now());
+    });
 }
 
 pub(super) async fn on_presence(wa: &Wa, client: &Client, update: &PresenceUpdate) {

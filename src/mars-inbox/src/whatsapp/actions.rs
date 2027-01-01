@@ -193,6 +193,7 @@ pub(super) async fn forward(wa: &Wa, chat: &str, message: &str, to: &str) -> Res
     if let (Some(bus), Ok(Some(shown))) = (wa.bus(), wa.store.message(to, &id)) {
         bus.message(to, shown).await;
     }
+    wa.notes.forget(to).await;
     Ok(id)
 }
 

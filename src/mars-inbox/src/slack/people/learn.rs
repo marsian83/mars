@@ -19,8 +19,7 @@ pub(in crate::slack) async fn learn(sl: &Arc<Sl>, id: &str, person: Person) {
     if let Some(was) = sl.people.get(id)
         && was.image != person.image
     {
-        std::fs::remove_file(picture_file(&sl.pictures, id)).ok();
-        lock(&sl.people.pictures_asked).remove(id);
+        std::fs::remove_file(picture_file(&sl.pictures, id, &was.image)).ok();
     }
     if let Err(e) = sl.store.set_person(id, Some(&person.name), None) {
         warn!("naming {id}: {e}");

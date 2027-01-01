@@ -91,7 +91,7 @@ impl Sl {
         shown.yours = seen.yours;
         files::dress(raw, shown);
         unfurls::dress(self, chat, raw, shown);
-        if !shown.me && shown.sender.starts_with(['U', 'W']) {
+        if !shown.me && people::is_person(&shown.sender) {
             shown.org = orgs::of_person(self, &shown.sender);
         }
         self.dress_repliers(chat, shown);

@@ -1,9 +1,10 @@
-use crate::lock::lock;
+use std::time::Instant;
+
 use log::debug;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
-use super::{Sl, emoji};
+use super::{Sl, emoji, named_after};
+use crate::file_name::write_whole;
 use crate::store::Shown;
 
 const PICTURE_BYTES: u64 = 4 << 20;
@@ -52,12 +53,7 @@ pub(super) fn unfurl(raw: &Value) -> Option<(String, String, String, String)> {
 }
 
 fn picture_file(sl: &Sl, url: &str) -> std::path::PathBuf {
-    let digest = Sha256::digest(url.as_bytes());
-    emoji::file(
-        &sl.cache_dir.join("previews"),
-        &crate::store::hex(&digest[..12]),
-        url,
-    )
+    emoji::file(&sl.cache_dir.join("previews"), &named_after(url), url)
 }
 
 fn picture(sl: &Sl, chat: &str, message: &str, url: &str) -> String {
@@ -65,23 +61,23 @@ fn picture(sl: &Sl, chat: &str, message: &str, url: &str) -> String {
     if let Some(cached) = super::cached(&file) {
         return cached;
     }
-    if !url.starts_with("https://") || !lock(&sl.previews_asked).insert(url.to_string()) {
-        return String::new();
-    }
     let Ok(sl) = sl.arc() else {
         return String::new();
     };
+    if !url.starts_with("https://") || !sl.previews_asked.begin(url, Instant::now()) {
+        return String::new();
+    }
     let (chat, message, url) = (chat.to_string(), message.to_string(), url.to_string());
     tokio::spawn(async move {
         let fetched = super::api::fetch_public(&url, &sl.ua, PICTURE_BYTES)
             .await
             .and_then(|bytes| {
                 std::fs::create_dir_all(file.parent().unwrap_or(&sl.cache_dir))?;
-                let part = file.with_extension("part");
-                std::fs::write(&part, bytes)?;
-                std::fs::rename(&part, &file)?;
+                write_whole(&file, &bytes)?;
                 Ok(())
             });
+        sl.previews_asked
+            .ended(&url, fetched.is_ok(), Instant::now());
         match fetched {
             Ok(()) => sl.announce(&chat, &message).await,
             Err(e) => debug!("a preview's picture {url}: {e:#}"),

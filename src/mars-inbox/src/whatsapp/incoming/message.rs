@@ -139,7 +139,7 @@ async fn on_protocol_message(
         };
         keep(wa, &arrival, "notice", text).await;
     }
-    on_protocol(wa, heard.chat, heard.source(), protocol).await;
+    on_protocol(wa, heard.chat, &heard.ctx.info, protocol).await;
 }
 
 async fn on_pin(wa: &Wa, heard: &Heard<'_>, pin: &wa::message::PinInChatMessage) {

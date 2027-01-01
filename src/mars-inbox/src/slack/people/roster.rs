@@ -5,8 +5,10 @@ use std::sync::Mutex;
 
 use log::warn;
 
-use super::person::Person;
+use super::person::{Person, is_person};
+use crate::asked::Asked;
 use crate::clock::whole_secs;
+use crate::file_name::write_whole;
 use std::time::Duration;
 
 pub(super) const FRESH_FOR: Duration = Duration::from_hours(6);
@@ -15,7 +17,7 @@ pub(in crate::slack) struct People {
     pub(super) known: Mutex<HashMap<String, Person>>,
     file: PathBuf,
     pub(super) asked: Mutex<HashSet<String>>,
-    pub(super) pictures_asked: Mutex<HashSet<String>>,
+    pub(super) pictures_asked: Asked,
 }
 
 impl People {
@@ -31,16 +33,13 @@ impl People {
             known: Mutex::new(known),
             file: file.to_path_buf(),
             asked: Mutex::default(),
-            pictures_asked: Mutex::default(),
+            pictures_asked: Asked::default(),
         }
     }
 
     pub(super) fn save(&self) {
         let text = serde_json::to_string(&*lock(&self.known)).unwrap_or_default();
-        let part = self.file.with_extension("part");
-        if let Err(e) =
-            std::fs::write(&part, text).and_then(|()| std::fs::rename(&part, &self.file))
-        {
+        if let Err(e) = write_whole(&self.file, text.as_bytes()) {
             warn!("keeping people: {e}");
         }
     }
@@ -61,7 +60,7 @@ impl People {
             let fresh = known
                 .get(id)
                 .is_some_and(|p| now - p.at < whole_secs(FRESH_FOR));
-            if !fresh && !id.is_empty() && !wanted.contains(id) && asked.insert(id.clone()) {
+            if !fresh && is_person(id) && !wanted.contains(id) && asked.insert(id.clone()) {
                 wanted.push(id.clone());
             }
         }
@@ -130,6 +129,16 @@ mod tests {
         assert_eq!(people.wanted(&ids, now), ["U2"]);
         assert!(people.wanted(&ids, now).is_empty(), "asked already");
         std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn only_people_are_asked_for() {
+        let people = People::load(Path::new("/nonexistent/people.json"));
+        let ids: Vec<String> = ["B1", "U1", "", "W1"]
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(people.wanted(&ids, 200), ["U1", "W1"]);
     }
 
     #[test]

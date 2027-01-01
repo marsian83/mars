@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
@@ -39,7 +40,6 @@ const LINES_TO_ITS_CODE: usize = 3;
 const LONGEST_CODE_LINE: usize = 200;
 const MONEY_MARKS: [&str; 7] = ["₹", "rs", "rs.", "inr", "$", "€", "£"];
 
-/// A mail made of HTML often has its code on a line of its own, below the words about it.
 pub(crate) fn code_in_a_mail(subject: &str, text: &str) -> Option<String> {
     let lines: Vec<&str> = text
         .lines()
@@ -189,6 +189,7 @@ struct Note {
     picture: Option<PathBuf>,
     lines: Vec<String>,
     code: Option<String>,
+    read: Arc<AtomicBool>,
 }
 
 pub(crate) struct Notes {
@@ -229,6 +230,7 @@ impl Notes {
                 picture: None,
                 lines: Vec::new(),
                 code: None,
+                read: Arc::default(),
             });
             note.title = title.to_string();
             note.picture = picture.map(Path::to_path_buf);
@@ -253,7 +255,7 @@ impl Notes {
     async fn post(&self, chat: &str, reply_error: Option<&str>) {
         let turn = Arc::clone(lock(&self.posting).entry(chat.to_string()).or_default());
         let _turn = turn.lock().await;
-        let Some((replaces, title, picture, body, code)) =
+        let Some((replaces, title, picture, body, code, read)) =
             lock(&self.by_chat).get(chat).map(|note| {
                 (
                     note.id,
@@ -261,6 +263,7 @@ impl Notes {
                     note.picture.clone(),
                     note.lines.join("\n"),
                     note.code.clone(),
+                    Arc::clone(&note.read),
                 )
             })
         else {
@@ -297,16 +300,28 @@ impl Notes {
         .await;
         match sent {
             Ok(id) => {
-                if let Some(note) = lock(&self.by_chat).get_mut(chat) {
-                    note.id = id;
+                if !self.keeps(chat, id, &read) {
+                    notify::close(id).await;
                 }
             }
             Err(e) => error!("notification: {e}"),
         }
     }
 
+    fn keeps(&self, chat: &str, id: u32, read: &AtomicBool) -> bool {
+        match lock(&self.by_chat).get_mut(chat) {
+            Some(note) => {
+                note.id = id;
+                true
+            }
+            None => !read.load(Ordering::Relaxed),
+        }
+    }
+
     pub(crate) async fn forget(&self, chat: &str) {
-        let note = lock(&self.by_chat).remove(chat);
+        let note = lock(&self.by_chat)
+            .remove(chat)
+            .inspect(|note| note.read.store(true, Ordering::Relaxed));
         if let Some(note) = note
             && note.id != 0
         {
@@ -365,7 +380,6 @@ pub(crate) async fn on_outcome(
     }
 }
 
-/// On stdin: every program can read a command line. Marked, so the clipboard history leaves it out.
 fn copy_secret(code: &str) -> std::io::Result<()> {
     let mut copying = Command::new("wl-copy")
         .arg("--sensitive")

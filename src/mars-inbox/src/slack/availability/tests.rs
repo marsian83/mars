@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::shown::emoji_shown;
-use super::subscription::{MOST_SUBSCRIBED, subscription};
+use super::subscription::{MOST_SUBSCRIBED, subscription, wanted_people};
 use super::*;
 use crate::bus::{Availability, Me};
 use crate::slack::people::{self, Person};
@@ -95,13 +95,14 @@ fn slack_hears_of_the_watched_and_you_only_while_anyone_is_watched() {
         "U9".to_string(),
         "!here".to_string(),
     ];
-    assert_eq!(subscription(&watched, "U_ME"), ["U3", "U9", "U_ME"]);
+    let named = |watched: &[String]| subscription(&wanted_people(watched), "U_ME");
+    assert_eq!(named(&watched), ["U3", "U9", "U_ME"]);
     let many: Vec<String> = (0..MOST_SUBSCRIBED + 50).map(|n| format!("U{n}")).collect();
-    let named = subscription(&many, "U_ME");
     assert_eq!(
-        (named.len(), named.last().map(String::as_str)),
-        (MOST_SUBSCRIBED, Some("U499"))
+        (named(&many).len(), named(&many).last().map(String::as_str)),
+        (MOST_SUBSCRIBED, Some("U_ME"))
     );
+    assert_eq!(wanted_people(&many).len(), MOST_SUBSCRIBED - 1);
 }
 
 #[tokio::test]

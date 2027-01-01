@@ -1,5 +1,6 @@
 use grammers_client::media::{Document, Media};
 use grammers_client::message::Message;
+use grammers_session::types::PeerId;
 use grammers_tl_types as tl;
 
 use super::sync::document_attributes;
@@ -119,14 +120,25 @@ fn action_line(message: &Message, action: &tl::enums::MessageAction, ours: bool)
             .and_then(|s| s.name().map(str::to_string))
             .unwrap_or_else(|| "Someone".to_string())
     };
-    let line = match action {
+    if let A::PhoneCall(call) = action {
+        return ("call", call_line(call, ours));
+    }
+    let by = message.sender_id().and_then(PeerId::bare_id);
+    ("notice", notice(action, &who, by))
+}
+
+fn notice(action: &tl::enums::MessageAction, who: &str, by: Option<i64>) -> String {
+    use tl::enums::MessageAction as A;
+    match action {
         A::ChatCreate(c) => format!("{who} created the group “{}”", c.title),
         A::ChannelCreate(c) => format!("Channel “{}” created", c.title),
         A::ChatEditTitle(c) => format!("{who} renamed the group to “{}”", c.title),
         A::ChatEditPhoto(_) => format!("{who} changed the group photo"),
         A::ChatDeletePhoto => format!("{who} removed the group photo"),
+        A::ChatAddUser(c) if by.is_some_and(|by| c.users == [by]) => format!("{who} joined"),
         A::ChatAddUser(_) => format!("{who} added someone"),
-        A::ChatDeleteUser(_) => format!("{who} left"),
+        A::ChatDeleteUser(c) if by == Some(c.user_id) => format!("{who} left"),
+        A::ChatDeleteUser(_) => format!("{who} removed someone"),
         A::ChatJoinedByLink(_) | A::ChatJoinedByRequest => format!("{who} joined"),
         A::PinMessage => format!("{who} pinned a message"),
         A::HistoryClear => "History cleared".to_string(),
@@ -134,11 +146,9 @@ fn action_line(message: &Message, action: &tl::enums::MessageAction, ours: bool)
         A::ContactSignUp => format!("{who} joined Telegram"),
         A::SetMessagesTtl(t) if t.period == 0 => format!("{who} turned off auto-delete"),
         A::SetMessagesTtl(_) => format!("{who} turned on auto-delete"),
-        A::PhoneCall(call) => return ("call", call_line(call, ours)),
         A::GroupCall(_) => "Voice chat".to_string(),
         _ => "Something changed in the chat".to_string(),
-    };
-    ("notice", line)
+    }
 }
 
 fn call_line(call: &tl::types::MessageActionPhoneCall, ours: bool) -> String {
@@ -152,4 +162,57 @@ fn call_line(call: &tl::types::MessageActionPhoneCall, ours: bool) -> String {
         format!("Incoming {}", kind.to_lowercase())
     };
     format!("{line}{}", duration(call.duration.map(f64::from)))
+}
+
+#[cfg(test)]
+mod tests {
+    use grammers_tl_types as tl;
+
+    use super::notice;
+
+    const ALICE: i64 = 1;
+    const BOB: i64 = 2;
+
+    fn added(users: &[i64]) -> tl::enums::MessageAction {
+        tl::types::MessageActionChatAddUser {
+            users: users.to_vec(),
+        }
+        .into()
+    }
+
+    #[test]
+    fn a_member_who_went_left_or_was_removed() {
+        let gone = |user_id| -> tl::enums::MessageAction {
+            tl::types::MessageActionChatDeleteUser { user_id }.into()
+        };
+        assert_eq!(notice(&gone(ALICE), "Alice", Some(ALICE)), "Alice left");
+        assert_eq!(
+            notice(&gone(BOB), "Alice", Some(ALICE)),
+            "Alice removed someone"
+        );
+        assert_eq!(
+            notice(&gone(BOB), "You", Some(ALICE)),
+            "You removed someone"
+        );
+        assert_eq!(
+            notice(&gone(BOB), "Someone", None),
+            "Someone removed someone"
+        );
+    }
+
+    #[test]
+    fn a_member_who_came_joined_or_was_added() {
+        assert_eq!(
+            notice(&added(&[ALICE]), "Alice", Some(ALICE)),
+            "Alice joined"
+        );
+        assert_eq!(
+            notice(&added(&[BOB]), "Alice", Some(ALICE)),
+            "Alice added someone"
+        );
+        assert_eq!(
+            notice(&added(&[ALICE, BOB]), "Alice", Some(ALICE)),
+            "Alice added someone"
+        );
+    }
 }

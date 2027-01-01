@@ -65,7 +65,7 @@ impl Recording {
     }
 
     pub(crate) async fn stop(mut self, send: bool) -> Result<Option<Duration>> {
-        let lasted = self.since.elapsed();
+        let lasted = self.since.elapsed().min(LONGEST);
         if !send || lasted < SHORTEST {
             let file = self.file.clone();
             drop(self);
@@ -138,6 +138,19 @@ mod tests {
     use super::*;
 
     const BARS: usize = 64;
+
+    #[tokio::test]
+    async fn a_recording_left_on_lasts_no_longer_than_its_file() {
+        let recording = Recording {
+            chat: "c".to_string(),
+            file: PathBuf::from("/nonexistent/voice.ogg"),
+            recorder: Command::new("true").stdin(Stdio::piped()).spawn().unwrap(),
+            since: Instant::now()
+                .checked_sub(LONGEST + Duration::from_mins(5))
+                .unwrap(),
+        };
+        assert_eq!(recording.stop(true).await.unwrap(), Some(LONGEST));
+    }
 
     #[test]
     fn bars_follow_the_loudness_with_the_loudest_at_100() {

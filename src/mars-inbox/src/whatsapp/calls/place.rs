@@ -65,7 +65,7 @@ fn attach_handle(
     handle: &CallHandle,
     echo: Option<EchoCancel>,
     pictures: Option<Arc<Video>>,
-) -> u32 {
+) -> Option<u32> {
     let mut slot = lock(&wa.calls.live);
     if let Some(live) = slot.as_mut().filter(|live| live.info.id == id) {
         live.handle = Some(handle.clone());
@@ -74,12 +74,12 @@ fn attach_handle(
             live.set_video(pictures);
         }
         live.info.state = "connecting".to_string();
-        std::mem::take(&mut live.note)
+        Some(std::mem::take(&mut live.note))
     } else {
         if let Some(pictures) = &pictures {
             pictures.close();
         }
-        0
+        None
     }
 }
 
@@ -103,7 +103,13 @@ pub(in crate::whatsapp) async fn answer(wa: &Arc<Wa>) -> Result<()> {
             return Err(e);
         }
     };
-    let note = attach_handle(wa, &id, &handle, echo, pictures);
+    let Some(note) = attach_handle(wa, &id, &handle, echo, pictures) else {
+        info!(
+            "call {id}: hung up while answering ({:?})",
+            handle.terminate().await
+        );
+        return Ok(());
+    };
     close_note(note).await;
     changed(wa).await;
     their_picture(wa).await;
@@ -228,8 +234,10 @@ pub(in crate::whatsapp) async fn hang_up(wa: &Arc<Wa>) -> Result<()> {
     if let Some(handle) = handle {
         info!("call {id}: hanging up ({:?})", handle.terminate().await);
         finish(wa, &id, End::Over).await;
-    } else if let Some(offer) = offer {
-        if let Ok(client) = wa.client() {
+    } else {
+        if let Some(offer) = offer
+            && let Ok(client) = wa.client()
+        {
             client.voip().reject(&offer).await.ok();
         }
         finish(wa, &id, End::Declined).await;
@@ -245,4 +253,27 @@ pub(in crate::whatsapp) async fn mute(wa: &Arc<Wa>, muted: bool) -> Result<()> {
     }
     changed(wa).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn hanging_up_while_the_call_is_being_answered_ends_it() {
+        let (wa, dir) = Wa::for_tests("hang-up");
+        let info = Call {
+            id: "c1".to_string(),
+            chat: "111@lid".to_string(),
+            state: "ringing".to_string(),
+            incoming: true,
+            ..Call::default()
+        };
+        *lock(&wa.calls.live) = Some(Live::new(info, None, None, None, None));
+        hang_up(&wa).await.unwrap();
+        assert!(!wa.calls.is("c1"));
+        let line = wa.store.message("111@lid", "call-c1").unwrap().unwrap();
+        assert_eq!(line.text, "Declined voice call");
+        std::fs::remove_dir_all(dir).ok();
+    }
 }

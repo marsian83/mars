@@ -13,6 +13,7 @@ use log::warn;
 
 use super::{Tg, sync};
 use crate::bus::Place;
+use crate::file_name::Part;
 use crate::store::Shown;
 
 const PREVIEW_FOR: Duration = Duration::from_secs(3);
@@ -37,10 +38,7 @@ pub(super) async fn send_contact(tg: &Tg, chat: &str, person: &str) -> Result<St
     let last = user.last_name.unwrap_or_default();
     let name = format!("{first} {last}").trim().to_string();
     let Some(phone) = user.phone.filter(|p| !p.is_empty()) else {
-        bail!(
-            "{}'s number isn't visible to you, so it can't be shared",
-            if name.is_empty() { "Their" } else { &name }
-        );
+        bail!(number_hidden(&name));
     };
     let media = tl::types::InputMediaContact {
         phone_number: phone,
@@ -58,6 +56,15 @@ pub(super) async fn send_contact(tg: &Tg, chat: &str, person: &str) -> Result<St
         )
         .await?;
     Ok(tg.sent(&sent).await)
+}
+
+fn number_hidden(name: &str) -> String {
+    let whose = if name.is_empty() {
+        "Their".to_string()
+    } else {
+        format!("{name}'s")
+    };
+    format!("{whose} number isn't visible to you, so it can't be shared")
 }
 
 fn place(at: &Place<'_>) -> tl::enums::InputMedia {
@@ -131,10 +138,19 @@ fn shown(page: &tl::types::WebPage) -> Shown {
     }
 }
 
-async fn picture(tg: &Tg, url: &str, photo: tl::enums::Photo) -> String {
+struct Picture {
+    file: String,
+    settled: bool,
+}
+
+async fn picture(tg: &Tg, url: &str, photo: tl::enums::Photo) -> Picture {
     let path: PathBuf = tg.media.join(format!("preview_{:x}.jpg", hash(url)));
+    let whole = || Picture {
+        file: path.to_string_lossy().into_owned(),
+        settled: true,
+    };
     if path.exists() {
-        return path.to_string_lossy().into_owned();
+        return whole();
     }
     let sizes = Photo::from_raw(photo).thumbs();
     let clear = sizes
@@ -147,23 +163,27 @@ async fn picture(tg: &Tg, url: &str, photo: tl::enums::Photo) -> String {
         .min_by_key(|(side, _)| *side)
         .map(|(_, size)| size);
     if let (Some(size), Ok(client)) = (clear, tg.client()) {
-        let part = path.with_extension("part");
-        match tokio::time::timeout(PREVIEW_FOR, client.download_media(size, &part)).await {
-            Ok(Ok(())) if std::fs::rename(&part, &path).is_ok() => {
-                return path.to_string_lossy().into_owned();
-            }
+        let part = Part::of(&path);
+        match tokio::time::timeout(PREVIEW_FOR, client.download_media(size, &part.path)).await {
+            Ok(Ok(())) if part.put_in_place(&path).is_ok() => return whole(),
             Ok(Err(e)) => warn!("a link preview's picture: {e}"),
             _ => {}
         }
-        std::fs::remove_file(&part).ok();
     }
     let blurry = sizes
         .iter()
         .filter(|s| matches!(s, PhotoSize::Stripped(_) | PhotoSize::Cached(_)))
         .find_map(Downloadable::to_data);
-    match blurry {
-        Some(data) if std::fs::write(&path, &data).is_ok() => path.to_string_lossy().into_owned(),
+    let blurry_path = path.with_extension("blurry.jpg");
+    let file = match blurry {
+        Some(data) if std::fs::write(&blurry_path, &data).is_ok() => {
+            blurry_path.to_string_lossy().into_owned()
+        }
         _ => String::new(),
+    };
+    Picture {
+        file,
+        settled: clear.is_none(),
     }
 }
 
@@ -204,7 +224,11 @@ pub(super) async fn link_preview(tg: &Tg, url: &str) -> Result<Shown> {
     };
     let mut preview = shown(&page);
     if let Some(photo) = page.photo {
-        preview.thumb = picture(tg, url, photo).await;
+        let picture = picture(tg, url, photo).await;
+        preview.thumb = picture.file;
+        if !picture.settled {
+            return Ok(preview);
+        }
     }
     let mut kept = lock(previews());
     if kept.len() >= PREVIEWS_KEPT {
@@ -216,7 +240,11 @@ pub(super) async fn link_preview(tg: &Tg, url: &str) -> Result<Shown> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
+    use crate::store::Store;
+    use crate::telegram::session::SqlSession;
 
     #[test]
     fn places_with_a_name_are_venues() {
@@ -241,6 +269,74 @@ mod tests {
             }
             other => panic!("not a venue: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_hidden_number_is_told_of_someone_with_or_without_a_name() {
+        assert_eq!(
+            number_hidden("Bob"),
+            "Bob's number isn't visible to you, so it can't be shared"
+        );
+        assert_eq!(
+            number_hidden(""),
+            "Their number isn't visible to you, so it can't be shared"
+        );
+    }
+
+    fn photo(sizes: Vec<tl::enums::PhotoSize>) -> tl::enums::Photo {
+        tl::types::Photo {
+            has_stickers: false,
+            id: 1,
+            access_hash: 0,
+            file_reference: Vec::new(),
+            date: 0,
+            sizes,
+            video_sizes: None,
+            dc_id: 1,
+        }
+        .into()
+    }
+
+    #[tokio::test]
+    async fn a_blurry_picture_does_not_take_the_place_of_a_clear_one_that_failed() {
+        let dir = std::env::temp_dir().join(format!("mars-tg-preview-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tg = Tg::new(
+            Store::in_memory().unwrap(),
+            SqlSession::open(Path::new(":memory:")).unwrap(),
+            dir.clone(),
+            dir.clone(),
+        );
+        let url = "https://example.com";
+        let small: tl::enums::PhotoSize = tl::types::PhotoCachedSize {
+            r#type: "i".to_string(),
+            w: 40,
+            h: 40,
+            bytes: b"blurry".to_vec(),
+        }
+        .into();
+        let large: tl::enums::PhotoSize = tl::types::PhotoSize {
+            r#type: "m".to_string(),
+            w: 320,
+            h: 320,
+            size: 9000,
+        }
+        .into();
+        let failed = picture(&tg, url, photo(vec![small.clone(), large.clone()])).await;
+        assert_eq!(std::fs::read(&failed.file).unwrap(), b"blurry");
+        assert!(!failed.settled);
+        let clear = dir.join(format!("preview_{:x}.jpg", hash(url)));
+        assert!(!clear.exists());
+
+        let only_small = picture(&tg, url, photo(vec![small.clone()])).await;
+        assert_eq!(std::fs::read(&only_small.file).unwrap(), b"blurry");
+        assert!(only_small.settled);
+
+        std::fs::write(&clear, "clear").unwrap();
+        let held = picture(&tg, url, photo(vec![small, large])).await;
+        assert_eq!(std::fs::read(&held.file).unwrap(), b"clear");
+        assert!(held.settled);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

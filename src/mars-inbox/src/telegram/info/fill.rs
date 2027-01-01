@@ -7,6 +7,7 @@ use grammers_tl_types as tl;
 use log::warn;
 
 use super::lookup::{LOOKUP, full_chat, is_me, participants, timed};
+use crate::file_name::Part;
 use crate::store::{ChatInfo, phone};
 use crate::telegram::{Tg, media, sync};
 
@@ -20,18 +21,15 @@ async fn full_picture(
         return String::new();
     };
     let path = tg.pictures.join(format!("{chat}.full.jpg"));
-    let part = path.with_extension("part");
+    let part = Part::of(&path);
     match tokio::time::timeout(
         LOOKUP,
-        client.download_media(&Photo::from_raw(photo), &part),
+        client.download_media(&Photo::from_raw(photo), &part.path),
     )
     .await
     {
-        Ok(Ok(())) if std::fs::rename(&part, &path).is_ok() => path.to_string_lossy().into_owned(),
-        _ => {
-            std::fs::remove_file(&part).ok();
-            String::new()
-        }
+        Ok(Ok(())) if part.put_in_place(&path).is_ok() => path.to_string_lossy().into_owned(),
+        _ => String::new(),
     }
 }
 
@@ -44,7 +42,7 @@ pub(crate) async fn info(tg: &Tg, chat: &str) -> Result<ChatInfo> {
         id: chat.to_string(),
         name: known.name,
         group,
-        expiration: tg.store.expiration(chat),
+        expiration: Some(tg.store.expiration(chat)),
         ..ChatInfo::default()
     };
     if group {
@@ -74,8 +72,9 @@ async fn fill_person(
     let tl::enums::UserFull::Full(about) = full.full_user;
     out.about = about.about.unwrap_or_default();
     out.blocked = about.blocked;
-    out.expiration = period_seconds(about.ttl_period);
-    tg.store.set_expiration(chat, false, out.expiration).ok();
+    let seconds = period_seconds(about.ttl_period);
+    out.expiration = Some(seconds);
+    tg.store.set_expiration(chat, false, seconds).ok();
     for raw in full.users {
         let user = User::from_raw(client, raw);
         if sync::chat_id(user.id()) != chat {
@@ -105,17 +104,19 @@ async fn fill_group(
     let photo = match full.full_chat {
         tl::enums::ChatFull::Full(c) => {
             out.about = c.about;
-            out.expiration = period_seconds(c.ttl_period);
+            out.expiration = Some(period_seconds(c.ttl_period));
             c.chat_photo
         }
         tl::enums::ChatFull::ChannelFull(c) => {
             out.about = c.about;
-            out.expiration = period_seconds(c.ttl_period);
+            out.expiration = Some(period_seconds(c.ttl_period));
             Some(c.chat_photo)
         }
         tl::enums::ChatFull::CommunityFull(_) => None,
     };
-    tg.store.set_expiration(chat, true, out.expiration).ok();
+    if let Some(seconds) = out.expiration {
+        tg.store.set_expiration(chat, true, seconds).ok();
+    }
     for raw in &full.chats {
         read_group_chat(chat, raw, out);
     }

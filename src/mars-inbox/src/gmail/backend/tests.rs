@@ -1,8 +1,12 @@
 use std::sync::{Arc, Mutex};
 
+use tokio::sync::oneshot;
+use tokio::sync::oneshot::error::TryRecvError;
+
 use crate::bus::Backend;
 use crate::gmail::Gm;
 use crate::gmail::find::{find_chats, look_wanted};
+use crate::gmail::login::Login;
 use crate::gmail::stand_in::{Mailbox, Place, StoodInMail, kept, mail, refused, signed_in};
 use crate::gmail::sync::{Arrival, Refusals, look};
 use crate::lock::lock;
@@ -176,4 +180,19 @@ async fn found_threads_leave_room_for_new_mail_that_is_refused() {
     }
     assert!(!Refusals::add_found(&gm, 110).unwrap());
     assert!(Refusals::add_found(&gm, 100).unwrap());
+}
+
+#[tokio::test]
+async fn a_login_that_cannot_be_saved_leaves_the_sign_in_open_for_another_try() {
+    let (gm, _mailbox) = signed_in(Vec::new()).await;
+    let session = gm.work.lock().await.take().unwrap().session;
+    let (waiting, mut told) = oneshot::channel();
+    let login = Login::typed("bob@example.com", "x");
+    let done = gm
+        .finish_sign_in(login, Ok((session, gm.folders())), waiting)
+        .await;
+    assert!(done.is_err());
+    assert_eq!(told.try_recv(), Err(TryRecvError::Empty));
+    assert!(lock(&gm.signing_in).is_some());
+    assert!(lock(&gm.login).is_none());
 }

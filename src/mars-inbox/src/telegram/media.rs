@@ -15,6 +15,7 @@ use log::{info, warn};
 use super::sync::{self, document_attributes};
 use super::{Tg, summary};
 use crate::clock::rounded_secs;
+use crate::file_name::Part;
 use crate::store::{STATUS_CHAT, Shown};
 
 const PICTURE_FOR: Duration = Duration::from_hours(168);
@@ -30,36 +31,23 @@ pub(super) fn cached_picture(pictures: &Path, chat: &str) -> String {
     }
 }
 
-pub(super) async fn picture(tg: &Tg, peer: &Peer) -> Option<PathBuf> {
-    let chat = sync::chat_id(peer.id());
-    let path = sync::picture_path(&tg.pictures, &chat);
+pub(super) async fn picture(tg: &Tg, peer: &Peer) -> Result<Option<PathBuf>> {
+    let path = sync::picture_path(&tg.pictures, &sync::chat_id(peer.id()));
     let recent = std::fs::metadata(&path)
         .and_then(|m| m.modified())
         .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < PICTURE_FOR));
     if recent {
-        return Some(path);
+        return Ok(Some(path));
     }
-    let client = tg.client.get()?;
-    match peer.photo(false).await {
-        Ok(Some(photo)) => {
-            let part = path.with_extension("part");
-            match client.download_media(&photo, &part).await {
-                Ok(()) => std::fs::rename(&part, &path).ok().map(|()| path),
-                Err(e) => {
-                    warn!("{chat}'s picture: {e}");
-                    None
-                }
-            }
-        }
-        Ok(None) => {
-            std::fs::remove_file(&path).ok();
-            None
-        }
-        Err(e) => {
-            warn!("{chat}'s picture: {e}");
-            path.exists().then_some(path)
-        }
-    }
+    let client = tg.client()?;
+    let Some(photo) = peer.photo(false).await? else {
+        std::fs::remove_file(&path).ok();
+        return Ok(None);
+    };
+    let part = Part::of(&path);
+    client.download_media(&photo, &part.path).await?;
+    part.put_in_place(&path)?;
+    Ok(Some(path))
 }
 
 fn extension(kind: &str, mime: &str, name: &str) -> String {
@@ -294,28 +282,20 @@ pub(super) async fn save(
         _ => (String::new(), String::new()),
     };
     let path = file_path(tg, chat, id, &extension(kind, &mime, &name));
-    let part = Part(path.with_extension("part"));
-    let fetched = download(tg, client, media, &part.0, target).await;
+    let part = Part::of(&path);
+    let fetched = download(tg, client, media, &part.path, target).await;
     if let Err(e) = fetched {
         if let Some(bus) = tg.bus.get() {
             bus.progress(chat, id, 0, 0).await;
         }
         bail!("fetching it: {e}");
     }
-    std::fs::rename(&part.0, &path)?;
+    part.put_in_place(&path)?;
     let path = path.to_string_lossy().into_owned();
     tg.store.set_media(chat, id, &path)?;
     info!("fetched {chat}/{id}");
     tg.announce_message(chat, id).await;
     Ok(path)
-}
-
-struct Part(PathBuf);
-
-impl Drop for Part {
-    fn drop(&mut self) {
-        std::fs::remove_file(&self.0).ok();
-    }
 }
 
 async fn download(

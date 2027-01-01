@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,6 +11,18 @@ use crate::slack::{Sl, people};
 use super::field;
 
 const TYPING_FOR: Duration = Duration::from_secs(6);
+
+fn is_latest(
+    turns: &mut HashMap<(String, String, String), u64>,
+    key: &(String, String, String),
+    turn: u64,
+) -> bool {
+    let latest = turns.get(key) == Some(&turn);
+    if latest {
+        turns.remove(key);
+    }
+    latest
+}
 
 pub(super) async fn on_typing(sl: &Arc<Sl>, event: &Value) {
     let (chat, who, parent) = (
@@ -54,7 +67,7 @@ pub(super) async fn on_typing(sl: &Arc<Sl>, event: &Value) {
     let sl = Arc::clone(sl);
     tokio::spawn(async move {
         tokio::time::sleep(TYPING_FOR).await;
-        let latest = lock(&sl.typing_turns).get(&key).copied() == Some(turn);
+        let latest = is_latest(&mut lock(&sl.typing_turns), &key, turn);
         if latest && let Some(bus) = sl.bus.get() {
             let stopped = Activity {
                 parent: key.1,
@@ -64,4 +77,19 @@ pub(super) async fn on_typing(sl: &Arc<Sl>, event: &Value) {
             bus.activity(&key.0, stopped).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typing_ends_with_its_latest_turn_and_is_then_forgotten() {
+        let key = ("C1".to_string(), String::new(), "U1".to_string());
+        let mut turns = HashMap::from([(key.clone(), 2)]);
+        assert!(!is_latest(&mut turns, &key, 1));
+        assert_eq!(turns.len(), 1);
+        assert!(is_latest(&mut turns, &key, 2));
+        assert!(turns.is_empty());
+    }
 }

@@ -36,8 +36,9 @@ milliseconds in `ts`.
 - `chats_with`: a service whose deletions name only the message (Telegram, outside channels)
   finds the chats holding that id; `except` skips chats whose id starts with a prefix.
 - `merge_chat`: the same person kept under their phone number and under their hidden id.
-  Everything moves to `into`, the newer last line wins, and `from` is remembered as `into`'s
-  alias. A store that never had `from` as a chat only carries the name.
+  Everything moves to `into` (their receipts are `into`'s from then on, the first times kept),
+  the newer last line wins, and `from` is remembered as `into`'s alias. A store that never had
+  `from` as a chat only carries the name.
 - `keep_only`: for a list the service gives whole (scheduled messages): everything else of
   that chat is forgotten.
 - `reask`: true only the first time; the sender's phone is asked once per message to upload

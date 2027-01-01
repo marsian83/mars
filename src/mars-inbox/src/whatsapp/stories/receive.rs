@@ -6,6 +6,7 @@ use anyhow::{Result, anyhow};
 use log::{info, warn};
 use whatsapp_rust::Client;
 use whatsapp_rust::prelude::*;
+use whatsapp_rust::types::message::MessageSource;
 use whatsapp_rust::waproto::codec;
 use whatsapp_rust::waproto::whatsapp as wa;
 
@@ -33,7 +34,7 @@ pub(crate) async fn on_post(wa: &Arc<Wa>, info: &MessageInfo, message: &wa::Mess
         if protocol.r#type == Some(Type::REVOKE)
             && let Some(target) = protocol.key.as_option().and_then(|key| key.id.as_deref())
         {
-            gone(wa, target).await;
+            on_revoke(wa, &info.source, target).await;
         }
         return;
     }
@@ -68,6 +69,15 @@ pub(crate) async fn on_post(wa: &Arc<Wa>, info: &MessageInfo, message: &wa::Mess
             });
         }
         told(wa, &id).await;
+    }
+}
+
+async fn on_revoke(wa: &Wa, source: &MessageSource, target: &str) {
+    let Ok(Some(post)) = wa.store.message(STATUS_CHAT, target) else {
+        return;
+    };
+    if incoming::same_sender(&wa.store, &post, source) {
+        gone(wa, target).await;
     }
 }
 
@@ -190,43 +200,46 @@ pub(crate) async fn view(wa: &Wa, id: &str) -> Result<()> {
         .store
         .message(STATUS_CHAT, id)?
         .ok_or_else(|| anyhow!("no such Status post"))?;
-    if post.me || !wa.store.set_seen(STATUS_CHAT, id)? {
+    if post.me || post.status >= status::READ {
         return Ok(());
     }
-    told(wa, id).await;
     let client = wa.client()?;
-    if receipts_off(client).await {
-        return Ok(());
+    if !receipts_off(client).await? {
+        let poster: Jid = post
+            .sender
+            .parse()
+            .map_err(|e| anyhow!("{}: {e}", post.sender))?;
+        client
+            .mark_as_read(&Jid::status_broadcast(), Some(&poster), &[id])
+            .await?;
     }
-    let poster: Jid = post
-        .sender
-        .parse()
-        .map_err(|e| anyhow!("{}: {e}", post.sender))?;
-    client
-        .mark_as_read(&Jid::status_broadcast(), Some(&poster), &[id])
-        .await?;
+    if wa.store.set_seen(STATUS_CHAT, id)? {
+        told(wa, id).await;
+    }
     Ok(())
 }
 
-async fn receipts_off(client: &Client) -> bool {
+async fn receipts_off(client: &Client) -> Result<bool> {
     use whatsapp_rust::wacore::iq::privacy::{PrivacyCategory, PrivacyValue};
     static KNOWN: LazyLock<Mutex<Option<(bool, Instant)>>> = LazyLock::new(|| Mutex::new(None));
-    if let Some((off, when)) = *lock(&KNOWN)
+    let known = *lock(&KNOWN);
+    if let Some((off, when)) = known
         && when.elapsed() < RECEIPTS_FOR
     {
-        return off;
+        return Ok(off);
     }
-    let off = match client.fetch_privacy_settings().await {
-        Ok(settings) => settings
-            .get(&PrivacyCategory::ReadReceipts)
-            .is_some_and(|s| s.value == PrivacyValue::None),
-        Err(e) => {
-            warn!("privacy settings: {e}");
-            return true;
+    match client.fetch_privacy_settings().await {
+        Ok(settings) => {
+            let off = settings
+                .get(&PrivacyCategory::ReadReceipts)
+                .is_some_and(|s| s.value == PrivacyValue::None);
+            *lock(&KNOWN) = Some((off, Instant::now()));
+            Ok(off)
         }
-    };
-    *lock(&KNOWN) = Some((off, Instant::now()));
-    off
+        Err(e) => known
+            .map(|(off, _)| off)
+            .ok_or_else(|| anyhow!("privacy settings: {e}")),
+    }
 }
 
 pub(crate) fn sweep(wa: Arc<Wa>) {
@@ -246,4 +259,61 @@ pub(crate) fn sweep(wa: Arc<Wa>) {
             tokio::time::sleep(SWEEP).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::whatsapp::bot;
+
+    const ALICE: &str = "111@lid";
+    const BOB: &str = "222@lid";
+
+    fn posted_by_alice(wa: &Wa) {
+        let post = Post {
+            id: "p1",
+            sender: ALICE,
+            push_name: "Alice",
+            from_me: false,
+            ts: 1,
+        };
+        assert!(keep(wa, &post, &wa::Message::text("hello")));
+    }
+
+    fn from(sender: &str) -> MessageSource {
+        MessageSource {
+            chat: Jid::status_broadcast(),
+            sender: sender.parse().unwrap(),
+            ..MessageSource::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn only_its_poster_takes_a_status_back() {
+        let (wa, dir) = Wa::for_tests("status-revoke");
+        posted_by_alice(&wa);
+        on_revoke(&wa, &from(BOB), "p1").await;
+        assert!(wa.store.message(STATUS_CHAT, "p1").unwrap().is_some());
+        on_revoke(&wa, &from(ALICE), "p1").await;
+        assert!(wa.store.message(STATUS_CHAT, "p1").unwrap().is_none());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_status_opened_offline_stays_new_until_its_poster_can_be_told() {
+        let (wa, dir) = Wa::for_tests("status-offline");
+        posted_by_alice(&wa);
+        assert!(view(&wa, "p1").await.is_err());
+        let post = wa.store.message(STATUS_CHAT, "p1").unwrap().unwrap();
+        assert!(post.status < status::READ);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn read_receipts_do_not_count_as_off_while_the_setting_is_unknown() {
+        let (wa, dir) = Wa::for_tests("status-privacy");
+        let never_connected = bot::build(&wa).await.unwrap().client();
+        assert!(receipts_off(&never_connected).await.is_err());
+        fs::remove_dir_all(dir).ok();
+    }
 }

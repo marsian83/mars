@@ -72,7 +72,7 @@ pub(super) async fn incoming(sl: &Arc<Sl>, chat: &str, message: &Value) {
         return;
     };
     slack::emoji_wanted(sl, message);
-    if kept.sender.starts_with(['U', 'W']) {
+    if people::is_person(&kept.sender) {
         let (sl, sender) = (Arc::clone(sl), kept.sender.clone());
         tokio::spawn(async move { people::want(&sl, vec![sender]).await });
     }
@@ -206,7 +206,7 @@ fn follow_for_mention(sl: &Sl, chat: &str, parent: &str) {
 }
 
 async fn notify(sl: &Sl, chat: &str, parent: &str, kind: &str, kept: &Incoming) {
-    let name = if kept.sender_name.is_empty() || kept.sender.starts_with(['U', 'W']) {
+    let name = if kept.sender_name.is_empty() || people::is_person(&kept.sender) {
         sl.person_name(&kept.sender)
     } else {
         kept.sender_name.clone()

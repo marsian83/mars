@@ -9,25 +9,20 @@ use serde_json::json;
 use super::changes::wait_for_next;
 use super::dnd_state::ask_dnd;
 use super::watched::Watched;
-use crate::slack::{Sl, people};
+use crate::slack::Sl;
+use crate::slack::people::{self, is_person};
 
 pub(super) const MOST_SUBSCRIBED: usize = 500;
-
-fn is_person(id: &str) -> bool {
-    id.starts_with(['U', 'W'])
-}
 
 pub(super) fn subscription(watched: &[String], me: &str) -> Vec<String> {
     if watched.is_empty() {
         return Vec::new();
     }
-    let mut seen = HashSet::new();
     watched
         .iter()
         .map(String::as_str)
-        .chain([me])
-        .filter(|id| is_person(id) && seen.insert(*id))
-        .take(MOST_SUBSCRIBED)
+        .filter(|id| *id != me)
+        .chain(is_person(me).then_some(me))
         .map(str::to_string)
         .collect()
 }
@@ -57,12 +52,12 @@ pub(in crate::slack) fn connected(sl: &Arc<Sl>) {
     }
 }
 
-fn wanted_people(people: &[String]) -> Vec<String> {
+pub(super) fn wanted_people(people: &[String]) -> Vec<String> {
     let mut seen = HashSet::new();
     people
         .iter()
         .filter(|id| is_person(id) && seen.insert(id.as_str()))
-        .take(MOST_SUBSCRIBED)
+        .take(MOST_SUBSCRIBED - 1)
         .cloned()
         .collect()
 }

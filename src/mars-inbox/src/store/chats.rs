@@ -216,6 +216,7 @@ impl Store {
             params![from, into],
         )?;
         tx.execute("DELETE FROM reasked WHERE chat = ?1", params![from])?;
+        Self::absorb_receipts(tx, from, into)?;
         tx.execute(
             "UPDATE chats SET
                 unread = unread + (SELECT unread FROM chats WHERE id = ?1),
@@ -234,6 +235,20 @@ impl Store {
         Ok(())
     }
 
+    fn absorb_receipts(tx: &Transaction, from: &str, into: &str) -> Result<()> {
+        tx.execute(
+            "INSERT INTO receipts (chat, message, who, delivered, read, played)
+             SELECT ?2, message, CASE who WHEN ?1 THEN ?2 ELSE who END, delivered, read, played FROM receipts WHERE chat = ?1
+             ON CONFLICT (chat, message, who) DO UPDATE SET
+                delivered = COALESCE(MIN(NULLIF(receipts.delivered, 0), NULLIF(excluded.delivered, 0)), receipts.delivered + excluded.delivered),
+                read = COALESCE(MIN(NULLIF(receipts.read, 0), NULLIF(excluded.read, 0)), receipts.read + excluded.read),
+                played = COALESCE(MIN(NULLIF(receipts.played, 0), NULLIF(excluded.played, 0)), receipts.played + excluded.played)",
+            params![from, into],
+        )?;
+        tx.execute("DELETE FROM receipts WHERE chat = ?1", params![from])?;
+        Ok(())
+    }
+
     pub(crate) fn delete_chat(&self, chat: &str) -> Result<()> {
         let db = lock(&self.db);
         db.execute("DELETE FROM messages WHERE chat = ?1", params![chat])?;
@@ -241,6 +256,7 @@ impl Store {
         db.execute("DELETE FROM votes WHERE chat = ?1", params![chat])?;
         db.execute("DELETE FROM pins WHERE chat = ?1", params![chat])?;
         db.execute("DELETE FROM reasked WHERE chat = ?1", params![chat])?;
+        db.execute("DELETE FROM receipts WHERE chat = ?1", params![chat])?;
         db.execute("DELETE FROM replies WHERE chat = ?1", params![chat])?;
         db.execute("DELETE FROM chats WHERE id = ?1", params![chat])?;
         Ok(())

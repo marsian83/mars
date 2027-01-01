@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use anyhow::bail;
 
@@ -71,6 +71,7 @@ fn notes_of(chats: &[(&str, u32)]) -> Notes {
             picture: None,
             lines: vec!["a made-up line".into()],
             code: None,
+            read: Arc::default(),
         };
         notes
             .by_chat
@@ -159,4 +160,20 @@ fn a_mail_about_something_else_has_no_code() {
     assert_eq!(code_in_a_mail("News", news), None);
     let phone = "Your code is on its way. Call\n1800 555 0199";
     assert_eq!(code_in_a_mail("Hello", phone), None);
+}
+
+#[tokio::test]
+async fn a_notification_that_comes_up_after_its_chat_was_read_goes_again() {
+    let notes = notes_of(&[("alice", 0), ("bob", 0), ("carol", 5)]);
+    let read = |chat: &str| Arc::clone(&notes.by_chat.lock().unwrap()[chat].read);
+    let (alice, bob, carol) = (read("alice"), read("bob"), read("carol"));
+
+    notes.forget("alice").await;
+    assert!(!notes.keeps("alice", 7, &alice));
+
+    assert!(notes.keeps("bob", 8, &bob));
+    assert_eq!(notes.chat_of(8).as_deref(), Some("bob"));
+
+    notes.closed(5);
+    assert!(notes.keeps("carol", 9, &carol));
 }

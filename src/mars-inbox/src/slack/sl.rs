@@ -13,6 +13,7 @@ use super::api::Api;
 use super::session::Session;
 use super::workspace::Found;
 use super::{APP, availability, channels, clips, emoji, huddles, notes, orgs, people, sync};
+use crate::asked::Asked;
 use crate::bus::{Bus, State};
 use crate::chat_notes;
 use crate::store::Store;
@@ -41,7 +42,7 @@ pub(crate) struct Sl {
     pub(super) prefs_text: Mutex<(String, String)>,
     pub(super) my_groups: Mutex<HashSet<String>>,
     pub(super) custom: Mutex<HashMap<String, emoji::Custom>>,
-    pub(super) emoji_asked: Mutex<HashSet<String>>,
+    pub(super) emoji_asked: Asked,
     pub(super) emoji_reload: AtomicBool,
     pub(super) sections: Mutex<Vec<sync::Section>>,
     pub(super) marks: Mutex<HashMap<String, (String, String)>>,
@@ -67,7 +68,7 @@ pub(crate) struct Sl {
     pub(super) huddles: Mutex<huddles::Rooms>,
     pub(super) orgs: Mutex<orgs::Names>,
     pub(super) shared_with: Mutex<HashMap<String, String>>,
-    pub(super) previews_asked: Mutex<HashSet<String>>,
+    pub(super) previews_asked: Asked,
     pub(super) recording: Mutex<Option<clips::Recorded>>,
     pub(super) scheduled_wake: AtomicU64,
     pub(super) scheduled_read: Mutex<Option<Instant>>,
@@ -98,7 +99,7 @@ impl Sl {
             prefs_text: Mutex::default(),
             my_groups: Mutex::default(),
             custom: Mutex::default(),
-            emoji_asked: Mutex::default(),
+            emoji_asked: Asked::default(),
             emoji_reload: AtomicBool::new(false),
             sections: Mutex::default(),
             marks: Mutex::default(),
@@ -124,7 +125,7 @@ impl Sl {
             huddles: Mutex::default(),
             orgs: Mutex::default(),
             shared_with: Mutex::default(),
-            previews_asked: Mutex::default(),
+            previews_asked: Asked::default(),
             recording: Mutex::new(None),
             scheduled_wake: AtomicU64::new(0),
             scheduled_read: Mutex::new(None),

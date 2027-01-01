@@ -60,7 +60,8 @@ impl Store {
         let db = lock(&self.db);
         db.execute_batch(
             "DELETE FROM messages; DELETE FROM reactions; DELETE FROM chats; DELETE FROM people; DELETE FROM meta;
-             DELETE FROM addresses; DELETE FROM replies;",
+             DELETE FROM addresses; DELETE FROM replies; DELETE FROM pins; DELETE FROM votes;
+             DELETE FROM receipts; DELETE FROM reasked;",
         )?;
         Ok(())
     }

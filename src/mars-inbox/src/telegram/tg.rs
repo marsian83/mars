@@ -1,5 +1,5 @@
 use crate::lock::lock;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -13,6 +13,7 @@ use tokio::sync::oneshot;
 
 use super::session::SqlSession;
 use super::{incoming, media, reach, stories, sync, topics};
+use crate::asked::Asked;
 use crate::bus::{Activity, Bus, State};
 use crate::chat_notes;
 use crate::clock::{unix_now, whole_secs};
@@ -42,7 +43,7 @@ pub(crate) struct Tg {
     pub(super) warm: Mutex<HashMap<String, i64>>,
     pub(super) password: Mutex<Option<PasswordAsk>>,
     pub(super) typing: Mutex<HashMap<(String, String), u64>>,
-    pub(super) typing_pictures_asked: Mutex<HashSet<String>>,
+    pub(super) typing_pictures_asked: Asked,
     pub(super) topic: Mutex<Option<(String, u32)>>,
     pub(super) topic_from: Mutex<HashMap<(String, u32), i32>>,
     pub(super) earlier: Mutex<HashMap<String, reach::Stretch>>,
@@ -74,7 +75,7 @@ impl Tg {
             warm: Mutex::default(),
             password: Mutex::new(None),
             typing: Mutex::default(),
-            typing_pictures_asked: Mutex::default(),
+            typing_pictures_asked: Asked::default(),
             topic: Mutex::default(),
             topic_from: Mutex::default(),
             earlier: Mutex::default(),
@@ -158,7 +159,13 @@ impl Tg {
 
     pub(super) async fn fetch_picture(&self, chat: &str, peer: &Peer) -> bool {
         let had = !media::cached_picture(&self.pictures, chat).is_empty();
-        media::picture(self, peer).await.is_some() && !had
+        match media::picture(self, peer).await {
+            Ok(picture) => picture.is_some() && !had,
+            Err(e) => {
+                warn!("{chat}'s picture: {e:#}");
+                false
+            }
+        }
     }
 
     pub(super) async fn typing(&self, chat: &str, who: &str, what: &str) {
@@ -201,14 +208,15 @@ impl Tg {
     }
 
     fn want_typing_picture(&self, who: &str) {
-        if !lock(&self.typing_pictures_asked).insert(who.to_string()) {
+        let Ok(tg) = self.arc() else { return };
+        if !self.typing_pictures_asked.begin(who, Instant::now()) {
             return;
         }
-        let Ok(tg) = self.arc() else { return };
         let who = who.to_string();
         tokio::spawn(async move {
             if let Err(e) = tg.fetch_person_picture(&who).await {
                 warn!("the picture of someone typing: {e:#}");
+                tg.typing_pictures_asked.ended(&who, false, Instant::now());
             }
         });
     }
@@ -216,7 +224,7 @@ impl Tg {
     async fn fetch_person_picture(&self, who: &str) -> Result<()> {
         let person = sync::peer_ref(self, who).await?;
         let peer = self.client()?.resolve_peer(person).await?;
-        media::picture(self, &peer).await;
+        media::picture(self, &peer).await?;
         Ok(())
     }
 

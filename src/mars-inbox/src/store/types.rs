@@ -63,7 +63,7 @@ pub(crate) struct ChatInfo {
     pub picture: String,
     pub business: bool,
     pub blocked: bool,
-    pub expiration: u32,
+    pub expiration: Option<u32>,
     pub created: i64,
     pub creator: String,
     pub members: Vec<(String, String, String, String)>,

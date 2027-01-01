@@ -58,7 +58,7 @@ pub(super) async fn info(wa: &Wa, chat: &str) -> Result<ChatInfo> {
         id: chat.to_string(),
         name: known.name,
         group: is_group(chat),
-        expiration: wa.store.expiration(chat),
+        expiration: Some(wa.store.expiration(chat)),
         ..ChatInfo::default()
     };
     out.picture = full_picture(wa, client, &jid).await;
@@ -123,8 +123,9 @@ async fn group_details(wa: &Wa, client: &Client, jid: &Jid, out: &mut ChatInfo) 
     out.announce = meta.is_announcement;
     out.locked = meta.is_locked;
     if let Some(ephemeral) = meta.ephemeral.as_ref() {
-        out.expiration = ephemeral.expiration.unwrap_or(0);
-        wa.store.set_expiration(&out.id, true, out.expiration).ok();
+        let seconds = ephemeral.expiration.unwrap_or(0);
+        out.expiration = Some(seconds);
+        wa.store.set_expiration(&out.id, true, seconds).ok();
     }
     for member in &meta.participants {
         add_member(wa, client, &own, member, out).await;

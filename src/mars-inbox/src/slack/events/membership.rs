@@ -1,6 +1,7 @@
+use log::warn;
 use serde_json::{Value, json};
 
-use crate::slack::{Sl, sync};
+use crate::slack::{Sl, channels, sync};
 
 use super::field;
 use crate::store::ChatFacts;
@@ -30,12 +31,10 @@ pub(super) async fn on_removed(sl: &Sl, event: &Value) {
         Some(Value::Object(c)) => c.get("id").and_then(Value::as_str).unwrap_or_default(),
         _ => field(event, "channel"),
     };
-    if !chat.is_empty() && sl.store.delete_chat(chat).is_ok() {
-        sl.notes.forget(chat).await;
-        sl.chat_changed(chat).await;
-        if let Some(bus) = sl.bus.get() {
-            bus.history("").await;
-        }
+    if !chat.is_empty()
+        && let Err(e) = channels::left(sl, chat).await
+    {
+        warn!("dropping {chat}: {e:#}");
     }
 }
 

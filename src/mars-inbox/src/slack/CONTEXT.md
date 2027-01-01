@@ -33,7 +33,7 @@ reactions to yours) are chats of their own, pinned first.
 - Opening a chat with nothing held of it, or older than Slack's newest, fetches its newest
   page (30 messages); "more history" fetches 50 older ones.
 - A workspace emoji's picture is fetched in the background the first time it is asked for
-  (`emoji_asked` stops repeats); the lists are reloaded once for a batch of them, a second
+  (`Asked`, as for people's and links' pictures); the lists are reloaded once for a batch of them, a second
   after the first arrives (`emoji_reload`).
 - Dressing a message: the Activity row shows where the thing happened (`origin`) and what
   (`activity`); a reaction's row has its emoji as the whole of `reactions`. In the scheduled
@@ -93,7 +93,7 @@ reactions to yours) are chats of their own, pinned first.
 - Downloads come from files.slack.com only, uploads go to `*.slack.com` only; neither has a
   limit on the whole transfer, only per step. A cancelled download leaves no half file. Public
   pictures (icons, avatars, custom emoji) are fetched without the cookie, without redirects,
-  and never from an address inside our own network.
+  and never from inside our own network (`public_agent.rs`).
 
 ## Live socket (`socket.rs`, `events/`)
 
@@ -171,7 +171,8 @@ reactions to yours) are chats of their own, pinned first.
 
 - People are fetched as needed (never the whole list): up to 100 per call from the edge cache,
   else `users.info`; kept in `people.json` and the store; trusted for 6 hours, or until Slack
-  says they changed. Pictures are 72 px, fetched once each, four at a time.
+  says they changed. Pictures are 72 px, fetched once each, four at a time,
+  into a file named after the person and the picture's address.
 - Edge-cache users carry no image fields, only the picture's hash, which names it on Slack's
   avatar host (`ca.slack-edge.com/<team>-<id>-<hash>-72`), a default picture too, which avoids
   the redirect its gravatar address answers with. A Slack Connect guest's own workspace is
@@ -182,7 +183,7 @@ reactions to yours) are chats of their own, pinned first.
   them is on screen. `presence_sub` names exactly the people watched and you, only while Watch
   names anyone; it is sent again on each connection and with no one once nothing is watched.
   It is worked out and sent under one lock, so a Watch and a new connection at once can't
-  leave an old list standing. At most 500 are subscribed.
+  leave an old list standing. At most 500 are subscribed, you always among them.
 - Pauses are asked with `dnd.teamInfo` for the newly watched (at most 100 a call, again after
   half an hour at the soonest, a pause of 5 minutes after a failure that wasn't a refusal);
   `dnd_updated_user` says what changes. A refusal (`not_allowed`, `missing_scope`,
@@ -265,9 +266,10 @@ reactions to yours) are chats of their own, pinned first.
   draft instead (`drafts.create` with `date_scheduled` and `is_from_composer`) and Slack sends
   it then. So the drafts with a time are listed (`drafts.list`), made, moved and rewritten
   (`drafts.update`), dropped (`drafts.delete`), and sent at once by dropping the draft and
-  posting its blocks. A row's id is the draft's ("Dr..."), its time is when it goes, its text
-  is the draft's blocks as they read. Its kept JSON has `_origin` (the chat), `_parent` (the
-  replies it goes among) and `_draft` (what `drafts.update` needs back).
+  posting its blocks. One with files (scheduled in Slack's own app) isn't sent at once, since
+  `chat.postMessage` can't carry them. A row's id is the draft's ("Dr..."), its time is when
+  it goes, its text is the draft's blocks as they read. Its kept JSON has `_origin` (the
+  chat), `_parent` (the replies it goes among) and `_draft` (what `drafts.update` needs back).
 - `drafts.delete` wants `last_updated_ts` with seven decimals. `drafts.update` refuses the
   extra people Slack adds to a DM's destinations, so only `channel_id`, `thread_ts` and
   `broadcast` are sent back. After the soonest goes, the list is read again 10 s later (it
@@ -278,8 +280,8 @@ reactions to yours) are chats of their own, pinned first.
   kept 10 minutes per chat (the composer asks each time "@" is typed); user groups 15
   minutes, and 1 minute again when Slack didn't give them. Browse reads public channels one
   page per ask (`conversations.list`); a browsed page is kept 5 minutes and a later ask
-  within it reads on from it. 80 is Slack's longest channel name. Details show at most 100
-  members.
+  within it reads on from it, unless you joined or left a channel since. 80 is Slack's
+  longest channel name. Details show at most 100 members.
 - Files are sent the way Slack's current uploads go: `files.getUploadURLExternal`, the bytes
   posted to the address it gives, `files.completeUploadExternal` sharing it into the chat or
   the replies. Fetched from files.slack.com into the cache when opened, with Progress every

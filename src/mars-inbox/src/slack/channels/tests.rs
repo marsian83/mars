@@ -1,8 +1,13 @@
 use super::browse::joinable;
 use super::groups::groups_of;
+use super::info::info;
 use super::manage::{NAME_CHARS, channel_name};
-use crate::store::Chat;
+use crate::lock::lock;
+use crate::slack::Sl;
+use crate::slack::events::on_event;
+use crate::store::{Chat, ChatFacts, Store};
 use serde_json::json;
+use std::time::Instant;
 
 #[test]
 fn names_as_slack_takes_them() {
@@ -38,6 +43,14 @@ fn browsing_lists_the_channels_you_could_join() {
     );
 }
 
+#[tokio::test]
+async fn channels_are_listed_afresh_for_browsing_once_you_left_one() {
+    let sl = Sl::for_tests(Store::in_memory().unwrap());
+    lock(&sl.browsed).at = Some(Instant::now());
+    on_event(&sl, &json!({"type": "channel_left", "channel": "C1"})).await;
+    assert!(lock(&sl.browsed).at.is_none());
+}
+
 #[test]
 fn user_groups_by_handle() {
     let answer = json!({"ok": true, "usergroups": [
@@ -53,4 +66,15 @@ fn user_groups_by_handle() {
             ("S2".to_string(), "Eng".to_string())
         ]
     );
+}
+
+#[tokio::test]
+async fn a_chats_details_leave_out_disappearing_messages() {
+    let store = Store::in_memory().unwrap();
+    store
+        .describe_chat("D1", false, ChatFacts::named(Some("Alice")))
+        .unwrap();
+    store.set_kind("D1", "dm", false).unwrap();
+    let sl = Sl::for_tests(store);
+    assert_eq!(info(&sl, "D1").await.unwrap().expiration, None);
 }

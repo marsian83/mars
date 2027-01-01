@@ -67,3 +67,71 @@ fn a_voters_latest_choice_counts() {
             .unwrap()
     );
 }
+
+fn someones_answers(store: &Store, chat: &str) {
+    store
+        .add_message(message(chat, "m1", "", "", true, 10, "hi"), false, true)
+        .unwrap();
+    store
+        .add_receipt(chat, "m1", mark(chat, status::READ, 100))
+        .unwrap();
+    store
+        .set_vote(chat, "m1", vote("a@lid", &[vec![1]], 200))
+        .unwrap();
+    store.set_pin(chat, "m1", i64::MAX, 10).unwrap();
+    assert!(store.reask(chat, "m1").unwrap());
+}
+
+fn assert_nothing_is_left(store: &Store, chat: &str) {
+    assert!(store.receipts(chat, "m1").unwrap().is_empty());
+    assert!(store.votes(chat, "m1").unwrap().is_empty());
+    assert!(store.pins(chat).unwrap().is_empty());
+    assert!(store.reask(chat, "m1").unwrap());
+}
+
+#[test]
+fn signing_out_leaves_no_receipts_votes_pins_or_asked_again_files() {
+    let store = Store::in_memory().unwrap();
+    someones_answers(&store, "7@lid");
+    store.wipe().unwrap();
+    assert_nothing_is_left(&store, "7@lid");
+}
+
+#[test]
+fn deleting_a_chat_takes_its_receipts_votes_pins_and_asked_again_files() {
+    let store = Store::in_memory().unwrap();
+    someones_answers(&store, "7@lid");
+    store.delete_chat("7@lid").unwrap();
+    assert_nothing_is_left(&store, "7@lid");
+}
+
+#[test]
+fn merging_two_ids_of_one_person_keeps_who_got_and_read_a_message_once() {
+    let store = Store::in_memory().unwrap();
+    let (pn, lid) = ("91@s.whatsapp.net", "7@lid");
+    for id in ["m1", "m2"] {
+        store
+            .add_message(message(pn, id, "", "", true, 10, "hi"), false, true)
+            .unwrap();
+        store
+            .add_receipt(pn, id, mark(pn, status::DELIVERED, 100))
+            .unwrap();
+    }
+    store
+        .add_receipt(lid, "m2", mark(lid, status::READ, 200))
+        .unwrap();
+    store.merge_chat(pn, lid).unwrap();
+    store
+        .add_receipt(lid, "m1", mark(lid, status::READ, 300))
+        .unwrap();
+    let times = |id: &str| -> Vec<(String, i64, i64, i64)> {
+        let receipts = store.receipts(lid, id).unwrap();
+        receipts
+            .into_iter()
+            .map(|(who, _, delivered, read, played)| (who, delivered, read, played))
+            .collect()
+    };
+    assert_eq!(times("m1"), [(lid.to_string(), 100, 300, 0)]);
+    assert_eq!(times("m2"), [(lid.to_string(), 100, 200, 0)]);
+    assert!(store.receipts(pn, "m1").unwrap().is_empty());
+}

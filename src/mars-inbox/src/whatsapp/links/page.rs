@@ -1,16 +1,20 @@
 use super::meta::{absolute, metas, tidy, title_tag};
 use super::picture::{jpeg, jpeg_size};
 use super::{FETCH, Preview};
+use crate::public_agent::public_agent;
+use ureq::ResponseExt;
 
 const PAGE_BYTES: u64 = 512 * 1024;
 const PICTURE_BYTES: u64 = 10 << 20;
 const AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) mars-inbox link preview";
 
-fn get(url: &str, limit: u64) -> Option<(Vec<u8>, String)> {
-    let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(FETCH))
-        .build()
-        .new_agent();
+pub(super) struct Fetched {
+    pub(super) body: Vec<u8>,
+    kind: String,
+    pub(super) address: String,
+}
+
+pub(super) fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Option<Fetched> {
     let mut answer = agent
         .get(url)
         .header("User-Agent", AGENT)
@@ -23,21 +27,34 @@ fn get(url: &str, limit: u64) -> Option<(Vec<u8>, String)> {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
+    let address = answer.get_uri().to_string();
     let mut body = Vec::new();
     std::io::Read::read_to_end(
         &mut std::io::Read::take(answer.body_mut().as_reader(), limit),
         &mut body,
     )
     .ok()?;
-    Some((body, kind))
+    Some(Fetched {
+        body,
+        kind,
+        address,
+    })
 }
 
-pub(super) fn make(address: &str, written: String) -> Option<Preview> {
-    let (page, kind) = get(address, PAGE_BYTES)?;
-    if !kind.is_empty() && !kind.contains("html") {
+pub(super) fn agent() -> ureq::Agent {
+    public_agent(
+        ureq::Agent::config_builder()
+            .timeout_global(Some(FETCH))
+            .build(),
+    )
+}
+
+pub(super) fn make(agent: &ureq::Agent, address: &str, written: String) -> Option<Preview> {
+    let page = get(agent, address, PAGE_BYTES)?;
+    if !page.kind.is_empty() && !page.kind.contains("html") {
         return None;
     }
-    let html = String::from_utf8_lossy(&page);
+    let html = String::from_utf8_lossy(&page.body);
     let metas = metas(&html);
     let pick = |keys: &[&str]| {
         keys.iter()
@@ -57,15 +74,14 @@ pub(super) fn make(address: &str, written: String) -> Option<Preview> {
         "og:image",
         "twitter:image",
         "twitter:image:src",
-    ]) {
-        let picture = absolute(address, &picture);
-        if let Some((bytes, _)) = get(&picture, PICTURE_BYTES) {
-            preview.small = jpeg(&bytes, 100);
-            preview.large = jpeg(&bytes, 600).and_then(|large| {
-                let (w, h) = jpeg_size(&large)?;
-                Some((large, w, h))
-            });
-        }
+    ]) && let Some(picture) = absolute(&page.address, &picture)
+        && let Some(picture) = get(agent, &picture, PICTURE_BYTES)
+    {
+        preview.small = jpeg(&picture.body, 100);
+        preview.large = jpeg(&picture.body, 600).and_then(|large| {
+            let (w, h) = jpeg_size(&large)?;
+            Some((large, w, h))
+        });
     }
     Some(preview)
 }

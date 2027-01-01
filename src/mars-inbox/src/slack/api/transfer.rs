@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 
 use super::LARGEST_FILE_BYTES;
-use super::address::{host_is_internal, host_of};
-use super::agents::public_agent;
+use super::address::host_of;
+use super::agents::picture_agent;
 use super::answer::{Answer, RETRY_AFTER_DEFAULT};
 use super::client::Api;
+use crate::file_name::Part;
 
 const CHUNK: usize = 64 * 1024;
 
@@ -111,18 +112,14 @@ fn fetch_file(
     if total > LARGEST_FILE_BYTES {
         bail!("bigger than any file Slack keeps ({total} bytes)");
     }
-    let part = fetch.to.with_extension("part");
+    let part = Part::of(&fetch.to);
     let reader = response
         .body_mut()
         .with_config()
         .limit(LARGEST_FILE_BYTES)
         .reader();
-    let written = write_part(&part, reader, total, progress);
-    if written.is_err() {
-        std::fs::remove_file(&part).ok();
-    }
-    written?;
-    std::fs::rename(&part, &fetch.to)?;
+    write_part(&part.path, reader, total, progress)?;
+    part.put_in_place(&fetch.to)?;
     Ok(None)
 }
 
@@ -154,12 +151,9 @@ pub(in crate::slack) async fn fetch_public(url: &str, ua: &str, limit: u64) -> R
     if !url.starts_with("https://") {
         bail!("not an https address: {url}");
     }
-    if host_is_internal(url) {
-        bail!("refusing an address inside our own network: {url}");
-    }
     let (url, ua) = (url.to_string(), ua.to_string());
     tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
-        let mut response = public_agent().get(&url).header("user-agent", &ua).call()?;
+        let mut response = picture_agent().get(&url).header("user-agent", &ua).call()?;
         let status = response.status().as_u16();
         if status >= 300 {
             bail!("HTTP {status}");

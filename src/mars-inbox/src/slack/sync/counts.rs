@@ -99,7 +99,6 @@ pub(in crate::slack) async fn catch_up(sl: &Arc<Sl>) -> Result<()> {
         if let Err(e) = history(sl, &count.id, None, newest.as_deref(), CATCH_UP_PAGE).await {
             warn!("catching up {}: {e:#}", count.id);
         }
-        apply_count(sl, count);
     }
     for count in counted.iter().skip(CATCH_UP_CHATS) {
         lock(&sl.warm).remove(&count.id);
