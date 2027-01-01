@@ -184,6 +184,16 @@ impl Recorded {
         Ok(recorded)
     }
 
+    pub(crate) fn moving_from(mut self, current: &Path) -> Recorded {
+        self.bound.current = current.to_path_buf();
+        self
+    }
+
+    pub(crate) fn is_for(&self, usable: &Usable) -> bool {
+        self.bound.recorded == usable.recorded
+            && trash_folder(&usable.place).is_ok_and(|trash| trash == self.bound.trash)
+    }
+
     pub(crate) fn moved_in(self) -> io::Result<Trashed> {
         self.moved_in_unless(|_| None::<Infallible>)
             .map_err(|stayed| match stayed {

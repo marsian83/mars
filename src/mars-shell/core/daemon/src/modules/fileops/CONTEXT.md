@@ -88,6 +88,19 @@ verbs, job states and rows: `serving/CONTEXT.md`.
   free, else `NAME 2`; problem `kept_both`, msg says which) or, if even that fails, the problem
   names the hidden path. A failed swap back leaves the new item at NAME: `InPlace` (counted as
   landed). Never delete-then-create.
+- A copy or move that replaces many writes their info files ahead, a batch at a time
+  (`info_ahead.rs`, from the clash list in scan order), while each old file still is at its
+  name; the swap and the move into the Trash stay one file at a time, so the journal and the
+  start sweep are as before. A cut leaves at most info files without entries. One written ahead
+  is used only if a fresh `usable_trash` names the same Trash and path, and one whose replace never
+  happened is removed before the next batch is written. `DeletionDate` is the time the file was written, so a batch older than 2 s
+  (slow copies, sleep) is removed and the rest of the job goes one by one. So it does when the
+  drive may not hold all that is left to copy (its bytes, and a few blocks and two inodes an item),
+  or an info file can't be written, so that a batch never takes the last space of a nearly full
+  drive from the files being copied. It takes its size from the `InfoFileRoom` the jobs share, and
+  gives that room back once the last of it is used. Each `Work::checkpoint` drops a batch that got
+  too old, and any batch before it waits for a Resume or stops at a cancel, so a paused job holds
+  no info file; Resume writes the rest ahead again.
 - Without EXCHANGE (FUSE, gvfs, exFAT, NFS: EINVAL/ENOSYS/EOPNOTSUPP),
   `Placer::replaced_without_exchange`: the journal first records `replacing` NAME; where the
   place has a Trash, the old NAME goes to the Trash first, then the new one is renamed in

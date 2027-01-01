@@ -147,6 +147,20 @@ pub(super) fn ask_message(clashes: &[Clash]) -> String {
         .join("; ")
 }
 
+#[must_use]
+pub(super) fn replaced_targets(clashes: &[Clash], answers: &Answers) -> Vec<PathBuf> {
+    clashes
+        .iter()
+        .filter(|clash| clash.replaceable())
+        .filter_map(|clash| match &clash.reason {
+            Reason::Exists(target) => Some(&target.path),
+            Reason::BadName(_) => None,
+        })
+        .filter(|target| answers.for_existing(target) == Some(ClashAnswer::Replace))
+        .cloned()
+        .collect()
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct Answers {
     existing: HashMap<PathBuf, ClashAnswer>,

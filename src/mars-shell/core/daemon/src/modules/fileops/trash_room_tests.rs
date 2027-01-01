@@ -83,7 +83,7 @@ fn open_files_under(folder: &Path) -> usize {
         .count()
 }
 
-fn within_a_minute(happened: impl Fn() -> bool) -> bool {
+pub(super) fn within_a_minute(happened: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_mins(1);
     while !happened() {
         if Instant::now() > deadline {

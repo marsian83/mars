@@ -5,7 +5,7 @@ use super::super::files::trash::MountTable;
 use super::super::trash::lookup;
 use super::archive_editing;
 use super::changing_modes;
-use super::clash_list::Answers;
+use super::clash_list::{self, Answers};
 use super::compressing;
 use super::extracting;
 use super::job::{Halt, ItemError, JobKind, LandedAs, Phase, ProblemCode};
@@ -103,6 +103,7 @@ fn placed_all(work: &Work) -> Result<(), Halt> {
         None if !plan.clashes.is_empty() => work.answer_to(&plan.clashes)?,
         answer => Answers::all(&plan.clashes, answer),
     };
+    let replaced = clash_list::replaced_targets(&plan.clashes, &answers);
     work.enter(Phase::Running);
     let target_place = work
         .request
@@ -120,9 +121,11 @@ fn placed_all(work: &Work) -> Result<(), Halt> {
         copier.list_contents_where_no_trash(target_place);
     }
     copier.answers = Cow::Owned(answers);
+    work.info_ahead.expect(replaced);
     copier.fat = plan.fat;
     let placed = every_item(&mut copier, into.as_ref(), &plan)
         .and_then(|()| flushed(&copier, into.as_ref()));
+    work.info_ahead.let_go();
     let cleaned = copier.placer.clean_up();
     work.noted(target_place, cleaned)?;
     placed
