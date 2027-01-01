@@ -340,6 +340,11 @@ impl Work {
         self.pause.is_paused() || self.stop.is_set()
     }
 
+    pub(super) fn hold_up(&self) -> impl Fn() -> bool + Sync + use<> {
+        let (pause, stop) = (self.pause.clone(), self.stop.clone());
+        move || pause.is_paused() || stop.is_set()
+    }
+
     pub(super) fn enter(&self, phase: Phase) {
         self.send(Note::Entered(phase));
     }

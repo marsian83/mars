@@ -231,6 +231,46 @@ fn a_paused_undo_holds_no_info_file_goes_on_after_resume_and_stops_at_a_cancel()
 }
 
 #[test]
+fn a_pause_while_a_batch_is_written_or_about_to_be_synced_does_not_wait_for_the_rest_of_it() {
+    for pausing_item in [10, 128] {
+        let drive = Drive::new(&format!("paused-at-{pausing_item}"));
+        let copies = drive.files("folder", 300);
+        let mut running = Running::new(&drive, &InfoFileRoom::default(), JobKind::Undo, &copies);
+        let (pause, stop) = (running.work.pause_gate(), running.owner.flag());
+        let (paused, seen) = mpsc::channel();
+        let (looked_at, place) = (Arc::new(AtomicUsize::new(0)), drive.top.clone());
+        running.work = running.work.trashing_each_into({
+            let (pause, looked_at) = (pause.clone(), Arc::clone(&looked_at));
+            move |_| {
+                if looked_at.fetch_add(1, Ordering::SeqCst) + 1 == pausing_item {
+                    pause.pause();
+                    paused.send(()).unwrap();
+                }
+                TrashPlace::Drive { top: place.clone() }
+            }
+        });
+        let watcher = thread::spawn({
+            let info = drive.trash().join("info");
+            move || {
+                seen.recv().unwrap();
+                let let_go = emptied_in_time(&info);
+                stop.set();
+                pause.wake();
+                let_go
+            }
+        });
+        steps::taken();
+
+        running.ran();
+
+        assert!(watcher.join().unwrap(), "a paused undo held info files");
+        assert_eq!(rounds(&steps::taken()), []);
+        assert_eq!(looked_at.load(Ordering::SeqCst), pausing_item);
+        assert!(copies.iter().all(|copy| copy.exists()));
+    }
+}
+
+#[test]
 fn a_retry_skips_what_is_gone_and_names_what_it_cannot_look_at() {
     if rustix::process::getuid().is_root() {
         return;

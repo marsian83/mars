@@ -101,7 +101,10 @@ pub(crate) fn recorded(current: &Path, original: &Path, usable: &Usable) -> io::
     Recorded::first_free(bound, 1)
 }
 
-pub(crate) fn made_durable<'batch>(batch: impl IntoIterator<Item = &'batch mut Recorded>) {
+pub(crate) fn made_durable<'batch>(
+    batch: impl IntoIterator<Item = &'batch mut Recorded>,
+    held_up: &(impl Fn() -> bool + Sync),
+) {
     let mut batch: Vec<&mut Recorded> = batch.into_iter().collect();
     for recorded in &batch {
         started_writing_back(&recorded.file);
@@ -113,7 +116,8 @@ pub(crate) fn made_durable<'batch>(batch: impl IntoIterator<Item = &'batch mut R
         #[cfg(test)]
         let mut threads = 1;
         for other in shares {
-            let started = thread::Builder::new().spawn_scoped(scope, move || each_synced(other));
+            let started =
+                thread::Builder::new().spawn_scoped(scope, move || each_synced(other, held_up));
             if started.is_err() {
                 break;
             }
@@ -122,11 +126,11 @@ pub(crate) fn made_durable<'batch>(batch: impl IntoIterator<Item = &'batch mut R
                 threads += 1;
             }
         }
-        each_synced(own.unwrap_or_default());
+        each_synced(own.unwrap_or_default(), held_up);
         #[cfg(test)]
         steps::note_side_by_side(threads);
     });
-    each_synced(&mut batch);
+    each_synced(&mut batch, held_up);
     #[cfg(test)]
     for recorded in &batch {
         if matches!(recorded.synced, Some(Ok(()))) {
@@ -135,8 +139,11 @@ pub(crate) fn made_durable<'batch>(batch: impl IntoIterator<Item = &'batch mut R
     }
 }
 
-fn each_synced(share: &mut [&mut Recorded]) {
+fn each_synced(share: &mut [&mut Recorded], held_up: &impl Fn() -> bool) {
     for recorded in share {
+        if held_up() {
+            return;
+        }
         if recorded.synced.is_none() {
             recorded.synced = Some(recorded.file.sync_data());
         }

@@ -112,7 +112,8 @@ hard link), the entry is renamed back and `exists` answers; if that rename back 
   instead would reach every program the core starts. A job in a helper process has a room of its
   own. Beside batches of 256, 10k items take about 13% longer with 128 and 40% longer with 64. With
   no thread to start, the syncs run one after another. Then the renames run in order, with cancel
-  and pause checked before each; either one drops the rest of the
+  and pause checked before each, as they are while the batch is written and synced (128 syncs take
+  seconds on a busy disk); either one drops the rest of the
   batch, so a paused job holds no file open, and Resume records them again. A batch ends early at an
   item whose info file can't be written, so earlier items still move before its error. A crash
   between the sync and the renames leaves info files without entries: not rows, removed by Empty
