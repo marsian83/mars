@@ -35,7 +35,7 @@ pub(super) struct KernelLog {
 
 pub(super) async fn answer(places: Places) -> Result<Value, CmdError> {
     let mars = mars_version(&software::mars_json().await);
-    let private = private_words::read(&places.system("/")).await;
+    let private = private_words::read(&places.system("/")).await.words;
     let text = tokio::task::spawn_blocking(move || {
         let missing_firmware = firmware_gaps::devices_missing_firmware();
         let facts = Facts::read(&places, true, missing_firmware, Kept::default());

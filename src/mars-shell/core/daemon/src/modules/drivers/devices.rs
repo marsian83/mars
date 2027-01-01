@@ -152,7 +152,8 @@ fn pci_device(facts: &Facts, function: &PciFunction) -> Device {
             .unwrap_or_else(|| unnamed(function)),
         module: function.driver.clone(),
         runs_the_desktop: facts.graphics.desktop_card.as_ref() == Some(&function.address),
-        lacks_firmware: facts.missing_firmware.contains(&function.address),
+        lacks_firmware: !function.runs_a_radio
+            && facts.missing_firmware.contains(&function.address),
         waits_for_restart: false,
         card,
         choices,

@@ -110,6 +110,23 @@ fn a_report_names_the_computer_its_parts_the_trial_and_both_starts() {
 }
 
 #[test]
+fn the_nvidia_firmware_every_computer_has_is_not_one_of_the_reports_drivers() {
+    let machine = Machine::new("report-firmware");
+    machine.package("linux-firmware-nvidia", BOOTED_AT - 60);
+    machine.nvidia_580_from_the_aur();
+    let text = report::text(
+        &machine.facts(),
+        &Header::default(),
+        &KernelLog::default(),
+        &hiding(&[], &[]),
+    );
+    assert!(
+        text.contains("Packages: nvidia-580xx-dkms 580.1-1\n"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_part_named_after_its_owner_is_not_in_the_report() {
     let machine = Machine::new("report-owner");
     machine.pci(LAPTOP_INTEL, DISPLAY, ("8086", "64a0"), Some("xe"));

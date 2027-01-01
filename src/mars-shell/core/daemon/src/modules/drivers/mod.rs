@@ -47,6 +47,7 @@ use crate::args;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::finished;
+use crate::util::jobs::StopOnDrop;
 use crate::util::online::OnlineWatch;
 use back_notice::{BackChange, BackNotice};
 use facts::{Facts, Kept};
@@ -215,6 +216,7 @@ enum NoticeChange {
 struct TrialNotice {
     posted_for: Option<(i64, TrialStage)>,
     back: BackNotice,
+    back_post: StopOnDrop,
 }
 
 impl TrialNotice {
@@ -228,14 +230,12 @@ impl TrialNotice {
         ctx.state(TRIAL_TOPIC, state.to_json(stage));
         match self.back.change(state.off.as_ref()) {
             Some(BackChange::Tell { at, note }) if ctx.acting().is_ok() => {
-                ctx.spawn(back_notice::tell_once(
-                    ctx.hub.clone(),
-                    places.clone(),
-                    at,
-                    note,
-                ));
+                let telling = back_notice::tell_once(ctx.hub.clone(), places.clone(), at, note);
+                self.back_post = StopOnDrop::default();
+                self.back_post.owns(ctx.spawn(telling).abort_handle());
             }
             Some(BackChange::Withdraw) => {
+                self.back_post = StopOnDrop::default();
                 ctx.hub.tell(
                     "notify",
                     "notify.withdraw",
@@ -244,17 +244,19 @@ impl TrialNotice {
             }
             Some(BackChange::Tell { .. }) | None => {}
         }
+        let posted_before = self.posted_for;
         match self.change(state.trial.as_ref(), stage) {
-            Some(NoticeChange::Post(note)) => {
+            Some(NoticeChange::Post(note)) if ctx.acting().is_ok() => {
                 if !ctx.hub.tell("notify", "notify.post", note) {
-                    log::warn!("drivers: a driver trial waits, and notify isn't running");
+                    log::info!("drivers: a trial waits, and notify didn't take the note");
+                    self.posted_for = posted_before;
                 }
             }
             Some(NoticeChange::Withdraw) => {
                 ctx.hub
                     .tell("notify", "notify.withdraw", json!({"key": notice::KEY}));
             }
-            None => {}
+            Some(NoticeChange::Post(_)) | None => {}
         }
     }
 
@@ -265,10 +267,9 @@ impl TrialNotice {
         let Some((asked_for, note)) = asking else {
             return self.posted_for.take().map(|_| NoticeChange::Withdraw);
         };
-        if self.posted_for == Some(asked_for) {
+        if self.posted_for.replace(asked_for) == Some(asked_for) {
             return None;
         }
-        self.posted_for = Some(asked_for);
         Some(NoticeChange::Post(note))
     }
 }

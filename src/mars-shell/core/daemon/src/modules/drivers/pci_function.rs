@@ -5,6 +5,7 @@ use crate::util::pci::PciId;
 use crate::util::sysfs;
 
 const ID_PREFIX: &str = "pci:";
+const RADIOS: &str = "ieee80211";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Group {
@@ -20,6 +21,7 @@ pub(super) struct PciFunction {
     pub(super) id: PciId,
     pub(super) modalias: String,
     pub(super) driver: Option<String>,
+    pub(super) runs_a_radio: bool,
 }
 
 impl Group {
@@ -60,5 +62,6 @@ fn function_at(folder: &Path) -> Option<PciFunction> {
         id: pci::id_of(folder)?,
         modalias: sysfs::text(&folder.join("modalias")).unwrap_or_default(),
         driver: sysfs::bound_driver(folder),
+        runs_a_radio: folder.join(RADIOS).is_dir(),
     })
 }

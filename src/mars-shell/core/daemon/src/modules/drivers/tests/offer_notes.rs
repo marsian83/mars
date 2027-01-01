@@ -4,6 +4,7 @@ use std::sync::Arc;
 use rustix::net::{self, AddressFamily, SendFlags, SocketFlags, SocketType};
 use tokio::time;
 
+use super::super::Drivers;
 use super::super::back_notice::{self, BackChange, BackNotice};
 use super::super::notice;
 use super::super::offer_notes::{Look, LookFailed, fresh_look, look_and_offer};
@@ -12,7 +13,7 @@ use super::super::watches;
 use super::*;
 use crate::hub::Hub;
 use crate::mailbox::CmdError;
-use crate::module::{BoxFuture, Ctx, Module};
+use crate::module::{BoxFuture, Ctx, Host, Module};
 use crate::options::{Options, Profile};
 use crate::util::uevent::Uevents;
 
@@ -221,7 +222,7 @@ fn nvidias_driver_missing_for_one_kernel_is_not_a_new_offer() {
 async fn going_back_from_a_driver_installed_on_the_page_brings_no_offer_of_it() {
     let machine = hybrid_laptop("offer-went-back", &[("7.3.6-arch1-1", "linux")]);
     machine.package("nvidia-open", BOOTED_AT - 60);
-    let hub = notify_refusing(true, None);
+    let hub = notify_refusing(None);
     let look = offered_with(&hub, &machine, &BTreeSet::new()).await;
     assert!(look.offers.is_empty());
     fs::remove_dir_all(machine.root.join("var/lib/pacman/local/nvidia-open-1.0-1")).unwrap();
@@ -276,12 +277,11 @@ fn options() -> Options {
     }
 }
 
-fn notify_refusing(running: bool, refused_key: Option<String>) -> Hub {
+fn notify_refusing(refused_key: Option<String>) -> Hub {
     let hub = Hub::new(&options());
     let fake: Arc<dyn Module> = Arc::new(FakeNotify);
     hub.declare_module(&fake);
     let mailbox = hub.mailbox("notify").unwrap();
-    mailbox.set_running(running);
     tokio::spawn(async move {
         loop {
             let cmd = mailbox.recv().await;
@@ -293,6 +293,19 @@ fn notify_refusing(running: bool, refused_key: Option<String>) -> Hub {
         }
     });
     hub
+}
+
+fn drivers_beside_notify() -> (Hub, Ctx) {
+    let hub = Hub::new(&options());
+    for module in [Arc::new(FakeNotify) as Arc<dyn Module>, Arc::new(Drivers)] {
+        hub.declare_module(&module);
+    }
+    let host = Host {
+        hub: hub.clone(),
+        opts: Arc::new(options()),
+    };
+    let ctx = Ctx::new("drivers", &host, hub.mailbox("drivers").unwrap());
+    (hub, ctx)
 }
 
 fn offer_key(device_id: &str) -> String {
@@ -316,7 +329,7 @@ async fn offered_with(hub: &Hub, machine: &Machine, known: &BTreeSet<String>) ->
 #[tokio::test]
 async fn a_driver_offer_is_remembered_once_notify_took_the_note() {
     let machine = reader_laptop("offer-taken", false);
-    let hub = notify_refusing(true, None);
+    let hub = notify_refusing(None);
     let look = offered_with(&hub, &machine, &BTreeSet::new()).await;
     assert_eq!(offered_ids(&look), [EGIS]);
     assert_eq!(
@@ -327,8 +340,8 @@ async fn a_driver_offer_is_remembered_once_notify_took_the_note() {
 
 #[tokio::test]
 async fn a_note_notify_could_not_take_is_offered_again_on_the_next_look() {
-    let machine = reader_laptop("offer-restarting", false);
-    let hub = notify_refusing(false, None);
+    let machine = reader_laptop("offer-refused", false);
+    let hub = notify_refusing(Some(offer_key(EGIS)));
     let first = offered_with(&hub, &machine, &BTreeSet::new()).await;
     assert_eq!(offered_ids(&first), [EGIS]);
     assert!(machine.places().offered_record().read().unwrap().is_empty());
@@ -353,7 +366,7 @@ async fn notes_notify_took_are_remembered_when_another_one_fails() {
         ("libfprint", "1.94.100-2"),
         ("mars-camera", "1.0-1"),
     ]);
-    let hub = notify_refusing(true, Some(offer_key(CAMERA)));
+    let hub = notify_refusing(Some(offer_key(CAMERA)));
     let look = offered_with(&hub, &machine, &BTreeSet::new()).await;
     assert_eq!(look.offers.len(), 2);
     assert_eq!(
@@ -369,7 +382,7 @@ async fn a_record_that_can_not_be_read_offers_nothing_and_is_left_as_it_is() {
     let machine = reader_laptop("offer-unreadable", false);
     let record = machine.places().offered_record().path().to_path_buf();
     fs::create_dir_all(&record).unwrap();
-    let hub = notify_refusing(true, None);
+    let hub = notify_refusing(None);
     let looked = look_and_offer(
         Some(hub),
         machine.places(),
@@ -424,15 +437,53 @@ async fn going_back_is_remembered_once_notify_took_the_note() {
     let record = || machine.places().back_record().read().unwrap();
     let note = notice::back_note(OffReason::Unkept).unwrap();
     assert_eq!(note["urgency"], json!(2));
-    let refusing = notify_refusing(false, None);
+    let refusing = notify_refusing(Some(notice::BACK_KEY.to_string()));
     back_notice::tell_once(refusing, machine.places(), 5, note.clone()).await;
     assert!(record().is_empty());
 
-    let taking = notify_refusing(true, None);
-    back_notice::tell_once(taking, machine.places(), 5, note.clone()).await;
+    let taking = notify_refusing(None);
+    back_notice::tell_once(taking, machine.places(), 5, note).await;
     assert_eq!(record(), BTreeSet::from(["5".to_string()]));
+}
 
-    let refusing_it = notify_refusing(true, Some(notice::BACK_KEY.to_string()));
-    back_notice::tell_once(refusing_it, machine.places(), 5, note).await;
-    assert_eq!(record(), BTreeSet::from(["5".to_string()]));
+#[tokio::test]
+async fn notes_on_a_trial_and_on_going_back_wait_for_a_notify_that_starts_later() {
+    let machine = trying_nvidia("notes-refused", "nvidia", 1);
+    machine.file("var/lib/mars-drivers/off", "why=unkept\nat=5\n");
+    let (hub, ctx) = drivers_beside_notify();
+    let notify = hub.mailbox("notify").unwrap();
+    let mut notes = TrialNotice::default();
+    notes.publish(&ctx, &machine.places()).await;
+    let mut posted = BTreeSet::new();
+    for _ in 0..2 {
+        let cmd = time::timeout(PROMPT, notify.recv())
+            .await
+            .expect("the note is posted");
+        assert_eq!(cmd.verb, "notify.post");
+        posted.insert(cmd.args["key"].as_str().unwrap().to_string());
+        cmd.reply.ok(json!({"id": 1}));
+    }
+    assert_eq!(
+        posted,
+        BTreeSet::from([notice::KEY.to_string(), notice::BACK_KEY.to_string()])
+    );
+}
+
+#[tokio::test]
+async fn a_note_told_before_notify_runs_is_taken_back_when_it_no_longer_holds() {
+    let machine = trying_nvidia("notes-dropped", "nvidia", 1);
+    machine.file("var/lib/mars-drivers/off", "why=unkept\nat=5\n");
+    let (hub, ctx) = drivers_beside_notify();
+    let notify = hub.mailbox("notify").unwrap();
+    let mut notes = TrialNotice::default();
+    notes.publish(&ctx, &machine.places()).await;
+    fs::remove_file(machine.root.join("var/lib/mars-drivers/off")).unwrap();
+    notes.publish(&ctx, &machine.places()).await;
+    let told = notify.drain();
+    let last_said_of = |key: &str| {
+        let about = told.iter().rfind(|cmd| cmd.args["key"] == key);
+        about.map(|cmd| cmd.verb.as_str())
+    };
+    assert_eq!(last_said_of(notice::KEY), Some("notify.post"));
+    assert_eq!(last_said_of(notice::BACK_KEY), Some("notify.withdraw"));
 }

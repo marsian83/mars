@@ -261,7 +261,7 @@ at=1765000000
   installed kernel without the module; `kernel` names it), `by_hand` (`mars-drivers off` on a
   TTY). The hook removes `off` once every kernel has the module again only when `why` is
   `no_module`; any other `off` stays until Go back removes the packages, Try again or
-  `mars-drivers on`. Except `unkept` and `session_failed` once none of the drivers Mars installs is
+  `mars-drivers on` (neither of those two while a kernel lacks the module). Except `unkept` and `session_failed` once none of the drivers Mars installs is
   left: they are how that driver's trial went, so one from elsewhere in its place isn't held to
   them. `by_hand` stays.
 - `trial=waits` beside `no_module`: nobody has kept this driver yet (its trial was ended by a
@@ -330,9 +330,10 @@ at=1765000000
   `broadcom-wl` when every kernel is `linux`, else `broadcom-wl-dkms` + headers (they conflict).
 - Firmware: `linux-firmware` and `sof-firmware` are part of Mars (packages.txt). A device whose
   driver logged "Direct firmware load for FILE failed" this boot (`journalctl --dmesg --boot
-  --grep`, once per page open; the journal is readable by `wheel`) says ", firmware missing"; no package is offered. Unchecked on real hardware: a driver
-  that tries newer firmware names first and logs each miss with the warning variant would
-  show as missing too.
+  --grep`, once per page open; the journal is readable by `wheel`) says ", firmware missing"; no package is offered. A driver
+  that tries newer firmware names first (iwlwifi) logs each miss too, so a wireless card that
+  registered its radio (`ieee80211` in its sysfs folder, which comes after the firmware) misses
+  nothing.
 - Microcode: `intel-ucode`/`amd-ucode` by `/proc/cpuinfo`'s vendor, as an install choice when
   missing.
 - Installed packages and versions from pacman's local db (`MARS_STORE_PACMAN_DB` as the Store

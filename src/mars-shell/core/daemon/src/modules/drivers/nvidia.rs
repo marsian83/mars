@@ -9,6 +9,7 @@ pub(super) const BUILT_IN_MODULE: &str = "nouveau";
 const VENDOR: u16 = 0x10de;
 const FIRST_WITH_OPEN_MODULE: u16 = 0x1e00;
 const VIDEO_DECODE: &str = "libva-nvidia-driver";
+const FIRMWARE: &str = "linux-firmware-nvidia";
 const LIB32_DRIVER: &str = "lib32-nvidia-utils";
 const LIB32_LOADER: &str = "lib32-vulkan-icd-loader";
 
@@ -77,7 +78,7 @@ pub(super) fn to_remove(installed: &Installed) -> Vec<String> {
 
 #[must_use]
 pub(super) fn wanted(name: &str) -> bool {
-    name.contains(MODULE) || kernel_packages::are_kernel_headers(name)
+    (name.contains(MODULE) && name != FIRMWARE) || kernel_packages::are_kernel_headers(name)
 }
 
 fn prebuilt_for(kernel: &str) -> Option<&'static str> {

@@ -74,6 +74,27 @@ fn a_part_that_misses_its_firmware_says_so() {
 }
 
 #[test]
+fn a_wireless_card_that_runs_after_a_failed_firmware_load_misses_nothing() {
+    let machine = Machine::new("listed-firmware-older");
+    let card = "0000:00:14.3";
+    machine.pci(card, WIRELESS, ("8086", "a840"), Some("iwlwifi"));
+    machine.file(
+        &format!("sys/bus/pci/devices/{card}/ieee80211/phy0/name"),
+        "phy0\n",
+    );
+    let facts = Facts::read(
+        &Places::under(machine.root.clone()),
+        true,
+        HashSet::from([card.to_string()]),
+        Kept::default(),
+    );
+    assert_eq!(
+        device(&page::page(&facts), "pci:0000:00:14.3")["about"],
+        json!("Wi-Fi")
+    );
+}
+
+#[test]
 fn a_part_the_hardware_list_does_not_know_is_named_by_its_maker_and_kind() {
     let machine = Machine::new("listed-unnamed");
     machine.pci("0000:01:00.1", AUDIO, ("10de", "10fa"), None);

@@ -24,6 +24,7 @@ tokio.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+mars-core-kit = { workspace = true, features = ["test-fixtures"] }
 mars-pacman = { workspace = true, features = ["test-fixtures"] }
 rustix.workspace = true
 
