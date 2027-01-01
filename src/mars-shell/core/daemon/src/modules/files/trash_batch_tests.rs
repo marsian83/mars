@@ -80,7 +80,7 @@ fn an_info_file_one_trash_refuses_leaves_the_items_bound_for_another_trash_whole
     let mut first = trash::recorded(&a1, &a1, &usable_good).unwrap();
     let refused = trash::recorded(&b1, &b1, &usable_bad);
     let mut third = trash::recorded(&a2, &a2, &usable_good_too).unwrap();
-    trash::made_durable([&mut first, &mut third]);
+    trash::made_durable([&mut first, &mut third], &|| false);
     let moved = [first.moved_in().unwrap(), third.moved_in().unwrap()];
 
     assert_eq!(
@@ -115,7 +115,7 @@ fn a_batch_dropped_before_it_moves_takes_its_info_files_with_it() {
         ["kept.txt.trashinfo"]
     );
 
-    trash::made_durable([&mut recorded]);
+    trash::made_durable([&mut recorded], &|| false);
     drop(recorded);
 
     assert!(item.exists());
@@ -149,7 +149,7 @@ fn an_info_file_swept_away_while_its_batch_waited_is_written_again_before_the_it
     let item = scratch.file("top/kept.txt");
     let usable = usable_in(TrashPlace::Drive { top: top.clone() }, &item).unwrap();
     let mut recorded = trash::recorded(&item, &item, &usable).unwrap();
-    trash::made_durable([&mut recorded]);
+    trash::made_durable([&mut recorded], &|| false);
     let trash = own_drive_trash(&top);
     fs::remove_file(trash.join("info/kept.txt.trashinfo")).unwrap();
 

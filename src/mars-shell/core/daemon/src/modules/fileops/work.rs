@@ -16,6 +16,7 @@ use super::super::files::mime::MimeDb;
 use super::super::files::trash::TrashPlace;
 use super::super::files::trash::{self, InfoFileRoom, MountTable, Trashed, Untrashable, Usable};
 use super::clash_list::{self, Answers, Clash};
+use super::info_ahead::InfoAhead;
 use super::job::{
     Answer, Halt, ItemError, JobId, LandedAs, Phase, Problem, ProblemCode, Request, Settled,
 };
@@ -71,6 +72,7 @@ pub(super) struct Work {
     pub runtime: Option<Handle>,
     pub unlocked: Unlocked,
     pub info_files: InfoFileRoom,
+    pub info_ahead: InfoAhead,
     mounts: OnceCell<MountTable>,
     chosen: OnceCell<HashMap<PathBuf, Fingerprint>>,
     #[cfg(test)]
@@ -113,6 +115,7 @@ impl Work {
             runtime: None,
             unlocked: Unlocked::default(),
             info_files: InfoFileRoom::default(),
+            info_ahead: InfoAhead::default(),
             mounts: OnceCell::new(),
             chosen: OnceCell::new(),
             #[cfg(test)]
@@ -328,7 +331,11 @@ impl Work {
     }
 
     pub(super) fn checkpoint(&self) -> Result<(), Halt> {
-        self.pause.wait_while_paused(&self.stop);
+        self.info_ahead.give_up_when_old();
+        if self.is_held_up() {
+            self.info_ahead.let_go();
+            self.pause.wait_while_paused(&self.stop);
+        }
         if self.stop.is_set() {
             return Err(Halt::Canceled);
         }
@@ -338,6 +345,11 @@ impl Work {
     #[must_use]
     pub(super) fn is_held_up(&self) -> bool {
         self.pause.is_paused() || self.stop.is_set()
+    }
+
+    pub(super) fn hold_up(&self) -> impl Fn() -> bool + Sync + use<> {
+        let (pause, stop) = (self.pause.clone(), self.stop.clone());
+        move || pause.is_paused() || stop.is_set()
     }
 
     pub(super) fn enter(&self, phase: Phase) {

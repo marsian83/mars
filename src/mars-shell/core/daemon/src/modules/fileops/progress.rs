@@ -106,6 +106,18 @@ impl Progress {
         self.bytes_total.store(totals.bytes, Ordering::Relaxed);
     }
 
+    #[must_use]
+    pub(super) fn left(&self) -> Totals {
+        let left = |total: &AtomicU64, done: &AtomicU64| {
+            let done = done.load(Ordering::Relaxed);
+            total.load(Ordering::Relaxed).saturating_sub(done)
+        };
+        Totals {
+            items: left(&self.items_total, &self.items_done),
+            bytes: left(&self.bytes_total, &self.bytes_done),
+        }
+    }
+
     pub(super) fn add_to_totals(&self, more: Totals) {
         self.items_total.fetch_add(more.items, Ordering::Relaxed);
         self.bytes_total.fetch_add(more.bytes, Ordering::Relaxed);

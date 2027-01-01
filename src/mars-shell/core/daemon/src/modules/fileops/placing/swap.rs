@@ -4,7 +4,7 @@ use std::fmt::Display;
 use rustix::fs::{AtFlags, RenameFlags};
 use rustix::io::Errno;
 
-use super::super::super::files::trash::{self, Trashed, Untrashable};
+use super::super::super::files::trash::{Trashed, Untrashable};
 use super::super::job::ProblemCode;
 use super::super::work::Work;
 use super::notes::{note_not_replaced, note_replaced_for_good};
@@ -46,7 +46,11 @@ impl Swap<'_> {
         let old_at = self.way.into.path_of(&self.aside);
         let target = self.way.target_path();
         match self.work.usable_trash(&target) {
-            Ok(usable) => match trash::trashed_as(&old_at, &target, &usable) {
+            Ok(usable) => match self
+                .work
+                .info_ahead
+                .trashed(self.work, &old_at, &target, &usable)
+            {
                 Ok(old) => Swapped::Trashed(old),
                 Err(why) => self.kept_old(&why),
             },

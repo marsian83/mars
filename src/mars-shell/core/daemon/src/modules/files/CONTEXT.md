@@ -106,13 +106,15 @@ hard link), the entry is renamed back and `exists` answers; if that rename back 
   is faster when idle but waits on every other writer of the drive). Every item of a batch holds its
   info file open, jobs have no limit on how many run at once, and the core's soft fd limit is 1024
   with about 94 in use. So the jobs of one `Serving` share an `InfoFileRoom`: 256 open info files in
-  all, each new batch taking at most half of what is free, so one job alone gets 128, many settle
-  on even parts, and batches stuck on a slow drive never take it all. One item always goes
-  through and nothing waits for room, so jobs can't hold each other up. Raising the fd limit
+  all, or a quarter of the soft fd limit where that is less, each new batch taking at most half of
+  what is free, so one job alone gets 128, many settle on even parts, and batches stuck on a slow
+  drive never take it all. One item always goes through and nothing waits for room, so jobs can't
+  hold each other up. Raising the fd limit
   instead would reach every program the core starts. A job in a helper process has a room of its
   own. Beside batches of 256, 10k items take about 13% longer with 128 and 40% longer with 64. With
   no thread to start, the syncs run one after another. Then the renames run in order, with cancel
-  and pause checked before each; either one drops the rest of the
+  and pause checked before each, as they are while the batch is written and synced (128 syncs take
+  seconds on a busy disk); either one drops the rest of the
   batch, so a paused job holds no file open, and Resume records them again. A batch ends early at an
   item whose info file can't be written, so earlier items still move before its error. A crash
   between the sync and the renames leaves info files without entries: not rows, removed by Empty
@@ -121,8 +123,9 @@ hard link), the entry is renamed back and `exists` answers; if that rename back 
   next number, synced alone. Right before its rename an item checks that its info path is still the
   inode it wrote (an Empty sweeps entry-less info files older than 10 s; a waiting batch can be that
   old); if not, it writes a new one from the same number and syncs it alone, so it never moves in
-  under none or another's. The replace path (`trashed_as` from `Swap::settled`) still goes one item
-  at a time.
+  under none or another's. The replace path (`trashed_as` from `Swap::settled`) writes the info
+  files of what it is about to replace in such batches ahead (fileops/CONTEXT.md), and moves them
+  one at a time.
   Tests watch the order through `trash::steps` (test builds only).
 - `trash::restored` (fileops undo) refuses a `files/NAME` that is not the `same_item` of the
   item it trashed (trash names and inode numbers are reused once the Trash is emptied; birth

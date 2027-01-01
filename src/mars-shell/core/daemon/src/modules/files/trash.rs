@@ -20,7 +20,7 @@ mod usable;
 
 pub(crate) use crate::util::free_name::{LONGEST_NAME_BYTES, cut_to_fit};
 pub(crate) use folders::{home_trash, own_drive_trash, trash_folder_if_present};
-pub(crate) use info_file_room::InfoFileRoom;
+pub(crate) use info_file_room::{BatchRoom, InfoFileRoom};
 pub(crate) use places::{DriveTrash, MountTable, TrashPlace};
 pub(crate) use recording::{NotMoved, Recorded, made_durable, recorded};
 #[cfg(test)]

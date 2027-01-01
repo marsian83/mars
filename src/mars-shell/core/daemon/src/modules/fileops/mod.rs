@@ -15,6 +15,7 @@ pub(crate) mod fat;
 mod file_data;
 mod folder_renames;
 mod helped_job;
+mod info_ahead;
 mod job;
 pub(crate) mod job_child;
 mod job_life;
@@ -54,6 +55,8 @@ mod archive_edit_tests;
 mod clip_tests;
 #[cfg(test)]
 mod compress_tests;
+#[cfg(test)]
+mod crash_replace_tests;
 #[cfg(test)]
 mod crash_tests;
 #[cfg(test)]
