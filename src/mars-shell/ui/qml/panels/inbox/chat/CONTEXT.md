@@ -64,7 +64,8 @@ An empty `chatId` shows nothing and follows no topic.
   service list what is around it (`inbox.go_to`), after which the list may end before the chat does
   (`newerBeyond`: never stuck to that end, newer pages asked near it, the way down opens the newest
   again). Among replies, and for the newest mention, older pages are loaded until it is there, at
-  most `messageSeekPages`, waiting `messageSeekWaitMs` when the pages kept here run out. The end it sticks to waits while the list moves on purpose and follows once it stops.
+  most `messageSeekPages`, waiting `messageSeekWaitMs` when the pages kept here run out and giving up when
+  one fails (`older_failed`). The end it sticks to waits while the list moves on purpose and follows once it stops.
 - A ListView keeps what is in view still only for rows that go in above the first row in view;
   rows that go in at that row's index are laid out in view and push it down (QQuickListView's
   applyInsertionChange). An older page arrives so whenever the list reached its top first, so the
@@ -240,7 +241,8 @@ its failures (the field's placeholder, `ChatView.complain`).
   `inbox.replies/SVC/CHAT/PARENT` and `inbox.replies_head/...` (loading, more, typing, its
   `pageState`); `chat` still comes from `inbox.chat/SVC/CHAT`. `act` and the direct `send`,
   `send_file`, `more`, `attend` and `typing` calls carry `parent` (`placeArgs`; core's `arg_key`
-  reads it for every verb), sends `in_chat` too ("Also send to").
+  reads it for every verb), sends `in_chat` too ("Also send to", not offered while a file is
+  attached: no app sends a file to both).
   Recording a reply is refused by core for now, so the pane has no mic.
 - QML refuses a `ChatView` made inside a file `ChatView` makes ("Cyclic dependency" at load), so
   the pane loads `ChatView.qml` by URL, and the inner view reaches the outer one through `host`

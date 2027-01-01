@@ -158,6 +158,7 @@ DarkStage {
             }
             TapHandler {
                 gesturePolicy: TapHandler.ReleaseWithinBounds
+                longPressThreshold: 0
                 onPressedChanged: {
                     if (pressed) {
                         postViewer.pressedAt = Date.now()

@@ -33,7 +33,7 @@ Column {
                 width: visible ? Tokens.composeThumb : 0
                 height: width
                 radius: Tokens.small
-                source: visible ? "file://" + strips.preview.shown.thumb : ""
+                source: Tokens.fileUrl(strips.preview.shown?.thumb)
             }
             StripWords {
                 width: parent.width - x

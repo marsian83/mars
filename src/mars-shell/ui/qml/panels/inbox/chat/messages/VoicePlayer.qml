@@ -23,7 +23,7 @@ Item {
             return
         }
         messageId = message.id
-        player.source = "file://" + message.media
+        player.source = Shell.fileUrl(message.media)
         player.play()
         if (message.kind === "voice" && !message.me)
             chatView.act("played", { message: message.id }, null, null)

@@ -17,7 +17,7 @@ ComposeStrip {
             visible: status === Image.Ready
             width: visible ? Tokens.composeThumb : 0
             height: width
-            source: "file://" + held.path
+            source: Shell.fileUrl(held.path)
         }
         Glyph {
             visible: !picture.visible

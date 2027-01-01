@@ -119,7 +119,7 @@ FocusScope {
             actions: [{ glyph: Tokens.glyphInbox, tip: "Show in chat", then: () => viewer.showInChat() },
                       { glyph: Tokens.glyphCopy, tip: "Copy (Ctrl+C)", then: () => viewer.chatView.copyMedia(viewer.current) },
                       { glyph: Tokens.glyphOutward, tip: "Open in an app",
-                        then: () => Launch.call("spawn.open", { uri: "file://" + viewer.file }, Core.logged("inbox: open outside")) },
+                        then: () => Launch.call("spawn.open", { uri: Shell.fileUrl(viewer.file).toString() }, Core.logged("inbox: open outside")) },
                       { glyph: Tokens.glyphClose, tip: "Close (Escape)", then: () => viewer.close() }]
             onStepped: by => viewer.step(by)
             onScrolled: (pixels, angle, phased, at) => viewer.page?.picture.scrolled(pixels, angle, phased, at)
@@ -139,7 +139,7 @@ FocusScope {
     }
     MediaPlayer {
         id: player
-        source: viewer.shown && viewer.film && viewer.file !== "" ? "file://" + viewer.file : ""
+        source: viewer.shown && viewer.film ? Shell.fileUrl(viewer.file) : ""
         videoOutput: viewer.page?.output ?? null
         audioOutput: AudioOutput {}
         onSourceChanged: if (source.toString() !== "") play()

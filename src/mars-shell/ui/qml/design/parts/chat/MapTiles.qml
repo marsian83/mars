@@ -29,7 +29,7 @@ Item {
             y: modelData.y
             width: map.tile
             height: map.tile
-            source: "file://" + modelData.path
+            source: Shell.fileUrl(modelData.path)
             asynchronous: true
             smooth: true
         }

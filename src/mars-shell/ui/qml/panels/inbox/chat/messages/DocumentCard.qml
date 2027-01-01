@@ -30,7 +30,7 @@ InsetCard {
             anchors.verticalCenter: parent.verticalCenter
             width: visible ? card.pageSize : 0
             height: visible ? Math.min(card.chatView.room.zoomed(Tokens.documentPageMax), Math.round(width * implicitHeight / Math.max(1, implicitWidth))) : 0
-            source: card.paged ? "file://" + card.message.thumb : ""
+            source: card.paged ? Shell.fileUrl(card.message.thumb) : ""
             fillMode: Image.PreserveAspectCrop
         }
         Item {

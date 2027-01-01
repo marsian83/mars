@@ -25,7 +25,7 @@ sign-in asks and the accounts page, `call/` the call card, `status/` stories.
 - `inbox.accounts` (state): the Accounts page, `{installed,
   accounts: [{name, title, glyph, tint, sub, sub_error, dot: "on"|"attention"|"danger"|"" (spinner),
   word, trail: "Remove…"|"Cancel"|"", ask: "scan"|"password"|"sign_in"|"signed_out"|"", qr: [rows],
-  steps: [..], hint, state}], addable: [{unit, name, glyph, tint, sub, caution, error, adding, another}]}`. `name`
+  steps: [..], hint, state, linked_by_phone}], addable: [{unit, name, glyph, tint, sub, caution, error, adding, another}]}`. `name`
   is the service (what commands take), `title` what the row says. Every app is always addable:
   one more account of it goes to the next free unit (`whatsapp2`). The add
   timeout, removing (logout, then the unit), failure words and the QR matrix are core's. The

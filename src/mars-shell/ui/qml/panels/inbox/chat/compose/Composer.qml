@@ -30,6 +30,7 @@ FocusScope {
     readonly property bool schedulable: !!chatView.chatState.schedules && editing === null && replying === null && attachment === "" && !mail
                                         && !(chatView.inReplies && alsoInChat)
     readonly property bool micShown: !ready && editing === null && !mail && !chatView.inReplies
+    readonly property bool alsoOffered: chatView.inReplies && attachment === ""
     readonly property string alsoWords: ["dm", "group-dm"].includes(chatView.chat.kind) ? "Also send as direct message"
                                       : `Also send to ${chatView.pageState.chat_name ?? chatView.chat.name ?? ""}`
 
@@ -39,7 +40,7 @@ FocusScope {
     function say(text: string): void { said = text }
     function setText(text: string): void { typing.quietly(() => { field.text = text }) }
     function placed(extra: var): var {
-        return chatView.inPlace(chatView.inReplies ? Object.assign({ in_chat: alsoInChat }, extra) : extra)
+        return chatView.inPlace(chatView.inReplies ? Object.assign({ in_chat: alsoOffered && alsoInChat }, extra) : extra)
     }
 
     function switchTo(newKey: string): void {
@@ -125,9 +126,9 @@ FocusScope {
         focusField()
     }
     function attachDropped(urls: var): void {
-        const paths = Array.from(urls).map(url => Shell.localPath(url)).filter(path => path !== "")
+        const paths = pasted.dropped(urls)
         if (paths.length === 0)
-            return say("Not attached: only files on this computer can be dropped here")
+            return
         landing = paths
         landOnceKnown()
     }
@@ -158,15 +159,15 @@ FocusScope {
             return sendEdit(text)
         if (text === "" && attachment === "")
             return
-        const sent = { text: text, mentions: picked, reply_to: replying ? replying.id : "", preview: linkPreview.wantedWithSend(),
-                       path: attachment, group: replying?.group ?? "", quoted: replying?.group ? replying.text ?? "" : "" }
+        const sent = placed({ text: text, mentions: picked, reply_to: replying ? replying.id : "", preview: linkPreview.wantedWithSend(),
+                              path: attachment, group: replying?.group ?? "", quoted: replying?.group ? replying.text ?? "" : "" })
         const verb = attachment !== "" ? "send_file" : "send"
         const before = { key: key, replying: replying }
         history.remember(text)
         sendOff()
         chatView.followEnd()
         typing.sent()
-        Core.call(`inbox.${verb}`, chatView.args(placed(sent)), (ok, answer) => {
+        Core.call(`inbox.${verb}`, chatView.args(sent), (ok, answer) => {
             if (!ok)
                 composing.putBack(verb, sent, answer, before)
         })
@@ -220,6 +221,7 @@ FocusScope {
             files = sent.files ?? []
             everyone = !!sent.everyone
             replying = before.replying
+            alsoInChat = !!sent.in_chat
             if (answer.detail?.message)
                 chatView.dropUnsent({ id: answer.detail.message })
         }
@@ -260,7 +262,7 @@ FocusScope {
     PastedFiles {
         id: pasted
         onTaken: path => composing.attach(path)
-        onRefused: why => composing.say(`Not attached: ${why}`)
+        onRefused: why => composing.say(why)
     }
     ReplyDraft {
         id: replyDraft
@@ -355,7 +357,7 @@ FocusScope {
             }
         }
         CheckLine {
-            visible: composing.chatView.inReplies
+            visible: composing.alsoOffered
             width: Math.min(implicitWidth, column.width)
             activeFocusOnTab: false
             text: composing.alsoWords

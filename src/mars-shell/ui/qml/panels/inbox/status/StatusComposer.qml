@@ -8,6 +8,7 @@ DarkStage {
     property string path: ""
     property string said: ""
     property bool textPosts: true
+    property var posting: null
     readonly property bool writing: textPosts && path === ""
     readonly property bool postable: path !== "" || (textPosts && card.typed.trim() !== "")
 
@@ -18,6 +19,7 @@ DarkStage {
         textPosts = texts
         path = ""
         said = ""
+        posting = null
         caption.text = ""
         card.clear()
         hue = (hue + 1) % Tokens.statusColours.length
@@ -39,11 +41,16 @@ DarkStage {
         })
     }
     function post(): void {
-        if (!postable)
+        if (!postable || posting)
             return
         const what = path !== "" ? { service: service, path: path, caption: caption.text.trim() }
                                  : { service: service, text: card.typed.trim(), background: Tokens.statusColours[hue] }
+        said = ""
+        posting = what
         Core.call("inbox.status_post", what, (ok, reply) => {
+            if (composer.posting !== what)
+                return
+            composer.posting = null
             if (ok)
                 composer.close()
             else
@@ -116,7 +123,7 @@ DarkStage {
             height: card.height
             radius: Tokens.card
             fillMode: Image.PreserveAspectFit
-            source: composer.path !== "" ? "file://" + composer.path : ""
+            source: Shell.fileUrl(composer.path)
         }
 
         Column {
@@ -139,8 +146,8 @@ DarkStage {
                     objectName: "inbox.compose.post"
                     large: true
                     kind: "go"
-                    text: "Post"
-                    enabledPill: composer.postable
+                    text: composer.posting ? "Posting…" : "Post"
+                    enabledPill: composer.postable && !composer.posting
                     onClicked: composer.post()
                 }
             }

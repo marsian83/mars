@@ -66,7 +66,7 @@ Item {
         visible: stage.kind === "image" || stage.kind === "video"
         anchors.fill: parent
         fillMode: Image.PreserveAspectFit
-        source: stage.still !== "" ? "file://" + stage.still : ""
+        source: Shell.fileUrl(stage.still)
     }
     VideoOutput {
         id: output
@@ -97,7 +97,7 @@ Item {
     }
     MediaPlayer {
         id: player
-        source: stage.file !== "" ? "file://" + stage.file : ""
+        source: Shell.fileUrl(stage.file)
         videoOutput: output
         audioOutput: AudioOutput {}
         onSourceChanged: if (source.toString() !== "" && !stage.paused) play()

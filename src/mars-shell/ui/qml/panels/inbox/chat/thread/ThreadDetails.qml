@@ -12,7 +12,8 @@ Item {
     property bool loading: false
     property string failed
     property int asking: 0
-    property string linkSaid: "Copy it, to share"
+    readonly property string linkOffer: "Copy it, to share"
+    property string linkSaid: linkOffer
 
     readonly property var known: Object.assign({ name: chatView.chat.name ?? "", picture: chatView.chat.picture ?? "",
                                                  group: chatView.group }, info)
@@ -55,10 +56,10 @@ Item {
             panel.chatView.copy(answer.link ?? "")
             panel.linkSaid = "Copied"
             linkReset.restart()
-        }, null)
+        }, () => panel.linkSaid = panel.linkOffer)
     }
 
-    Timer { id: linkReset; interval: Tokens.copiedMs; onTriggered: panel.linkSaid = "Copy it, to share" }
+    Timer { id: linkReset; interval: Tokens.copiedMs; onTriggered: panel.linkSaid = panel.linkOffer }
     Menu { id: detailsMenu }
     FaceViewer {
         id: faceViewer

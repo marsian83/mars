@@ -93,9 +93,11 @@ ComposeStrip {
                 }
                 onKeyPressed: event => {
                     if (event.key === Qt.Key_Backspace && option.text === "" && options.count > 2 && index < options.count - 1) {
+                        const before = Math.max(0, index - 1)
                         options.remove(index)
                         form.revision += 1
-                        (optionList.itemAt(Math.max(0, index - 1) as Field))?.focusField()
+                        const previous = optionList.itemAt(before) as Field
+                        previous?.focusField()
                         event.accepted = true
                         return
                     }

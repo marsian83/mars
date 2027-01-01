@@ -29,7 +29,7 @@ Item {
     Image {
         visible: statusEmoji.pictured
         anchors.fill: parent
-        source: statusEmoji.pictured ? "file://" + statusEmoji.picture : ""
+        source: Shell.fileUrl(statusEmoji.picture)
         sourceSize: Qt.size(Math.ceil(statusEmoji.drawn * Shell.devicePixelRatio(statusEmoji)), Math.ceil(statusEmoji.drawn * Shell.devicePixelRatio(statusEmoji)))
         fillMode: Image.PreserveAspectFit
         asynchronous: true

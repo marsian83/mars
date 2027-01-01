@@ -100,7 +100,7 @@ Flow {
                     anchors.verticalCenter: parent.verticalCenter
                     width: pills.customEmoji
                     height: pills.customEmoji
-                    source: (pill.modelData.picture ?? "") !== "" ? "file://" + pill.modelData.picture : ""
+                    source: Tokens.fileUrl(pill.modelData.picture)
                     sourceSize: Qt.size(Math.ceil(width * Shell.devicePixelRatio(customEmoji)), Math.ceil(height * Shell.devicePixelRatio(customEmoji)))
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true

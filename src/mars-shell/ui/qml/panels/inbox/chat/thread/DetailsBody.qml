@@ -9,6 +9,8 @@ Column {
     readonly property var info: details.known
     readonly property bool group: !!info.group
     readonly property bool channel: ["channel", "private"].includes(details.chatView.chat.kind ?? "")
+    readonly property var lengths: info.lengths ?? []
+    readonly property bool invites: group && !details.loading && !!info.can_invite
     readonly property string topic: channel ? info.about ?? "" : ""
 
     spacing: Tokens.messageGap
@@ -119,19 +121,21 @@ Column {
         wrapMode: Text.Wrap
     }
     Group {
+        visible: body.lengths.length > 0 || body.invites
         width: body.width
         SettingsRow {
             id: timer
+            visible: body.lengths.length > 0
             title: "Disappearing messages"
             lead: Tokens.glyphDisappearing
             value: body.info.expiration_name ?? ""
             clickable: true
-            onClicked: body.menu.under(timer, (body.info.lengths ?? []).map(length => [
+            onClicked: body.menu.under(timer, body.lengths.map(length => [
                 length.name, () => body.details.change("set_expiration", { length: length.id }),
                 ...(length.current ? ["current"] : [])]), "")
         }
         SettingsRow {
-            visible: body.group && !body.details.loading && !!body.info.can_invite
+            visible: body.invites
             title: "Invite link"
             lead: Tokens.glyphLink
             sub: body.details.linkSaid

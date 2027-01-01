@@ -12,6 +12,7 @@ Item {
     property int pages: 0
     property bool mention: false
     property bool asked: false
+    readonly property string unreached: "Couldn't get to that message. Try again."
 
     function start(messageId: string, ts: real): void {
         patience.stop()
@@ -75,11 +76,13 @@ Item {
         const first = oldest()
         if (!mention && wantedTs > 0 && first && first.ts < wantedTs)
             return stop("That message isn't kept here any more")
+        if (pages > 0 && chatView.pageState.older_failed)
+            return stop(unreached)
         if (pages >= Tokens.messageSeekPages)
             return stop(mention ? "" : "That message is further back than this goes")
-        if (chatView.chatState.loading)
+        if (chatView.pageState.loading)
             return
-        if (!chatView.chatState.more) {
+        if (!chatView.pageState.more) {
             if (!patience.running)
                 patience.start()
             return
@@ -98,6 +101,8 @@ Item {
             chatView.askPage("go_to", { message: wanted })
         } else if (chatView.chatState.not_found === wanted) {
             stop("That message isn't kept here any more")
+        } else if (chatView.chatState.not_reached === wanted) {
+            stop(unreached)
         }
     }
 
@@ -113,7 +118,7 @@ Item {
     }
     Connections {
         target: seeker.chatView
-        function onChatStateChanged() { Qt.callLater(seeker.step) }
+        function onPageStateChanged() { Qt.callLater(seeker.step) }
         function onKeyChanged() { seeker.stop("") }
     }
 }

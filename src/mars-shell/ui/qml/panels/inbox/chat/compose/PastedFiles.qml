@@ -17,7 +17,7 @@ QtObject {
             const types = copied !== undefined ? { [copiedType]: copied } : { [listType]: listed }
             Core.call("fileops.clipped", { types: types }, (ok, answer) => {
                 if (!ok)
-                    return pasted.refused(answer.msg ?? "")
+                    return pasted.refused(`Not attached: ${answer.msg ?? ""}`)
                 for (const path of many ? answer.paths : answer.paths.slice(0, 1))
                     pasted.taken(path)
             })
@@ -28,5 +28,11 @@ QtObject {
             return false
         taken(picture)
         return true
+    }
+    function dropped(urls: var): var {
+        const paths = Array.from(urls).map(url => Shell.localPath(url)).filter(path => path !== "")
+        if (paths.length === 0)
+            refused("Not attached: only files on this computer can be dropped here")
+        return paths
     }
 }

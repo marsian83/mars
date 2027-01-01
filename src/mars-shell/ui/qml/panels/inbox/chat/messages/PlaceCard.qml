@@ -25,7 +25,7 @@ InsetCard {
         RoundImage {
             anchors.fill: parent
             visible: card.thumbed
-            source: card.thumbed ? "file://" + card.message.thumb : ""
+            source: card.thumbed ? Shell.fileUrl(card.message.thumb) : ""
         }
         MapTiles {
             anchors.fill: parent

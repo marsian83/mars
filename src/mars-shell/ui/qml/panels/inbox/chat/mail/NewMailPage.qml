@@ -49,6 +49,9 @@ InboxPage {
         })
     }
     function attach(path: string): void { files = files.filter(file => file !== path).concat([path]) }
+    function attachDropped(urls: var): void {
+        pasted.dropped(urls).forEach(path => attach(path))
+    }
     function chooseFile(): void {
         Core.call("inbox.choose_file", { service: service }, (ok, answer) => {
             Core.logged("inbox: choose_file")(ok, answer)
@@ -126,10 +129,7 @@ InboxPage {
 
     DropArea {
         anchors.fill: parent
-        onDropped: drop => {
-            for (const url of drop.urls)
-                page.attach(decodeURIComponent(url.toString().replace(/^file:\/{2}/, "")))
-        }
+        onDropped: drop => page.attachDropped(drop.urls)
     }
 
     Column {

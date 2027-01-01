@@ -37,6 +37,9 @@ ScrollBox {
         return laid.map((account, i) => accountRepeater.itemAt(i)?.height ?? 0)
     }
 
+    function removalWords(account: var): string {
+        return account.linked_by_phone ? `Remove ${account.title}? The phone unlinks this computer` : `Remove ${account.title}?`
+    }
     function command(verb: string, args: var): void { Core.call(verb, args, Core.logged(`inbox: ${verb}`)) }
     function add(row: Item, app: var): void {
         const go = () => command("inbox.account_add", { unit: app.unit })
@@ -112,7 +115,7 @@ ScrollBox {
                     count: page.laid.length
                     spans: page.rowHeights
                     transform: Reordered { order: accountOrder; index: accountRow.index }
-                    onRemoveAsked: (row, account) => menu.confirm(row, "Remove", `Remove ${account.title}? The phone unlinks this computer`, () => page.command("inbox.account_remove", { name: account.name }))
+                    onRemoveAsked: (row, account) => menu.confirm(row, "Remove", page.removalWords(account), () => page.command("inbox.account_remove", { name: account.name }))
                     onCancelled: account => page.command("inbox.account_remove", { name: account.name })
                     onAddAsked: account => page.command("inbox.account_add", { unit: account.unit })
                 }

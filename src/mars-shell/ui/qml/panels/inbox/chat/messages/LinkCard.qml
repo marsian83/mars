@@ -27,7 +27,7 @@ InsetCard {
         visible: card.wide
         width: card.across
         height: card.wide && card.sentWidth > 0 ? Math.round(card.across * Math.min(card.sentHeight / card.sentWidth, card.wideMostShare)) : 0
-        source: card.wide ? "file://" + card.media.file : ""
+        source: card.wide ? Shell.fileUrl(card.media.file) : ""
     }
     Row {
         id: row
@@ -40,7 +40,7 @@ InsetCard {
             visible: !card.wide && card.media.still !== ""
             width: visible ? card.chatView.room.zoomed(Tokens.messageLinkThumb) : 0
             height: width
-            source: visible ? "file://" + card.media.still : ""
+            source: visible ? Shell.fileUrl(card.media.still) : ""
         }
         CardWords {
             id: words

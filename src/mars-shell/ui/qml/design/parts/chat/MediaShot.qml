@@ -48,7 +48,7 @@ Item {
     Image {
         anchors.fill: parent
         visible: shot.sticker && !shot.shown && shot.thumb !== ""
-        source: visible ? "file://" + shot.thumb : ""
+        source: visible ? Shell.fileUrl(shot.thumb) : ""
         fillMode: Image.PreserveAspectFit
         asynchronous: true
         smooth: true
@@ -56,13 +56,13 @@ Item {
     RoundImage {
         anchors.fill: parent
         visible: !shot.sticker && !shot.shown && shot.thumb !== ""
-        source: visible ? "file://" + shot.thumb : ""
+        source: visible ? Shell.fileUrl(shot.thumb) : ""
     }
     AnimatedImage {
         id: full
         anchors.fill: parent
         visible: shot.sticker
-        source: shot.source !== "" && shot.sticker ? "file://" + shot.source : ""
+        source: shot.sticker ? Shell.fileUrl(shot.source) : ""
         fillMode: Image.PreserveAspectFit
         playing: shot.plays && visible
         asynchronous: true
@@ -71,7 +71,7 @@ Item {
     RoundImage {
         anchors.fill: parent
         visible: !shot.sticker && shot.source !== ""
-        source: visible ? "file://" + shot.source : ""
+        source: visible ? Shell.fileUrl(shot.source) : ""
         animated: shot.animatedFile
         playing: shot.plays
     }

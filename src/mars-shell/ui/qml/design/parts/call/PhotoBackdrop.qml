@@ -18,7 +18,7 @@ Item {
             anchors.centerIn: parent
             width: parent.width * backdrop.photoScale
             height: parent.height * backdrop.photoScale
-            source: backdrop.picture !== "" ? "file://" + backdrop.picture : ""
+            source: Shell.fileUrl(backdrop.picture)
             sourceSize: Qt.size(Tokens.backdropPhotoPx, Tokens.backdropPhotoPx)
             fillMode: Image.PreserveAspectCrop
             smooth: true
