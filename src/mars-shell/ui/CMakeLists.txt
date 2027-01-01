@@ -79,6 +79,7 @@ set_source_files_properties(
     qml/design/base/KeyboardWords.qml
     qml/design/base/StorePlanning.qml
     qml/design/base/StoreShots.qml
+    qml/design/drag/SwipeHold.qml
     qml/design/motion/DepthHandoff.qml
     qml/design/pages/PickLists.qml
     qml/design/parts/iconswaps/IconSwaps.qml
@@ -125,6 +126,7 @@ set(MARS_UI_SHARED_SOURCES
     src/core/patch.h src/core/patch.cpp
     src/core/topic.h src/core/topic.cpp
     src/core/keptrows.h src/core/keptrows.cpp
+    src/core/keyedrows.h src/core/keyedrows.cpp
     src/core/replylog.h src/core/replylog.cpp
     src/shell/shell.h src/shell/shell.cpp
     src/shell/shellfiles.cpp

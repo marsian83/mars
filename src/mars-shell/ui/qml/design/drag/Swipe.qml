@@ -7,6 +7,7 @@ Item {
     property var ways: [-1, 1]
     property bool collapse: false
     property bool dragged: false
+    property string subject
     default property alias content: holder.data
     signal away()
 
@@ -26,6 +27,7 @@ Item {
     property var samples: []
     property int going: 0
     property bool gone: false
+    property bool dropped: false
 
     implicitWidth: holder.childrenRect.width
     implicitHeight: Math.round(holder.childrenRect.height * fold.value)
@@ -59,6 +61,10 @@ Item {
         const picked = axis
         axis = ""
         travelX = travelY = 0
+        if (dropped) {
+            dropped = false
+            return
+        }
         if (picked !== "x" || going)
             return
         let speed = 0
@@ -84,8 +90,20 @@ Item {
         raw = 0
     }
 
+    function back(): void {
+        dropped = drag.active || axis === "x"
+        going = 0
+        gone = false
+        raw = 0
+        samples = []
+        slide.feel = Feels.stretch
+        slide.target = 0
+        fold.target = 1
+    }
+
     function settle(): void {
         silence.stop()
+        dropped = dropped && drag.active
         axis = ""
         raw = 0
         samples = []
@@ -135,6 +153,8 @@ Item {
 
     Timer { id: silence; interval: swipe.letGoMs; onTriggered: swipe.letGo() }
 
+    onSubjectChanged: back()
+
     function wheeled(pixels: point, phase: int): bool {
         if (phase === Qt.ScrollBegin || phase === Qt.ScrollEnd) {
             letGo()
@@ -142,15 +162,39 @@ Item {
         }
         if (going || phase === Qt.NoScrollPhase || pickAxis(-pixels.x, -pixels.y) !== "x")
             return false
+        SwipeHold.take(swipe)
+        if (dropped) {
+            silence.restart()
+            return true
+        }
         follow(raw + pixels.x)
         silence.restart()
+        return true
+    }
+
+    function wheeledUnderPointer(pixels: point, phase: int): bool {
+        if (phase === Qt.NoScrollPhase)
+            return false
+        const held = SwipeHold.swipe as Swipe
+        const begins = phase === Qt.ScrollBegin || !SwipeHold.taken
+        const strayed = !begins && phase !== Qt.ScrollEnd && !SwipeHold.keep(pixels, axisPx)
+        if (strayed && held !== swipe)
+            axis = "y"
+        if (begins || strayed) {
+            SwipeHold.end()
+            return wheeled(pixels, phase)
+        }
+        if (phase === Qt.ScrollEnd)
+            SwipeHold.end()
+        if (held)
+            held.wheeled(pixels, phase)
         return true
     }
 
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.NoButton
-        onWheel: event => event.accepted = swipe.wheeled(event.pixelDelta, event.phase)
+        onWheel: event => event.accepted = swipe.wheeledUnderPointer(event.pixelDelta, event.phase)
     }
 
     DragHandler {
@@ -168,7 +212,7 @@ Item {
                 swipe.letGo()
             }
         }
-        onTranslationChanged: if (active && !swipe.going) swipe.follow(from + translation.x)
+        onTranslationChanged: if (active && !swipe.going && !swipe.dropped) swipe.follow(from + translation.x)
     }
     TapHandler { onPressedChanged: if (pressed) swipe.dragged = false }
 

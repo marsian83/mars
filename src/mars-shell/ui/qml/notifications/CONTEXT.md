@@ -26,9 +26,9 @@
 - Inline reply (core's `notify/CONTEXT.md` has the protocol): a note with `reply` gets a Reply
   button first; pressing it opens a `ReplyField` in that card, in a toast or the center. Enter
   sends (`notify.reply`), Shift+Enter is a new line, Escape puts the buttons back and drops the
-  text. What is typed lives in the panel's one `ReplyDrafts`, by note id, not in the card: the
-  center rebuilds its cards whenever the history changes, and a draft must also survive the toast
-  moving to the center. A draft goes when the note shows `sent` or is dismissed; a `failed`
+  text. What is typed lives in the panel's one `ReplyDrafts`, by note id, not in the card: a
+  draft must survive the toast moving to the center, whose card for that note already stands, so
+  an open field follows the draft. A draft goes when the note shows `sent` or is dismissed; a `failed`
   note's text comes back in its row, so a Reply after a ui restart still has it.
 - While a toast's field is open the toasts are held (`notify.hold`, as under the pointer) and the
   layer takes the keyboard on demand, asking for it at once with `takeKeyboard()`
@@ -39,6 +39,20 @@
   user asked for quiet); "Not now" is the other pill, the toast's words, since "Leave"
   beside a workspace's name reads as leaving it. Done answers them all at once.
 
+- The center's cards are kept by note id and its groups by group (`KeyedRows`), open or closed:
+  making them all again for one new note held up the toast sliding in. After each change every group
+  is laid out before the list is: Qt lays out the last changed one first, so with the oldest card gone
+  from one group and the new one not yet counted in another, a list scrolled to its end was a card too
+  short for a moment and moved.
+- A replaced note keeps its card, so a swipe is for what the card said when it began (`Swipe.subject`:
+  summary and body; a new time, or a number in them that counts on, is nothing new to read, else a
+  download's card could never be swiped away): a replacement, or a failed `notify.dismiss`,
+  brings the card back.
+- A touchpad's scrolling goes to whatever is under the pointer at that moment, and cards move when a
+  note arrives, is replaced or closes. So the first card swiped holds the swipe (`SwipeHold`): what the
+  other cards get of it goes to that one, or nowhere once it is gone, until the fingers lift. Where the
+  lift went to something that isn't a card, 1 s without a word from them ends it, or, once that card
+  has stopped following, moving up or down, which is the next scroll. A mouse wheel has no part in this.
 - A card's dots open its app's choices (`NoteChoices`: quiet for 1 hour, 8 hours or always, off, the
   settings page), shown on hover beside the close button. Mars's own notes have no `key`, so no dots.
   In the center it is the panel's one `Menu`; a toast's layer has no room and no keyboard for a menu, so
