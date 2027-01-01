@@ -12,7 +12,6 @@ use std::sync::PoisonError;
 use std::time::Duration;
 use std::time::Instant;
 
-use jiff::tz::TimeZone;
 use serde_json::Value;
 use serde_json::json;
 use thiserror::Error;
@@ -27,6 +26,7 @@ use crate::args;
 use crate::hub::Hub;
 use crate::mailbox::CmdError;
 use crate::util;
+use crate::util::machine_zone::machine_zone;
 use crate::util::xdg;
 
 const URGENT: i64 = 2;
@@ -100,7 +100,6 @@ pub(super) struct Timekeeper {
     hub: Hub,
     core_dir: PathBuf,
     ctl: PathBuf,
-    tz: TimeZone,
     ringing: Arc<Mutex<HashMap<String, Ring>>>,
 }
 
@@ -113,7 +112,6 @@ impl Timekeeper {
             hub,
             core_dir,
             ctl,
-            tz: TimeZone::system(),
             ringing: Arc::default(),
         }
     }
@@ -157,7 +155,8 @@ impl Timekeeper {
             "launcher.ring",
             &json!({"id": pending.id}),
         );
-        let argv = timer_units::arm_argv(pending, util::now_s(), &self.tz, &runs);
+        let tz = machine_zone(&self.hub);
+        let argv = timer_units::arm_argv(pending, util::now_s(), &tz, &runs);
         let (program, args) = argv
             .split_first()
             .expect("arm_argv starts with systemd-run");
@@ -252,7 +251,7 @@ impl Timekeeper {
     }
 
     fn card(&self, timer: &Pending) -> Value {
-        let shown = timer_units::ringing(timer, util::now_s(), &self.tz);
+        let shown = timer_units::ringing(timer, util::now_s(), &machine_zone(&self.hub));
         let mut actions = vec![json!([SNOOZE, "Snooze 5 min"])];
         if rings_on(timer) {
             actions.push(json!(["stop", "Stop"]));

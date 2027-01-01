@@ -42,12 +42,13 @@ static TEMPERATURE_END: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(\d)\s*(°?[fck])$").expect("the temperature pattern is a valid regex")
 });
 
-const TEMPERATURE: [(&str, &str); 5] = [
+const TEMPERATURE: [(&str, &str); 6] = [
     ("f", "°F"),
     ("c", "°C"),
     ("k", "K"),
     ("°f", "°F"),
     ("°c", "°C"),
+    ("°k", "K"),
 ];
 const LOWER_UNITS: [(&str, &str); 6] = [
     ("kb", "kB"),
@@ -306,5 +307,22 @@ mod tests {
         assert_eq!(shown_answer("1/0"), None);
         assert_eq!(shown_answer("5"), None, "a lone number isn't a sum");
         assert_eq!(shown_answer("abs((-8)**(1/3))").as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn rounding_far_past_the_first_digit_is_zero_at_once() {
+        assert_eq!(shown_answer("round(5, -999999999)").as_deref(), Some("0"));
+        assert_eq!(shown_answer("round(-7, -2)").as_deref(), Some("0"));
+        assert_eq!(shown_answer("round(5, -1)").as_deref(), Some("0"));
+        assert_eq!(shown_answer("round(7, -1)").as_deref(), Some("10"));
+        assert_eq!(shown_answer("round(15, -1)").as_deref(), Some("20"));
+        assert_eq!(shown_answer("round(64, -2)").as_deref(), Some("100"));
+    }
+
+    #[test]
+    fn kelvin_with_a_degree_sign_is_still_kelvin() {
+        assert_eq!(qalc_query("300 °K to C"), qalc_query("300 K to C"));
+        assert_eq!(qalc_query("300 °K to C").as_deref(), Some("300 K to -°C"));
+        assert_eq!(qalc_query("27 C to °K").as_deref(), Some("27 °C to -K"));
     }
 }

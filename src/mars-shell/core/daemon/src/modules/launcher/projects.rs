@@ -19,6 +19,7 @@ use super::text::Typos;
 use crate::util::age;
 use crate::util::file_uri;
 use crate::util::py;
+use crate::util::xdg;
 
 const LISTING_WORDS: [&str; 5] = ["code", "vscode", "vsc", "project", "projects"];
 const LISTED: usize = 5;
@@ -140,16 +141,11 @@ impl Project {
             "" if path.starts_with('/') => "/",
             parent => parent,
         };
-        let location = if home.is_empty() {
-            path.clone()
-        } else {
-            path.replacen(home, "~", 1)
-        };
         Project {
             uri: uri.into(),
             fields: vec![(Text::new(&name), 1.0), (Text::new(parent), 0.6)],
             name,
-            location,
+            location: xdg::with_tilde(Path::new(&path), Path::new(home)),
             local_path: Some(path),
             used: 0.0,
         }

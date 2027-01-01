@@ -23,6 +23,7 @@ const MAX_NORMAL_EXPONENT: i64 = 1023;
 const MAX_ROUND_DIGITS: i64 = 323;
 const MIN_ROUND_DIGITS: i64 = -308;
 const MAX_INT_COMPLEX_POWER: f64 = 100.0;
+const LEAST_BITS_PER_DECIMAL_PLACE: u64 = 3;
 const MAX_FACTORIAL: u32 = 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -592,6 +593,9 @@ fn round_int(whole: BigInt, digits: Option<&BigInt>) -> Result<BigInt, Raised> {
         return Ok(whole);
     };
     let places = digits.magnitude().to_u32().ok_or(Raised)?;
+    if u64::from(places) * LEAST_BITS_PER_DECIMAL_PLACE > whole.bits() {
+        return Ok(BigInt::ZERO);
+    }
     let unit = Pow::pow(&BigInt::from(10), places);
     Ok(round_div_even(&whole, &unit) * unit)
 }

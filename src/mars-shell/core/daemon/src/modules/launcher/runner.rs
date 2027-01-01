@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use jiff::tz::TimeZone;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -58,7 +57,6 @@ pub(super) enum Selection {
 pub(super) struct Runner {
     pub(super) ctx: Ctx,
     pub(super) collected: Collected,
-    pub(super) tz: TimeZone,
     pub(super) generation: i64,
     pub(super) text: String,
     pub(super) slow_rows: Vec<Row>,
@@ -101,7 +99,6 @@ impl Runner {
             follower,
             slow_side: SlowSide::Settled,
             results: ShownResults::default(),
-            tz: TimeZone::system(),
             generation: 0,
             text: String::new(),
             slow_rows: vec![],

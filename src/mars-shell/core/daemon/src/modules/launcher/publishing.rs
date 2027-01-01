@@ -20,6 +20,7 @@ use super::shown_results::Asked;
 use crate::args;
 use crate::mailbox::CmdError;
 use crate::util;
+use crate::util::machine_zone::machine_zone;
 use crate::util::xdg;
 
 impl Runner {
@@ -31,7 +32,8 @@ impl Runner {
             pages: self.pages.found(),
             tabs: self.tabs.tabs(),
         };
-        let mut rows = query::ranked(&self.text, &self.collected.index, joined, now, &self.tz);
+        let tz = machine_zone(&self.ctx.hub);
+        let mut rows = query::ranked(&self.text, &self.collected.index, joined, now, &tz);
         rows.truncate(query::SHOWN);
         let first_before = self.results.first_id().map(String::from);
         self.results.show(self.generation, rows);

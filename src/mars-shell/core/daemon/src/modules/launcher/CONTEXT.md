@@ -40,10 +40,11 @@ part too:
 
 - `wifi.networks` rows carry `connected` (iwd's Network.Connected, true while joining as well,
   so "Disconnect from …" is offered). The joined network is `wifi.current`, not a row.
-- `bluetooth.paired` (state): the first adapter by path, its Powered, and every Paired device of
-  any adapter by path, named Alias or Name or "Device". The panel's lists can't stand in: they
-  are the chosen adapter's, Paired or Bonded, and empty while Bluetooth is off, where
-  "Connect AirPods" is still offered (switching Bluetooth on first).
+- `bluetooth.paired` (state): Powered of the adapter the panel reads (the first that is on, else
+  the first), the one `bluetooth.power` switches, and every Paired device of any adapter by path,
+  named Alias or Name or "Device". The panel's lists can't stand in: they are the chosen
+  adapter's, Paired or Bonded, and empty while Bluetooth is off, where "Connect AirPods" is
+  still offered (switching Bluetooth on first).
 - `vpn` has `target` and `target_title` ; `vpn.places` is
   published while `launcher` shows too, and its country rows carry `cc`. A server's key is its
   bare name (`mars-vpn up NAME`), the place row's id is `server/NAME`.
@@ -92,7 +93,7 @@ doesn't.
 ## The other rows' Enter (goldens: `core/goldens/launcher_act.jsonl`)
 
 - Copy rows (the calculator's plain digits, a colour's hex or Shift+Enter rgb(), a symbol) are
-  `clipboard.copy {text}`, which runs `wl-copy -- TEXT`.
+  `clipboard.copy {text}`, which feeds `wl-copy` the text on stdin.
 - A calculation's Shift+Enter opens the Calculator app with what was typed (less a leading `=`):
   `spawn.app` with the entry's `open-expression` action and the expression as its `parameter`,
   which reaches the app over the session bus (`ActivateAction`). The goldens' calc rows gained
@@ -197,7 +198,7 @@ Arithmetic is worked out here with CPython's number rules, which the goldens pin
 
 - A query is a timer or a reminder when it holds a length or a time, in any order. The words
   left over become its label, with glue words ("to", "me", "the", …) trimmed from both ends.
-- Local time uses jiff in the given zone (the system's in use, a fixed one in the goldens). The
+- Local time uses jiff in the given zone (`machine_zone` in use, a fixed one in the goldens). The
   arithmetic is done on the naive local time, then the zone is applied.
 - Digits are ASCII only, here and in the colour parser. 
 - A bare number counts as a time only after "at" or "by", so "brightness 40" stays a number.
@@ -205,6 +206,7 @@ Arithmetic is worked out here with CPython's number rules, which the goldens pin
   rings ("alarm 7", and an alarm's 7 is the morning).
 - A length and a time together ("in 10 min at 5") is ambiguous, so it gives nothing.
 - An hour without am/pm:
+  - 12 in the evening or at night means the midnight that ends that day;
   - before 7 means the afternoon;
   - with a weekday or a later day it means the morning;
   - otherwise it means whichever of the two comes next.

@@ -99,6 +99,7 @@ const PARTS: [(&str, i64); 5] = [
     ("night", 20),
 ];
 const PM_PARTS: [&str; 4] = ["afternoon", "evening", "tonight", "night"];
+const NIGHT_PARTS: [&str; 3] = ["evening", "tonight", "night"];
 const NAMED: [(&str, (i64, i64)); 3] =
     [("noon", (12, 0)), ("midday", (12, 0)), ("midnight", (0, 0))];
 const BEFORE_LENGTH: [&str; 3] = ["in", "for", "after"];
@@ -112,6 +113,7 @@ const PUNCTUATION: [char; 4] = [',', '.', '!', '?'];
 const EARLY: i64 = 7;
 const DEFAULT_HOUR: i64 = 9;
 const NOON: i64 = 12;
+const NEXT_MIDNIGHT: i64 = 24;
 const FURTHEST_S: f64 = 366.0 * DAY_S;
 const MICROSECONDS_PER_SECOND: f64 = 1e6;
 
@@ -375,7 +377,7 @@ impl Reading {
 
     #[expect(
         clippy::match_same_arms,
-        reason = "each arm is one of when.py's cases, kept in its order of precedence"
+        reason = "arms with the same hours are separate cases, kept in their order of precedence"
     )]
     fn candidate_hours(&self, clock: Clock) -> Vec<i64> {
         let hour = clock.hour;
@@ -384,6 +386,9 @@ impl Reading {
             (Some(Half::TwentyFour), _) => vec![hour],
             (Some(Half::Am), _) => vec![twelve],
             (Some(Half::Pm), _) => vec![twelve + 12],
+            (None, Some(part)) if hour == NOON && NIGHT_PARTS.contains(&part) => {
+                vec![NEXT_MIDNIGHT]
+            }
             (None, Some(part)) if PM_PARTS.contains(&part) => vec![twelve + 12],
             (None, Some(_)) => vec![twelve],
             (None, None) if hour == NOON => vec![NOON],
@@ -569,7 +574,7 @@ pub(super) fn day_text(t: f64, now: f64, tz: &TimeZone) -> String {
     let (Some(then), Some(today)) = (zoned(t, tz), zoned(now, tz)) else {
         return String::new();
     };
-    let clock = then.strftime("%H:%M").to_string();
+    let clock = then.strftime(date_words::time()).to_string();
     match days_between(today.date(), then.date()) {
         0 => format!("Today at {clock}"),
         1 => format!("Tomorrow at {clock}"),
@@ -592,4 +597,48 @@ pub(super) fn rings_text(due: f64, now: f64, tz: &TimeZone) -> String {
         .map(String::from)
         .unwrap_or(text)
         .replace("Tomorrow", "tomorrow")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn due(text: &str, now: &str) -> String {
+        let now: Timestamp = now.parse().unwrap();
+        let asked = read(text, now.as_second() as f64, &TimeZone::UTC).unwrap();
+        timestamp(asked.due).unwrap().to_string()
+    }
+
+    #[test]
+    fn twelve_at_night_is_the_midnight_that_ends_the_day() {
+        for now in ["2026-11-16T09:00:00Z", "2026-11-16T15:00:00Z"] {
+            for text in [
+                "remind me tonight at 12 to lock up",
+                "remind me at 12 at night to lock up",
+                "remind me this evening at 12 to lock up",
+            ] {
+                assert_eq!(due(text, now), "2026-11-17T00:00:00Z", "{text}");
+            }
+        }
+        let morning = "2026-11-16T09:00:00Z";
+        assert_eq!(
+            due("remind me tonight at 12:30 to lock up", morning),
+            "2026-11-17T00:30:00Z"
+        );
+        assert_eq!(
+            due("remind me tomorrow night at 12 to lock up", morning),
+            "2026-11-18T00:00:00Z"
+        );
+    }
+
+    #[test]
+    fn twelve_in_the_afternoon_is_noon() {
+        assert_eq!(
+            due(
+                "remind me tomorrow afternoon at 12 to eat",
+                "2026-11-16T09:00:00Z"
+            ),
+            "2026-11-17T12:00:00Z"
+        );
+    }
 }

@@ -638,9 +638,9 @@ fn programs_run(bin: &Path, program: &str) -> Vec<String> {
 
 fn copy_web_and_shell_rows_act(ui: &mut Client, results: &mut Results, bin: &Path) {
     let copies = [
-        (1, "2^10", "wl-copy -- 1024"),
-        (2, "#88c0d0", "wl-copy -- #88c0d0"),
-        (3, "black star", "wl-copy -- ★"),
+        (1, "2^10", "wl-copy --type text/plain 1024"),
+        (2, "#88c0d0", "wl-copy --type text/plain #88c0d0"),
+        (3, "black star", "wl-copy --type text/plain ★"),
     ];
     for (generation, text, _) in copies {
         enter_on_first_row(ui, results, generation, text);
@@ -668,7 +668,7 @@ fn copy_web_and_shell_rows_act(ui: &mut Client, results: &mut Results, bin: &Pat
     });
     assert_eq!(
         programs_run(bin, "wl-copy")[3],
-        "wl-copy -- rgb(136, 192, 208)"
+        "wl-copy --type text/plain rgb(136, 192, 208)"
     );
 }
 
@@ -843,9 +843,10 @@ fn copy_web_shell_and_timer_rows_act() {
     let (dir, mut variables) = world("rows", "0");
     variables.push(("SHELL".into(), "/bin/sh".into()));
     let bin = dir.join("bin");
-    for program in ["xdg-open", "wl-copy", "systemd-run", "pw-play"] {
+    for program in ["xdg-open", "systemd-run", "pw-play"] {
         common::logging_script(&bin, program, "");
     }
+    common::wl_copy_logging_its_text(&bin);
     common::logging_script(&bin, "systemctl", "");
     let sounds = dir.join("prefix/share/mars/theme/sounds");
     fs::create_dir_all(&sounds).unwrap();

@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use jiff::tz::TimeZone;
 use serde_json::Value;
 use serde_json::json;
 use tokio::task;
@@ -23,6 +22,7 @@ use crate::module::Ctx;
 use crate::modules::hypr;
 use crate::util;
 use crate::util::desktop;
+use crate::util::machine_zone::machine_zone;
 use crate::util::steam::installed;
 use crate::util::xdg;
 
@@ -68,7 +68,7 @@ pub(super) async fn collect(ctx: &Ctx) -> Collected {
     let built = task::spawn_blocking(move || {
         let state = xdg::state();
         let now = util::now_s();
-        let tz = TimeZone::system();
+        let tz = machine_zone(&hub);
         let windows = apps::windows_of(&clients);
         let (apps, games) = load_apps_and_games(&state, &windows);
         let projects = load_projects(&windows);

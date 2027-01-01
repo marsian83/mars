@@ -813,4 +813,6 @@ fn a_tab_of_another_hooked_browser_is_listed_and_shown_through_its_socket() {
         refused.code, "not_found",
         "the tab is in front; Hyprland has no window of that browser to raise"
     );
+    drop(core);
+    remove_dir_if_present(&world.dir);
 }

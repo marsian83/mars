@@ -8,6 +8,7 @@ use serde_json::json;
 use super::timers;
 use super::timers::Pending;
 use super::when;
+use crate::util::date_words;
 
 pub(super) const UNIT_PREFIX: &str = "mars-timer-";
 pub(super) const SNOOZE_SECS: f64 = 5.0 * 60.0;
@@ -105,10 +106,10 @@ pub(super) fn ringing(pending: &Pending, now: f64, tz: &TimeZone) -> Ringing {
         format!(
             "{} timer, set at {}",
             when::length_text(pending.length),
-            local(pending.set, tz, "%H:%M")
+            local(pending.set, tz, date_words::time())
         )
     } else {
-        local(pending.due, tz, "%H:%M")
+        local(pending.due, tz, date_words::time())
     };
     Ringing {
         kind: timers::kind_name(&pending.kind),
