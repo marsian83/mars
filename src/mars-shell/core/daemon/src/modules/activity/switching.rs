@@ -68,6 +68,9 @@ pub(super) fn plan(
         )));
     }
     if request.on {
+        if request.id != feature_id && off.is_off(feature_id) {
+            return Err(CmdError::unavailable(format!("{} is off", feature.name)));
+        }
         let mut turn_on = requirements(features, off, feature_id);
         turn_on.reverse();
         turn_on.push(request.id.clone());
@@ -346,6 +349,18 @@ mod tests {
         off.set("dictation", false);
         let asked = plan(&catalog(), &off, &request("captions", true, false)).unwrap();
         assert_eq!(asked.turn_on, ["microphone", "dictation", "captions"]);
+    }
+
+    #[test]
+    fn an_account_comes_on_only_while_its_feature_is_on() {
+        let mut off = OffList::default();
+        off.set("captions/home", false);
+        let account_on = request("captions/home", true, false);
+        let asked = plan(&catalog(), &off, &account_on).unwrap();
+        assert_eq!(asked.turn_on, ["captions/home"]);
+        off.set("captions", false);
+        let refused = plan(&catalog(), &off, &account_on).unwrap_err();
+        assert_eq!(refused.code, "unavailable");
     }
 
     #[test]

@@ -17,6 +17,7 @@ use common::calls;
 use common::eventually;
 use common::logging_script;
 use common::snap;
+use common::wl_copy_logging_its_text;
 use mars_core_proto::FromCore;
 use mars_core_proto::ListOp;
 use mars_core_proto::Role;
@@ -185,7 +186,7 @@ fn delete_drops_the_item_and_text_is_copied_as_given() {
     );
     logging_script(&bin, "cliphist", &cliphist);
     logging_script(&bin, "ffmpeg", FAKE_FFMPEG);
-    logging_script(&bin, "wl-copy", "");
+    wl_copy_logging_its_text(&bin);
     let path = format!("{}:{}", bin.display(), env::var("PATH").unwrap_or_default());
     let core = Core::start_with(&["--modules", "clipboard"], &[("PATH", &path)]);
     let mut ui = core.client(Role::Ui);
@@ -210,7 +211,28 @@ fn delete_drops_the_item_and_text_is_copied_as_given() {
     ui.call("clipboard.copy", json!({"text": "invite: x/y?z=1"}))
         .unwrap()
         .unwrap();
-    assert_eq!(calls(&bin).last().unwrap(), "wl-copy -- invite: x/y?z=1");
+    assert_eq!(
+        calls(&bin).last().unwrap(),
+        "wl-copy --type text/plain invite: x/y?z=1"
+    );
+    drop(core);
+    fs::remove_dir_all(&bin).ok();
+}
+
+#[test]
+fn a_text_longer_than_a_program_argument_may_be_is_copied_whole() {
+    let bin = scratch("long");
+    let copied = bin.join("copied");
+    logging_script(&bin, "wl-copy", &format!("cat > {}\n", copied.display()));
+    let path = format!("{}:{}", bin.display(), env::var("PATH").unwrap_or_default());
+    let core = Core::start_with(&["--modules", "clipboard"], &[("PATH", &path)]);
+    let mut ui = core.client(Role::Ui);
+    let text = "/home/alice/notes\n".repeat(20_000);
+    ui.call("clipboard.copy", json!({"text": text}))
+        .unwrap()
+        .unwrap();
+    let copied_whole = fs::read_to_string(&copied).unwrap() == text;
+    assert!(copied_whole);
     drop(core);
     fs::remove_dir_all(&bin).ok();
 }

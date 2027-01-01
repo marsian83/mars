@@ -203,7 +203,9 @@ camera's `mars-camera.service`, run as its own user) is measured from that unit'
 - A plan runs step by step. A step that fails leaves the off list as it was before that step
   and the earlier steps written, and the row's "stopping"/"starting" ends with the refusal.
 - On: `EnableUnitFiles` + `StartUnit`, `start` commands run as apps in `<slice>` (spawn's scope),
-  module files removed. Features it `requires` that are off come on first.
+  module files removed. Features it `requires` that are off come on first. An account of a
+  feature that is off is refused, as its switch on the page is: turning the feature on for it
+  would bring every other account back too.
 - Either way each of the feature's `core_modules` whose file really appeared or went is then
   told `<module>.switched {}`, so one that must act at once (depth's model download, focus
   putting boosts back) doesn't wait for its next look at the file. Switching a feature to the

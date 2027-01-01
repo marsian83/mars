@@ -37,7 +37,8 @@ recorded over the repo's real data files.
 - fontconfig's index (`%{index}`) holds the face's place in a collection in its low 16 bits
   and a variable font's named instance in the high 16; only the face's place is passed on.
 - What's remembered, `$XDG_STATE_HOME/mars/emoji.json`, is written by the Inbox and by core's
-  `emoji.use` (a use counted, 20 kept per emoji, saved whole through a `.tmp`); core reads it again whenever it changes (inotify on its folder). The folder
+  `emoji.use` (a use counted, 20 kept per emoji, saved whole through a `.tmp`, one save after the
+  other: a second one at once would share the `.tmp`, and the older state could land last); core reads it again whenever it changes (inotify on its folder). The folder
   is made if missing: a dev or test core's scratch state dir
   starts empty, so it sees no frecency unless one is copied there.
 - The Emoji Kitchen list, `$XDG_CACHE_HOME/mars/emoji-kitchen-v2.tsv` (~11 MB; one line per
@@ -107,7 +108,7 @@ plugin on `$XDG_RUNTIME_DIR/mars-caret.sock`: write it, shut the write side, rea
 "ok" means it committed it into the focused field (2 s at most). Otherwise `wtype -- TEXT`, no
 sooner than 110 ms after the ask (the leave
 animation is the ui's, done before it asks). `emoji.copy {text}` is
-`wl-copy -- TEXT`. Both answer once done, from a task of their own.
+`wl-copy --type text/plain`, the text on stdin. Both answer once done, from a task of their own.
 
 `emoji.tone {glyph, tone}`: 1-5 kept in `emoji.json`, 0 forgets it.
 `emoji.paste_sticker {id, copy?}`: the PNG (downloaded first if

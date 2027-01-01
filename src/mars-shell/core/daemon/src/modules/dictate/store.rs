@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::util::py;
 use crate::util::xdg;
 
+pub(super) const COMMENT_MARK: char = '#';
 pub(super) const PUBLIC_FILE_MODE: u32 = 0o644;
 pub(super) const PRIVATE_FILE_MODE: u32 = 0o600;
 
@@ -76,7 +77,7 @@ impl Table {
             pairs: Vec::new(),
         };
         for line in lines {
-            if line.starts_with('#') {
+            if line.starts_with(COMMENT_MARK) {
                 table.comments.push(line);
                 continue;
             }

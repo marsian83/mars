@@ -79,7 +79,9 @@ outside `~/.local/share/fonts`, so fontconfig never lists a font that isn't in u
 the list (no settings.toml entry): newest first by mtime, and adding a kept file again only
 touches it. The family comes from `fc-scan` when the list is read (at start and after an add).
 A setting from before the folder (id `"file"`) is adopted at the first acting start: the
-installed file is kept and the id rewritten to `file:SHA1`.
+installed file is kept, the id rewritten to `file:SHA1` and the kept file installed under that
+name beside the old one, which goes at the next login. The first releases with the folder rewrote
+the id alone, so a kept pick that isn't installed under its name is installed at the start too.
 
 ## Previews live in the Settings process
 

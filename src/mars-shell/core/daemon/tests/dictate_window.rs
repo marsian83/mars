@@ -8,29 +8,32 @@ pub mod common;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use common::{Core, LONG_WAIT, calls, eventually, logging_script, snap};
+use common::{
+    Core, LONG_WAIT, TempFolder, calls, eventually, logging_script, snap, wl_copy_logging_its_text,
+};
 use mars_core_proto::Role;
 use serde_json::{Value, json};
 
 static NEXT_WINDOW: AtomicU32 = AtomicU32::new(0);
 
-fn scratch() -> PathBuf {
+fn scratch() -> TempFolder {
     let number = NEXT_WINDOW.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("mars-core-dictwin-{}-{number}", std::process::id()));
-    fs::remove_dir_all(&dir).ok();
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    TempFolder::new(&format!("dictwin-{number}"))
+}
+
+fn since_epoch() -> Duration {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap()
 }
 
 fn seconds_ago(seconds: f64) -> f64 {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs_f64();
-    ((now - seconds) * 1000.0).round() / 1000.0
+    ((since_epoch().as_secs_f64() - seconds) * 1000.0).round() / 1000.0
+}
+
+fn zone_where_it_is_midday() -> String {
+    let utc_hour = i64::try_from(since_epoch().as_secs() / 3600 % 24).unwrap();
+    format!("Etc/GMT{:+}", utc_hour - 12)
 }
 
 fn history_line(t: f64, text: &str, app: &str) -> String {
@@ -51,6 +54,7 @@ struct Window {
     data: PathBuf,
     cache: PathBuf,
     bin: PathBuf,
+    _root: TempFolder,
 }
 
 impl Window {
@@ -67,7 +71,7 @@ impl Window {
         fs::create_dir_all(data.join("mars-dictate")).unwrap();
         let bin = root.join("bin");
         fs::create_dir_all(&bin).unwrap();
-        logging_script(&bin, "wl-copy", "");
+        wl_copy_logging_its_text(&bin);
         logging_script(
             &bin,
             "mars-dictate",
@@ -91,6 +95,7 @@ impl Window {
             data: data.join("mars-dictate"),
             cache,
             bin,
+            _root: root,
         }
     }
 
@@ -121,7 +126,7 @@ fn an_empty_data_dir_gives_empty_lists_and_the_defaults() {
 
 #[test]
 fn history_shows_the_last_week_newest_first_and_follows_the_file() {
-    let window = Window::start(true);
+    let window = Window::start_with(true, &[("TZ", &zone_where_it_is_midday())]);
     let file = window.data.join("history.jsonl");
     let old = seconds_ago(8.0 * 86400.0);
     let first = seconds_ago(300.0);
@@ -224,6 +229,29 @@ fn words_are_listed_by_what_is_meant_and_kept_in_the_file_as_python_does() {
 }
 
 #[test]
+fn a_word_heard_with_a_hash_is_listed_and_can_be_removed() {
+    let window = Window::start(true);
+    window
+        .call(
+            "dictate.word_add",
+            json!({"heard": "# #Judie", "meant": "Judy"}),
+        )
+        .unwrap();
+    assert_eq!(
+        window.topic("dictate.words"),
+        json!([{"id": "judie", "meant": "Judy"}])
+    );
+    assert_eq!(
+        window.call("dictate.word_remove", json!({"heard": "judie"})),
+        Ok(json!({"removed": true}))
+    );
+    let refused = window
+        .call("dictate.word_add", json!({"heard": "#", "meant": "hash"}))
+        .unwrap_err();
+    assert!(refused.starts_with("bad_request"), "{refused}");
+}
+
+#[test]
 fn snippets_use_the_phrase_as_words_and_store_line_breaks_escaped() {
     let window = Window::start(true);
     let file = window.data.join("snippets.tsv");
@@ -300,7 +328,10 @@ fn copy_runs_wl_copy_with_the_text() {
     window
         .call("dictate.copy", json!({"text": "hello there"}))
         .unwrap();
-    assert_eq!(calls(&window.bin), ["wl-copy -- hello there"]);
+    assert_eq!(
+        calls(&window.bin),
+        ["wl-copy --type text/plain hello there"]
+    );
 }
 
 #[test]
@@ -383,6 +414,7 @@ fn setting_up_shows_the_install_and_ready_once_it_is() {
 struct GpuMachine {
     window: Window,
     packages: PathBuf,
+    _system: TempFolder,
 }
 
 impl GpuMachine {
@@ -396,7 +428,11 @@ impl GpuMachine {
         fs::create_dir_all(&packages).unwrap();
         let window = Window::start_with(allowing, &[("MARS_SYSROOT", system.to_str().unwrap())]);
         fs::write(window.data.join("ready"), "").unwrap();
-        GpuMachine { window, packages }
+        GpuMachine {
+            window,
+            packages,
+            _system: system,
+        }
     }
 
     fn gpu_support(&self) -> Value {

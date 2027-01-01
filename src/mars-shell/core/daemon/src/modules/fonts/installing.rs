@@ -103,6 +103,17 @@ pub(super) async fn installed(job: Job) -> Result<Installed, InstallError> {
     Ok(Installed { choice, upright })
 }
 
+pub(super) async fn placed_beside(folder: &Path, kept: &Path) -> Result<PathBuf, InstallError> {
+    tokio::fs::create_dir_all(folder)
+        .await
+        .map_err(InstallError::io(folder))?;
+    let (_, staged) = copied_in(folder, kept).await?;
+    let upright = folder.join(&staged.name);
+    let folder = folder.to_path_buf();
+    tokio::task::spawn_blocking(move || placed(&folder, &[staged])).await??;
+    Ok(upright)
+}
+
 async fn all_fetched(
     family: &str,
     files: Vec<RemoteFile>,

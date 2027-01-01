@@ -5,10 +5,13 @@
 
 pub mod common;
 
+use std::sync::Arc;
+
 use common::link::{CLOSES_AT, Fake, LINKED_AT, NO_APP, ScreenRow, SetupReport, State, device};
 use common::{Bus, BusKind, Core, LONG_WAIT, eventually, snap};
 use mars_core_proto::Role;
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 fn link_core(bus: &Bus) -> Core {
     Core::start_with(
@@ -707,6 +710,42 @@ fn setup_shows_its_network_redraws_the_code_and_closes_with_the_window() {
     let mut calls = fake.calls();
     calls.sort();
     assert_eq!(calls, ["CancelPairing", "StartSetup", "StopSetup"]);
+}
+
+#[test]
+fn a_late_answer_to_a_setup_called_off_leaves_the_pairing_opened_after_it() {
+    let bus = Bus::start(BusKind::Session);
+    let rt = runtime();
+    let answers_on = Arc::new(Notify::new());
+    let fake = rt.block_on(Fake::start(
+        &bus.address,
+        State {
+            app: true,
+            setup_answers_on: Some(Arc::clone(&answers_on)),
+            ..State::default()
+        },
+    ));
+    let core = link_core(&bus);
+    eventually(LONG_WAIT, || link(&core)["setup"]["state"] == "off");
+    let mut ui = core.client(Role::Ui);
+
+    ui.fire("link.setup", json!({})).unwrap();
+    eventually(LONG_WAIT, || fake.calls() == ["StartSetup"]);
+    ui.call("link.cancel", json!({})).unwrap().unwrap();
+    ui.fire("link.pair", json!({})).unwrap();
+    eventually(LONG_WAIT, || !link(&core)["pairing"].is_null());
+    answers_on.notify_one();
+
+    eventually(LONG_WAIT, || {
+        ["CancelPairing", "StartPairing"]
+            .iter()
+            .all(|call| fake.calls().iter().any(|made| made == call))
+    });
+    assert_eq!(fake.calls().last().unwrap(), "StartPairing");
+    eventually(LONG_WAIT, || {
+        link(&core)["pairing"]["closes_at"] == CLOSES_AT
+    });
+    assert_eq!(link(&core)["pairing"]["ended"], "");
 }
 
 #[test]

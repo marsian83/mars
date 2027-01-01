@@ -386,6 +386,21 @@ fn a_switch_keeps_every_other_line_of_an_apps_own_file() {
 }
 
 #[test]
+fn a_switch_keeps_a_comment_that_is_not_utf8() {
+    let world = World::new("latin1-kept");
+    let entry = app("");
+    let text = [b"# caf\xe9\n".as_slice(), entry.as_bytes()].concat();
+    let file = world.user("chat.desktop", &text);
+    assert_eq!(world.entry("chat.desktop").unwrap()["on"], true);
+    world.set("chat.desktop", false);
+    assert_eq!(world.entry("chat.desktop").unwrap()["on"], false);
+    let hidden = [text.as_slice(), b"Hidden=true\n"].concat();
+    assert_eq!(fs::read(&file).unwrap(), hidden);
+    world.set("chat.desktop", true);
+    assert_eq!(fs::read(&file).unwrap(), text);
+}
+
+#[test]
 fn a_linked_file_switched_off_becomes_a_file_and_its_target_stays() {
     let world = World::new("linked");
     let target = world.root.join("applications/chat.desktop");

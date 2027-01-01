@@ -61,14 +61,13 @@ items of the last opening are kept after it closes, until the next one.
 
 `clipboard.delete {id}` feeds the item's raw `cliphist list` line to `cliphist delete`
 and drops the row; cliphist failing doesn't keep it.
-`clipboard.copy {text}` (the Inbox's Copy) is `wl-copy -- TEXT`. With `sensitive: true` (a
-password's Copy) it is `wl-copy --sensitive` fed on stdin: `wl-paste --watch` then runs
+`clipboard.copy {text}` (the Inbox's Copy) is `wl-copy --type text/plain`, the text on stdin. With
+`sensitive: true` (a password's Copy) it is `wl-copy --sensitive`: `wl-paste --watch` then runs
 cliphist with `CLIPBOARD_STATE=sensitive`, which stores nothing, and the command log hides
 the text.
 
 ## The golden's disk
 
 A copied path's kind asks the disk (`is_folder`), so the golden replays what the old shell saw
-when it recorded: a path in the golden's own tree is asked, a relative one (`file://` alone is
-`.`, the working folder) is a folder, anything else is not, whatever the machine has at
-`/tmp/x`.
+when it recorded: a folder its first line lists is one, a relative path (`file://` alone is `.`,
+the working folder) too, anything else is not, whatever the machine has at `/tmp/x`.

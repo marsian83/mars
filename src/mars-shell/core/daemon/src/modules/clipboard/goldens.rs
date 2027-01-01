@@ -30,17 +30,13 @@ fn describe(item: &Item, home: &str) -> Value {
     })
 }
 
-fn make_copied_tree(home: &str, files: &[Value]) {
-    for relative in files {
-        let relative = relative.as_str().unwrap();
-        let path = Path::new(home).join(relative);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        if relative.ends_with("Folder") {
-            fs::create_dir_all(&path).unwrap();
-        } else {
-            fs::write(&path, "x").unwrap();
-        }
-    }
+fn recorded_folders(home: &str, copied: &[Value]) -> Vec<PathBuf> {
+    copied
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|relative| relative.ends_with("Folder"))
+        .map(|relative| Path::new(home).join(relative))
+        .collect()
 }
 
 fn check_item(home: &str, is_folder: &dyn Fn(&str) -> bool, case: &Value) {
@@ -76,12 +72,10 @@ fn items_rows_and_search_against_their_python() {
     let mut lines = GOLDENS.lines();
     let setup: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     let home = setup["home"].as_str().unwrap();
-    let tree = PathBuf::from(setup["tree"].as_str().unwrap());
-    fs::remove_dir_all(&tree).ok();
-    make_copied_tree(home, setup["files"].as_array().unwrap());
+    let folders = recorded_folders(home, setup["files"].as_array().unwrap());
     let is_folder = |path: &str| {
         let path = Path::new(path);
-        path.is_relative() || (path.starts_with(&tree) && path.is_dir())
+        path.is_relative() || folders.iter().any(|folder| folder == path)
     };
     let all: Vec<Item> = setup["lines"]
         .as_array()
@@ -105,7 +99,6 @@ fn items_rows_and_search_against_their_python() {
             other => panic!("{other}"),
         }
     }
-    fs::remove_dir_all(&tree).ok();
     assert!(
         items_checked > 300 && searches > 10,
         "{items_checked} {searches}"

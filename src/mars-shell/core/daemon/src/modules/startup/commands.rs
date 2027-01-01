@@ -174,8 +174,7 @@ pub(super) fn set_hidden(path: &Path, hidden: Option<&str>) -> Result<(), CmdErr
         .map_err(|error| failed_on(path, &error))?
         .ok_or_else(|| CmdError::not_found(format!("{} is gone", path.display())))?;
     lines.set(ENTRY_GROUP, HIDDEN, hidden);
-    write_atomically(path, lines.text().as_bytes(), Link::Replace)
-        .map_err(|error| failed_on(path, &error))
+    write_atomically(path, &lines.text(), Link::Replace).map_err(|error| failed_on(path, &error))
 }
 
 fn failed_on(path: &Path, error: &io::Error) -> CmdError {

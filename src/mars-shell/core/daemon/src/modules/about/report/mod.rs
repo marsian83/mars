@@ -32,9 +32,11 @@ pub(super) struct Known(Arc<Mutex<Option<Arc<PrivateWords>>>>);
 
 impl Known {
     async fn read(&self, root: &Path) -> Arc<PrivateWords> {
-        let read = Arc::new(private_words::read(root).await);
-        *self.0.lock().expect("no holder of this lock panics") = Some(Arc::clone(&read));
-        read
+        let gathered = private_words::read(root).await;
+        let words = Arc::new(gathered.words);
+        *self.0.lock().expect("no holder of this lock panics") =
+            gathered.every_service_answered.then(|| Arc::clone(&words));
+        words
     }
 
     async fn since_the_report_opened(&self, root: &Path) -> Arc<PrivateWords> {
@@ -78,10 +80,11 @@ pub(super) async fn composed(
     let errors = args::optional_text(&request, "errors")?.map(str::to_string);
     let private = known.since_the_report_opened(&root).await;
     tokio::task::spawn_blocking(move || {
+        let redaction = Redaction::new(&private, KEPT_WORDS);
         let report = Report {
-            said: Redaction::new(&private, KEPT_WORDS).redact(&said),
+            said: redaction.redact(&said),
             computer,
-            errors,
+            errors: errors.map(|errors| redaction.redact(&errors)),
         };
         json!({
             "text": report.text(),

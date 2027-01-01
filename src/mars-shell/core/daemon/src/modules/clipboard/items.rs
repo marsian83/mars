@@ -10,6 +10,7 @@ use sha1::Sha1;
 use super::swatch;
 use crate::util::file_uri;
 use crate::util::py;
+use crate::util::xdg;
 
 const ICON_TEXT: &str = "\u{F014D}";
 const ICON_FILE: &str = "\u{F0214}";
@@ -173,14 +174,6 @@ fn name_and_parent(path: &str) -> (String, String) {
             format!("{root}{}", &rest[..slash]),
         ),
         None => (rest.into(), root_or_dot.into()),
-    }
-}
-
-#[must_use]
-fn with_tilde_home(path: &str, home: &str) -> String {
-    match path.strip_prefix(home) {
-        Some(rest) => format!("~{rest}"),
-        None => path.to_string(),
     }
 }
 
@@ -356,7 +349,7 @@ impl Item {
                     meta: Some(format!(
                         "{} · {}",
                         first.kind.name(),
-                        with_tilde_home(&parent, home)
+                        xdg::with_tilde(Path::new(&parent), Path::new(home))
                     )),
                 }
             }

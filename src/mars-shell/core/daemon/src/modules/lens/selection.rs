@@ -147,7 +147,7 @@ impl Selection {
         let size = self.size();
         match found {
             Ok(words) if !words.is_empty() => {
-                self.meta = format!("{} words · {size} · {}", words.len(), ocr::LANGUAGES);
+                self.meta = format!("{} · {size} · {}", words_meta(words.len()), ocr::LANGUAGES);
                 self.text = ocr::text_of(&words);
             }
             Ok(_) => self.meta = format!("{size} · {}", ocr::LANGUAGES),
@@ -211,6 +211,37 @@ mod tests {
             height,
             rgb: vec![0; width * height * 3],
         }
+    }
+
+    fn word(text: &str) -> Word {
+        Word {
+            text: text.to_string(),
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+            line: ocr::TextLine {
+                block: 1,
+                paragraph: 1,
+                line: 1,
+            },
+        }
+    }
+
+    #[test]
+    fn an_area_counts_one_word_as_one_word() {
+        let meta_of = |words: Vec<Word>| {
+            let chosen = Chosen {
+                id: 1,
+                picture: picture(120, 40),
+                thumb: PathBuf::new(),
+            };
+            let mut area = Selection::of_area(chosen, &[], Vec::new());
+            area.read(Ok(words));
+            area.meta
+        };
+        assert!(meta_of(vec![word("Hello")]).starts_with("1 word · 120×40"));
+        assert!(meta_of(vec![word("Hello"), word("there")]).starts_with("2 words · 120×40"));
     }
 
     #[test]

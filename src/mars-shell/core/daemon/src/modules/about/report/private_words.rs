@@ -11,6 +11,7 @@ use serde_json::Value;
 use zbus::Connection;
 
 use super::super::name::Names;
+use crate::util::bus_call::CallError;
 use crate::util::{objmgr, sysfs, xdg};
 
 const PASSWD: &str = "etc/passwd";
@@ -38,7 +39,12 @@ const NETWORKS: [&str; 2] = ["net.connman.iwd.KnownNetwork", "net.connman.iwd.Ne
 const BLUETOOTH_NAMED: [&str; 2] = ["org.bluez.Adapter1", "org.bluez.Device1"];
 const NAME_PROPERTIES: [&str; 2] = ["Name", "Alias"];
 
-pub async fn read(root: &Path) -> PrivateWords {
+pub struct Gathered {
+    pub words: PrivateWords,
+    pub every_service_answered: bool,
+}
+
+pub async fn read(root: &Path) -> Gathered {
     let (wifi, devices) = match objmgr::system_bus().await {
         Ok(connection) => tokio::join!(
             names_at(&connection, IWD, &NETWORKS),
@@ -46,30 +52,45 @@ pub async fn read(root: &Path) -> PrivateWords {
         ),
         Err(error) => {
             log::info!("about: names of networks and devices for a report: {error}");
-            (BTreeSet::new(), BTreeSet::new())
+            (None, None)
         }
     };
+    let every_service_answered = wifi.is_some() && devices.is_some();
     let root = root.to_path_buf();
-    tokio::task::spawn_blocking(move || {
+    let words = tokio::task::spawn_blocking(move || {
         let mut private = in_files(&root, &xdg::state(), &xdg::config());
         private
             .users
             .extend(OWN_LOGIN.iter().filter_map(|name| env::var(name).ok()));
         private.hosts.extend(hosts_in_the_log());
-        private.wifi.extend(wifi);
-        private.devices.extend(devices);
+        private.wifi.extend(wifi.into_iter().flatten());
+        private.devices.extend(devices.into_iter().flatten());
         with_every_spelling(private)
     })
     .await
-    .expect("reading names from files never panics")
+    .expect("reading names from files never panics");
+    Gathered {
+        words,
+        every_service_answered,
+    }
 }
 
-async fn names_at(connection: &Connection, service: &str, interfaces: &[&str]) -> BTreeSet<String> {
+async fn names_at(
+    connection: &Connection,
+    service: &str,
+    interfaces: &[&str],
+) -> Option<BTreeSet<String>> {
     let objects = objmgr::managed_objects(connection, service, ROOT);
-    match tokio::time::timeout(SERVICE_ANSWERS_WITHIN, objects).await {
-        Ok(Ok(objects)) => names_among(&objects, interfaces),
-        _ => BTreeSet::new(),
+    let error = match tokio::time::timeout(SERVICE_ANSWERS_WITHIN, objects).await {
+        Ok(Ok(objects)) => return Some(names_among(&objects, interfaces)),
+        Ok(Err(error)) => CallError::from(error),
+        Err(_) => CallError::TimedOut(SERVICE_ANSWERS_WITHIN),
+    };
+    if error.is_not_running() {
+        return Some(BTreeSet::new());
     }
+    log::warn!("about: names {service} knows, for a report: {error}");
+    error.is_denied().then(BTreeSet::new)
 }
 
 fn names_among(objects: &objmgr::Objects, interfaces: &[&str]) -> BTreeSet<String> {

@@ -61,9 +61,11 @@ impl Names {
                 *text = Value::String(" ".repeat(kept.unsigned_abs()));
                 continue;
             }
-            let swapped = recorded
-                .replace(RECORDED_USER, &self.user)
-                .replace(RECORDED_HOST, &self.host);
+            let around_the_user: Vec<String> = recorded
+                .split(RECORDED_USER)
+                .map(|part| part.replace(RECORDED_HOST, &self.host))
+                .collect();
+            let swapped = around_the_user.join(&self.user);
             growth += cells_of(&swapped) - cells;
             *text = Value::String(swapped);
         }
@@ -115,6 +117,16 @@ mod tests {
             texts(whole["prompts"][0]["lines"][0].as_array().unwrap()),
             ["bob", "@", "desk", " ~/please-work"]
         );
+    }
+
+    #[test]
+    fn a_name_holding_the_other_recorded_name_stays_whole() {
+        let mut runs = vec![json!(["alice@laptop"])];
+        Names::from_raw("laptopuser", "desk").swap_in_line(&mut runs);
+        assert_eq!(texts(&runs), ["laptopuser@desk"]);
+        let mut runs = vec![json!(["alice@laptop"])];
+        Names::from_raw("bob", "alice-pc").swap_in_line(&mut runs);
+        assert_eq!(texts(&runs), ["bob@alice-pc"]);
     }
 
     #[test]

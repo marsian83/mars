@@ -123,7 +123,8 @@ counts from the next dictation; core never messages it. All in `$XDG_DATA_HOME/m
 ## words.tsv (store.rs)
 
 - `heard <TAB> meant` lines; `#` lines are comments, kept on a rewrite (or the header when there
-  are none). A key met again keeps its first place and takes the later value. Rewritten sorted, through a temporary file beside it so mars-dictate never reads half
+  are none). So a word is added without a leading `#`, which mars-dictate skips when it matches
+  words anyway. A key met again keeps its first place and takes the later value. Rewritten sorted, through a temporary file beside it so mars-dictate never reads half
   of one.
 - A file that isn't UTF-8 is never rewritten (a rewrite would
   replace it): the Undo fails and says so.

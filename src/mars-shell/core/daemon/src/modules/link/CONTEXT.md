@@ -90,7 +90,9 @@ commands.
   `CancelPairing` was already sent), and a `link.pair` or `link.setup` right after waits for it
   to finish before `StartPairing`/`StartSetup`: landing later, it would close the new code.
 - Called off while `StartPairing` is still running, the pairing is closed as soon as the service
-  answers (a generation number tells the late answer apart).
+  answers (a generation number tells the late answer apart). `StartPairing`, `StartSetup` and
+  those closings take turns (`pairing_turn`): `CancelPairing` and `StopSetup` name no pairing, so
+  one sent for the old pairing after the next one opened would close that.
 - `PairingEnded` while the code is still being made is ignored: it can only be about an older
   pairing. A new code redraws only the pairing it came for (the generation number again).
 - `link.setup` is `link.pair` with the setup network: the pairing it opens (or the one already

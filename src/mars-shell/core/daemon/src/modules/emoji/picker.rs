@@ -104,7 +104,7 @@ fn fetch_kitchen_list() {
     }
 }
 
-async fn save_state(saved: &str) -> std::io::Result<()> {
+async fn replace_state_file(saved: &str) -> std::io::Result<()> {
     let file = paths::state_file();
     if let Some(folder) = file.parent() {
         tokio::fs::create_dir_all(folder).await?;
@@ -112,6 +112,12 @@ async fn save_state(saved: &str) -> std::io::Result<()> {
     let tmp = file.with_extension("tmp");
     tokio::fs::write(&tmp, saved).await?;
     tokio::fs::rename(&tmp, &file).await
+}
+
+async fn save_state(state: &State) {
+    if let Err(e) = replace_state_file(&state.saved()).await {
+        log::warn!("emoji: saving {}: {e}", paths::state_file().display());
+    }
 }
 
 async fn read_state() -> State {
@@ -244,7 +250,7 @@ impl Picker {
                 }
                 loaded = self.kitchen_rx.recv() => self.kitchen_loaded(loaded.flatten()),
                 Some(fetched) = self.fetched_rx.recv() => self.stickers.fetched(&self.ctx, &fetched),
-                cmd = self.ctx.cmd() => self.command(cmd),
+                cmd = self.ctx.cmd() => self.command(cmd).await,
             }
         }
     }
@@ -346,7 +352,7 @@ impl Picker {
         }
     }
 
-    fn command(&mut self, cmd: Cmd) {
+    async fn command(&mut self, cmd: Cmd) {
         let Cmd {
             verb, args, reply, ..
         } = cmd;
@@ -367,15 +373,9 @@ impl Picker {
             "emoji.place" => self.place(&args, reply),
             "emoji.sticker" => self.sticker(&args, reply),
             "emoji.paste_sticker" => self.paste_sticker(&args, reply),
-            "emoji.tone" => {
-                let toned = self.ctx.acting().and_then(|()| self.set_tone(&args));
-                reply.send(toned);
-            }
+            "emoji.tone" => reply.send(self.set_tone(&args).await),
             "emoji.type" | "emoji.copy" => self.put_out(&verb, &args, reply),
-            "emoji.use" => {
-                let used = self.ctx.acting().and_then(|()| self.count_use(&args));
-                reply.send(used);
-            }
+            "emoji.use" => reply.send(self.count_use(&args).await),
             verb if verb.starts_with("emoji.") => {
                 let unbuilt = self.ctx.acting().and_then(|()| {
                     Err(CmdError::unavailable(format!(
@@ -460,7 +460,8 @@ impl Picker {
         });
     }
 
-    fn count_use(&mut self, args: &Value) -> Result<Value, CmdError> {
+    async fn count_use(&mut self, args: &Value) -> Result<Value, CmdError> {
+        self.ctx.acting()?;
         let glyph = args["glyph"]
             .as_str()
             .ok_or_else(|| CmdError::bad_request("glyph: an emoji".into()))?;
@@ -468,18 +469,9 @@ impl Picker {
             return Err(CmdError::not_found(format!("no emoji {glyph}")));
         }
         self.state.count_use(glyph, util::now_s());
-        self.save_state();
+        save_state(&self.state).await;
         self.publish_results();
         Ok(json!({}))
-    }
-
-    fn save_state(&self) {
-        let saved = self.state.saved();
-        self.ctx.spawn(async move {
-            if let Err(e) = save_state(&saved).await {
-                log::warn!("emoji: saving {}: {e}", paths::state_file().display());
-            }
-        });
     }
 
     fn sticker_file(&mut self, args: &Value) -> Result<StickerFile, CmdError> {
@@ -532,7 +524,8 @@ impl Picker {
         });
     }
 
-    fn set_tone(&mut self, args: &Value) -> Result<Value, CmdError> {
+    async fn set_tone(&mut self, args: &Value) -> Result<Value, CmdError> {
+        self.ctx.acting()?;
         let glyph = args["glyph"]
             .as_str()
             .ok_or_else(|| CmdError::bad_request("glyph: an emoji".into()))?;
@@ -548,7 +541,7 @@ impl Picker {
         } else {
             self.state.tones.insert(glyph.to_string(), tone);
         }
-        self.save_state();
+        save_state(&self.state).await;
         self.publish_table();
         self.publish_results();
         Ok(json!({}))

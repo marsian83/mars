@@ -5,15 +5,12 @@
 
 pub mod common;
 
-use std::env;
 use std::fs;
 use std::io::Read;
 use std::io::Write;
 use std::os::unix::net::UnixListener;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::path::PathBuf;
-use std::process;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -23,6 +20,7 @@ use std::thread;
 use std::time::Duration;
 
 use common::Core;
+use common::TempFolder;
 use common::eventually;
 use common::snap;
 use mars_core_proto::Role;
@@ -76,11 +74,8 @@ B: REL=903
 
 "#;
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = env::temp_dir().join(format!("mars-core-input-{}-{name}", process::id()));
-    fs::remove_dir_all(&dir).ok();
-    fs::create_dir_all(&dir).unwrap();
-    dir
+fn scratch(name: &str) -> TempFolder {
+    TempFolder::new(&format!("input-{name}"))
 }
 
 #[derive(Default)]

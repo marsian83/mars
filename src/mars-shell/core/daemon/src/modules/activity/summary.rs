@@ -11,11 +11,9 @@ use super::throughput::Rates;
 use crate::util::disk_space::DiskSpace;
 use crate::util::memory_info::MemoryBytes;
 use crate::util::pci;
-use crate::util::sysfs;
 use mars_power_state::battery;
 use mars_power_state::battery::Batteries;
 
-const BLOCK_DEVICES: &str = "/sys/dev/block";
 const ROOT: &str = "/";
 const FULL_SHARE: f64 = 100.0;
 const IDLE_FIELDS: [usize; 2] = [3, 4];
@@ -28,7 +26,6 @@ pub struct Specs {
     pub threads: usize,
     pub gpus: Vec<String>,
     pub npu: Option<String>,
-    pub disk_model: String,
     pub screen: Value,
 }
 
@@ -50,7 +47,6 @@ impl Specs {
             npu: pci::devices(root, pci::ACCELERATORS)
                 .first()
                 .and_then(|device| pci_name(device, &pci_names)),
-            disk_model: root_disk_model().unwrap_or_default(),
             screen,
         }
     }
@@ -88,18 +84,6 @@ pub fn core_and_thread_counts(cpuinfo: &str) -> (usize, usize) {
 
 fn pci_name(device: &Path, pci_names: &str) -> Option<String> {
     pci::id_of(device)?.name_in(pci_names)
-}
-
-fn root_disk_model() -> Option<String> {
-    let device = rustix::fs::stat(ROOT).ok()?.st_dev;
-    let (major, minor) = (rustix::fs::major(device), rustix::fs::minor(device));
-    let block = fs::canonicalize(Path::new(BLOCK_DEVICES).join(format!("{major}:{minor}"))).ok()?;
-    let disk = if block.join("partition").exists() {
-        block.parent()?.to_path_buf()
-    } else {
-        block
-    };
-    sysfs::text(&disk.join("device/model"))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -193,17 +177,16 @@ pub(super) fn summary_json(specs: &Specs, live: &Live<'_>, sample: &Sample) -> V
             "last_minute": live.history.gpu.to_json(),
         },
         "npu": specs.npu.as_ref().map(|name| json!({"name": name})),
-        "disk": disk_json(&specs.disk_model, live.rates),
+        "disk": disk_json(live.rates),
         "network": network_json(live.rates),
         "battery": battery_json(Path::new(battery::POWER_SUPPLIES)),
         "screen": specs.screen,
     })
 }
 
-fn disk_json(model: &str, rates: Option<Rates>) -> Value {
+fn disk_json(rates: Option<Rates>) -> Value {
     let space = DiskSpace::of_the_system();
     json!({
-        "model": model,
         "total_bytes": space.total,
         "used_bytes": space.used(),
         "bytes_per_second": rates.map(|rates| rates.disk_bytes_per_second),

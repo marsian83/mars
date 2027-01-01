@@ -54,7 +54,8 @@ pub(super) enum PortalError {
 fn wanted(namespace: &str, patterns: &[String]) -> bool {
     patterns.is_empty()
         || patterns.iter().any(|pattern| {
-            namespace == *pattern
+            pattern.is_empty()
+                || namespace == *pattern
                 || pattern
                     .strip_suffix(ANY_UNDER)
                     .is_some_and(|prefix| namespace.starts_with(&format!("{prefix}.")))
@@ -128,8 +129,9 @@ mod tests {
     }
 
     #[test]
-    fn read_all_patterns_are_names_or_a_prefix_ending_in_dot_star() {
+    fn read_all_patterns_are_names_a_prefix_ending_in_dot_star_or_empty_for_all() {
         assert!(wanted(NAMESPACE, &[]));
+        assert!(wanted(NAMESPACE, &patterns(&["org.gnome.*", ""])));
         assert!(wanted(
             NAMESPACE,
             &patterns(&["org.freedesktop.appearance"])

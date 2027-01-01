@@ -59,6 +59,17 @@ impl Runner {
         let file = xdg::state().join(PROGRESS_FILE);
         let progress = Progress::load(&file).await;
         let mut runner = Runner {
+            copilot_key: CopilotKey::recorded().await,
+            pictures: pictures_folder().await,
+            ..Runner::new(progress, file)
+        };
+        runner.follow_what_matters(&ctx.hub);
+        runner.settle(ctx).await;
+        runner
+    }
+
+    fn new(progress: Progress, file: PathBuf) -> Runner {
+        Runner {
             greeting_due: progress.stage != Stage::Finished,
             saved: progress.clone(),
             progress,
@@ -67,16 +78,13 @@ impl Runner {
             trying: None,
             showing: Showing::default(),
             showing_topics: Followed::idle(&showing::TOPICS),
-            copilot_key: CopilotKey::recorded().await,
+            copilot_key: None,
             found: Vec::new(),
             rows: Vec::new(),
             row_topics: Followed::idle(&rows::TOPICS),
             secure_boot_asks: SecureBootAsks::default(),
-            pictures: pictures_folder().await,
-        };
-        runner.follow_what_matters(&ctx.hub);
-        runner.settle(ctx).await;
-        runner
+            pictures: None,
+        }
     }
 
     pub(super) async fn next(&mut self, ctx: &Ctx) {
@@ -234,16 +242,13 @@ impl Runner {
         }
         match self.progress.greeting(rows::left(&self.rows)) {
             Greeting::OpenWelcome => self.open_welcome(ctx),
-            Greeting::Note { left } => self.post_note(ctx, left),
+            Greeting::Note { left } => self.post_note(&ctx.hub, left),
             Greeting::Quiet => {}
         }
     }
 
-    fn post_note(&mut self, ctx: &Ctx, left: usize) {
-        if ctx
-            .hub
-            .tell("notify", "notify.post", note::finish_setting_up(left))
-        {
+    fn post_note(&mut self, hub: &Hub, left: usize) {
+        if hub.tell("notify", "notify.post", note::finish_setting_up(left)) {
             self.progress.notes += 1;
         } else {
             log::info!("welcome: {left} left to set up, and notify isn't running");
@@ -298,4 +303,23 @@ fn key_of(args: &Value) -> Result<Option<TryKey>, CmdError> {
     Option::<TryKey>::deserialize(args.get("key").unwrap_or(&Value::Null)).map_err(|_| {
         CmdError::bad_request("key: launcher, overview, lens, shortcuts or null".into())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hub::hub_declaring;
+
+    #[test]
+    fn a_note_counts_only_when_notify_took_it_also_before_its_first_run() {
+        let (hub, notify) = hub_declaring("notify");
+        let mut runner = Runner::new(Progress::finished(), PathBuf::new());
+        runner.post_note(&hub, 2);
+        assert_eq!(notify.drain().len(), 1);
+        assert_eq!(runner.progress.notes, 1);
+
+        notify.close();
+        runner.post_note(&hub, 2);
+        assert_eq!(runner.progress.notes, 1);
+    }
 }

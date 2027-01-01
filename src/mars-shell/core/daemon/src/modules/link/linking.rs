@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
-use tokio::task::JoinHandle;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time;
 
 use super::device_settings::{self, DeviceSetting};
@@ -36,6 +38,7 @@ pub(super) enum Came {
         generation: u64,
         code: Result<ShownCode, CmdError>,
         reply: Reply,
+        turn: OwnedMutexGuard<()>,
     },
     Answered {
         accept: bool,
@@ -54,6 +57,7 @@ pub(super) enum Came {
         generation: u64,
         code: Result<ShownCode, CmdError>,
         reply: Reply,
+        turn: OwnedMutexGuard<()>,
     },
     SetupRead(Result<SetupStatus, CallError>),
     Group(Result<GroupState, CallError>),
@@ -112,7 +116,7 @@ pub(super) struct Linking {
     rings_asked: u64,
     rings_shown: u64,
     pairing: Pairing,
-    closing_after_pairing: Option<JoinHandle<()>>,
+    pairing_turn: Arc<Mutex<()>>,
     setup: Option<Setup>,
     setup_owned: bool,
     group: GroupState,
@@ -150,7 +154,7 @@ impl Linking {
             rings_asked: 0,
             rings_shown: 0,
             pairing: Pairing::Closed,
-            closing_after_pairing: None,
+            pairing_turn: Arc::default(),
             setup: None,
             setup_owned: false,
             group: GroupState::default(),
@@ -422,9 +426,9 @@ impl Linking {
         self.pairing = Pairing::Opening { generation };
         self.publish();
         let (service, came) = (self.service.clone(), self.came.clone());
-        let earlier_close = self.closing_after_pairing.take();
+        let pairing_turn = Arc::clone(&self.pairing_turn);
         self.ctx.spawn(async move {
-            earlier_close_finished(earlier_close).await;
+            let turn = pairing_turn.lock_owned().await;
             let code = opened(&service).await;
             send_if_listening(
                 &came,
@@ -432,6 +436,7 @@ impl Linking {
                     generation,
                     code,
                     reply,
+                    turn,
                 },
             );
         });
@@ -616,7 +621,8 @@ impl Linking {
                 generation,
                 code,
                 reply,
-            } => self.pairing_opened(generation, code, reply),
+                turn,
+            } => self.pairing_opened(generation, code, reply, turn),
             Came::Answered {
                 accept,
                 answer,
@@ -627,7 +633,8 @@ impl Linking {
                 generation,
                 code,
                 reply,
-            } => self.setup_opened(generation, code, reply),
+                turn,
+            } => self.setup_opened(generation, code, reply, turn),
             Came::SetupRead(status) => match status {
                 Ok(status) => self.setup_changed(status),
                 Err(error) => log::info!("link: reading the setup network: {error}"),
@@ -740,12 +747,18 @@ impl Linking {
         self.publish();
     }
 
-    fn pairing_opened(&mut self, generation: u64, code: Result<ShownCode, CmdError>, reply: Reply) {
+    fn pairing_opened(
+        &mut self,
+        generation: u64,
+        code: Result<ShownCode, CmdError>,
+        reply: Reply,
+        turn: OwnedMutexGuard<()>,
+    ) {
         let still_wanted =
             matches!(self.pairing, Pairing::Opening { generation: wanted } if wanted == generation);
         if !still_wanted {
             if code.is_ok() {
-                self.cancel_pairing_in_background("a pairing opened after it was called off");
+                self.cancel_late_pairing(turn);
             }
             return reply.send(Ok(json!({})));
         }
@@ -767,10 +780,12 @@ impl Linking {
         }
     }
 
-    fn cancel_pairing_in_background(&self, what: &'static str) {
+    fn cancel_late_pairing(&self, turn: OwnedMutexGuard<()>) {
         let service = self.service.clone();
-        self.ctx
-            .spawn(async move { pairing_cancelled(&service, what).await });
+        self.ctx.spawn(async move {
+            pairing_cancelled(&service, "a pairing opened after it was called off").await;
+            drop(turn);
+        });
     }
 
     fn answered(&mut self, accept: bool, answer: Result<bool, CallError>, reply: Reply) {
@@ -793,9 +808,11 @@ impl Linking {
     fn close_after_pairing(&mut self) {
         self.stop_owned_setup();
         let service = self.service.clone();
-        self.closing_after_pairing = Some(self.ctx.spawn(async move {
+        let pairing_turn = Arc::clone(&self.pairing_turn);
+        self.ctx.spawn(async move {
+            let _turn = pairing_turn.lock().await;
             pairing_cancelled(&service, "the pairing window after a device paired").await;
-        }));
+        });
     }
 
     fn ask_setup(&self) {
@@ -875,9 +892,9 @@ impl Linking {
         }
         let (service, came, generation) =
             (self.service.clone(), self.came.clone(), self.generation);
-        let earlier_close = self.closing_after_pairing.take();
+        let pairing_turn = Arc::clone(&self.pairing_turn);
         self.ctx.spawn(async move {
-            earlier_close_finished(earlier_close).await;
+            let turn = pairing_turn.lock_owned().await;
             let code = set_up(&service).await;
             send_if_listening(
                 &came,
@@ -885,19 +902,28 @@ impl Linking {
                     generation,
                     code,
                     reply,
+                    turn,
                 },
             );
         });
     }
 
-    fn setup_opened(&mut self, generation: u64, code: Result<ShownCode, CmdError>, reply: Reply) {
+    fn setup_opened(
+        &mut self,
+        generation: u64,
+        code: Result<ShownCode, CmdError>,
+        reply: Reply,
+        turn: OwnedMutexGuard<()>,
+    ) {
         let current = generation == self.generation;
         match (code, &mut self.pairing) {
             (Err(error), _) => {
-                self.setup_owned = false;
-                if current && matches!(self.pairing, Pairing::Opening { .. }) {
-                    self.close_pairing();
-                    self.publish();
+                if current {
+                    self.setup_owned = false;
+                    if matches!(self.pairing, Pairing::Opening { .. }) {
+                        self.close_pairing();
+                        self.publish();
+                    }
                 }
                 reply.err(error);
             }
@@ -924,13 +950,13 @@ impl Linking {
                 reply.send(Ok(json!({})));
             }
             (Ok(_), _) => {
-                self.stop_late_setup();
+                self.stop_late_setup(turn);
                 reply.send(Ok(json!({})));
             }
         }
     }
 
-    fn stop_late_setup(&self) {
+    fn stop_late_setup(&self, turn: OwnedMutexGuard<()>) {
         let service = self.service.clone();
         self.ctx.spawn(async move {
             let stopped = service.stop_setup().await;
@@ -938,6 +964,7 @@ impl Linking {
             if let Err(error) = stopped.and(cancelled) {
                 log::info!("link: closing a setup network opened after it was called off: {error}");
             }
+            drop(turn);
         });
     }
 
@@ -997,15 +1024,6 @@ async fn opened(service: &Service) -> Result<ShownCode, CmdError> {
     Err(CmdError::new("failed", NO_QR.into()))
 }
 
-async fn earlier_close_finished(earlier_close: Option<JoinHandle<()>>) {
-    let Some(close) = earlier_close else {
-        return;
-    };
-    if let Err(error) = close.await {
-        log::warn!("link: closing the pairing window after a device paired: {error}");
-    }
-}
-
 async fn pairing_cancelled(service: &Service, what: &str) {
     if let Err(error) = service.cancel_pairing().await {
         log::info!("link: closing {what}: {error}");
@@ -1021,9 +1039,7 @@ async fn forgotten(service: &Service, key: &str) -> Result<Vec<devices::Row>, Cm
 
 pub(super) fn refused(error: &CallError) -> CmdError {
     match error {
-        CallError::Remote { .. }
-            if ["ServiceUnknown", "NameHasNoOwner"].contains(&error.short_name()) =>
-        {
+        CallError::Remote { .. } if error.is_not_running() => {
             CmdError::unavailable(NOT_RUNNING.into())
         }
         CallError::TimedOut(_) => CmdError::new("failed", NO_ANSWER.into()),

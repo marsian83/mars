@@ -103,7 +103,6 @@ async fn served() -> Served {
     let fake: Arc<dyn Module> = Arc::new(FakeFiles);
     hub.declare_module(&fake);
     let mailbox = hub.mailbox("files").unwrap();
-    mailbox.set_running(true);
     let (sent, files) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         loop {

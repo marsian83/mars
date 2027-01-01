@@ -593,7 +593,10 @@ fn typed_through_the_caret_else_wtype(ui: &mut Client, run: &Path, bin: &Path) {
     ui.call("emoji.copy", json!({"text": "🦄"}))
         .unwrap()
         .unwrap();
-    assert_eq!(common::calls(bin), ["wtype -- 🔥", "wl-copy -- 🦄"]);
+    assert_eq!(
+        common::calls(bin),
+        ["wtype -- 🔥", "wl-copy --type text/plain 🦄"]
+    );
 }
 
 fn a_use_is_counted_and_saved(core: &Core, ui: &mut Client) {
@@ -614,13 +617,29 @@ fn a_use_is_counted_and_saved(core: &Core, ui: &mut Client) {
     assert_eq!(unknown.unwrap_err().code, "not_found");
 }
 
+fn a_tone_and_uses_in_quick_succession_are_all_saved(core: &Core, ui: &mut Client) {
+    const USES: usize = 12;
+    ui.call("emoji.tone", json!({"glyph": "👋", "tone": 3}))
+        .unwrap()
+        .unwrap();
+    for _ in 0..USES {
+        ui.call("emoji.use", json!({"glyph": "👋"}))
+            .unwrap()
+            .unwrap();
+    }
+    let text = fs::read_to_string(core.dir.join("state/mars/emoji.json")).unwrap();
+    let saved: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(saved["uses"]["👋"].as_array().unwrap().len(), USES);
+    assert_eq!(saved["tones"]["👋"], 3);
+}
+
 #[test]
 fn chosen_emoji_are_typed_copied_and_counted() {
     let home = home_with_data("home-act");
     let run = scratch("run-act");
     let bin = scratch("bin-act");
     common::logging_script(&bin, "wtype", "");
-    common::logging_script(&bin, "wl-copy", "");
+    common::wl_copy_logging_its_text(&bin);
     no_emoji_font_installed(&bin);
     let core = Core::start_with(
         &["--modules", "emoji"],
@@ -634,6 +653,7 @@ fn chosen_emoji_are_typed_copied_and_counted() {
     let mut ui = core.client(Role::Ui);
     typed_through_the_caret_else_wtype(&mut ui, &run, &bin);
     a_use_is_counted_and_saved(&core, &mut ui);
+    a_tone_and_uses_in_quick_succession_are_all_saved(&core, &mut ui);
     drop(core);
     for dir in [home, run, bin] {
         fs::remove_dir_all(dir).ok();

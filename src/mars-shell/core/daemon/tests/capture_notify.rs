@@ -82,6 +82,7 @@ impl Meeting {
     }
 
     fn shown(&self) -> Vec<String> {
+        let toasts = self.toasts();
         let listed = snap(&self.core.socket(), "notify.list");
         let listed = listed.as_array().unwrap();
         let whole = |toast: &Value| {
@@ -89,7 +90,7 @@ impl Meeting {
             let row = toast.get("summary").or(kept.map(|note| &note["summary"]));
             row.unwrap().as_str().unwrap().to_string()
         };
-        self.toasts().iter().map(whole).collect()
+        toasts.iter().map(whole).collect()
     }
 
     fn hears_of_the_battery(&self) {

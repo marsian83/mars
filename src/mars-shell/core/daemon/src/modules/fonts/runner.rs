@@ -129,6 +129,23 @@ pub(super) fn names_in_use(
     Some(BTreeSet::from([name.to_string()]))
 }
 
+async fn file_to_adopt(
+    kind: FontKind,
+    choice: &FontChoice,
+    upright: Option<&Path>,
+) -> Result<Option<PathBuf>, InstallError> {
+    let folder = yours::yours_folder(kind);
+    match upright {
+        Some(upright) if choice.id == PICKED_FILE_ID => {
+            yours::kept(&folder, upright).await.map(Some)
+        }
+        None if choice.id != PICKED_FILE_ID => {
+            Ok(installing::placed_upright(&folder, choice, None))
+        }
+        Some(_) | None => Ok(None),
+    }
+}
+
 impl Runner {
     pub(super) async fn start(ctx: Ctx) -> anyhow::Result<Runner> {
         let catalog_file = schemes::source_dir().map(|theme| theme.join(CATALOG_FILE));
@@ -204,30 +221,36 @@ impl Runner {
             let Some(choice) = kind.chosen(&self.setting).cloned() else {
                 continue;
             };
-            let Some(upright) = self.uprights.get(&kind).cloned() else {
-                continue;
+            let upright = self.uprights.get(&kind).map(PathBuf::as_path);
+            let placed = match file_to_adopt(kind, &choice, upright).await {
+                Ok(Some(kept)) => self.pick_placed(kind, choice.family, &kept).await,
+                Ok(None) => continue,
+                Err(error) => Err(error),
             };
-            if choice.id != PICKED_FILE_ID {
-                continue;
-            }
-            let adopted = match yours::kept(&yours::yours_folder(kind), &upright).await {
-                Ok(kept) => FontChoice {
-                    id: yours::id_of(&kept),
-                    family: choice.family,
-                },
-                Err(error) => {
-                    log::warn!("keeping {}: {error}", upright.display());
-                    continue;
-                }
-            };
-            let written =
-                installing::settings_written(self.settings.clone(), kind, Some(adopted.clone()))
-                    .await;
-            match written {
-                Ok(()) => kind.set_chosen(&mut self.setting, Some(adopted)),
-                Err(error) => log::warn!("fonts: {error}"),
+            if let Err(error) = placed {
+                log::warn!("fonts: {error}");
             }
         }
+    }
+
+    async fn pick_placed(
+        &mut self,
+        kind: FontKind,
+        family: String,
+        kept: &Path,
+    ) -> Result<(), InstallError> {
+        let folder = installing::kind_folder(&self.fonts_folder, kind);
+        let upright = installing::placed_beside(&folder, kept).await?;
+        let choice = FontChoice {
+            id: yours::id_of(kept),
+            family,
+        };
+        installing::settings_written(self.settings.clone(), kind, Some(choice.clone())).await?;
+        kind.set_chosen(&mut self.setting, Some(choice));
+        self.uprights.insert(kind, upright);
+        fontconfig::cache_refreshed(&self.fonts_folder)
+            .await
+            .map_err(InstallError::Cache)
     }
 
     #[must_use]

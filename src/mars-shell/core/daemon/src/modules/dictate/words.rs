@@ -3,7 +3,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::store::{Pair, Table};
+use super::store::{COMMENT_MARK, Pair, Table};
 use crate::util::py;
 
 const WORDS_HEADER: [&str; 2] = [
@@ -15,6 +15,11 @@ pub(super) const FILE_NAME: &str = "words.tsv";
 
 fn lowercase_key(heard: &str) -> String {
     py::strip(heard).to_lowercase()
+}
+
+pub(super) fn key_without_comment_mark(heard: &str) -> String {
+    let unmarked = heard.trim_start_matches(|c: char| c == COMMENT_MARK || c.is_whitespace());
+    lowercase_key(unmarked)
 }
 
 pub(super) fn rows(dir: &Path) -> Vec<Value> {
@@ -46,7 +51,7 @@ pub(super) fn rows(dir: &Path) -> Vec<Value> {
 pub(super) fn add(dir: &Path, heard: &str, meant: &str) -> io::Result<()> {
     let path = dir.join(FILE_NAME);
     let mut table = Table::read(&path)?;
-    table.set(&lowercase_key(heard), py::strip(meant));
+    table.set(&key_without_comment_mark(heard), py::strip(meant));
     table.save(&path, &WORDS_HEADER)
 }
 

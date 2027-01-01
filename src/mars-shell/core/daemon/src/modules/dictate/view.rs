@@ -39,7 +39,7 @@ fn row(entry: &Dictation, id: &str, apps: &AppIndex, today: Date) -> Value {
     let then = zoned_at(entry.t);
     let clock = then
         .as_ref()
-        .map(|moment| moment.strftime("%H:%M").to_string())
+        .map(|moment| moment.strftime(date_words::time()).to_string())
         .unwrap_or_default();
     let day = then
         .as_ref()

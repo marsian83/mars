@@ -21,6 +21,7 @@ use tokio::time::Instant;
 
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
+use crate::util::machine_zone::REGION_TOPIC;
 use crate::util::{mono, sleep_until};
 use pill::{Out, Pill};
 use setup::Setup;
@@ -100,6 +101,7 @@ async fn run(ctx: Ctx) -> anyhow::Result<()> {
         .expect("the module declares its topics before it runs");
     setup.set_followed(*setup_followed.borrow_and_update());
     let mut timers = Timers::default();
+    let mut region = ctx.hub.follow(&[REGION_TOPIC]);
     loop {
         tokio::select! {
             events = window.events(), if window.is_watching() => {
@@ -109,6 +111,7 @@ async fn run(ctx: Ctx) -> anyhow::Result<()> {
                     setup.data_changed();
                 }
             }
+            _ = region.changed_topics() => window.publish_history(),
             followed = setup_followed.changed() => {
                 followed?;
                 setup.set_followed(*setup_followed.borrow_and_update());

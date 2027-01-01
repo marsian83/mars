@@ -109,7 +109,7 @@ impl Window {
             .state("dictate.settings", settings::values(&self.dir));
     }
 
-    fn publish_history(&mut self) {
+    pub(super) fn publish_history(&mut self) {
         let now = Zoned::now();
         let dictations = history::recent(&self.dir, now_s());
         let apps = desktop::installed_apps();
@@ -205,6 +205,9 @@ impl Window {
         let meant = args::filled_text(args, "meant")?;
         one_line("heard", heard)?;
         one_line("meant", meant)?;
+        if words::key_without_comment_mark(heard).is_empty() {
+            return Err(CmdError::bad_request("heard: needs a word".into()));
+        }
         self.ctx.acting()?;
         words::add(&self.dir, heard, meant).map_err(|e| failed("words.tsv", e))?;
         self.publish_words();

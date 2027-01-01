@@ -74,7 +74,9 @@ marker whose table has gone or has no words is left out.
   networks and Bluetooth devices the services know, the hotspots made here, phones by both of
   their names, serial numbers in sysfs. Drivers' report reads the same. What the user types goes
   through it too, with the names kept from when the report opened: asking the services and the
-  journal again at each pause in the typing took up to seconds on a busy computer.
+  journal again at each pause in the typing took up to seconds on a busy computer. Only a list
+  that iwd or BlueZ didn't answer for in time is read again, and then hides its names in the
+  errors shown before too.
 - Errors are the journal's `err` lines since the start, newest first, the same message counted
   once whatever its numbers. Reading stops after 5 s or 20000 lines: a start can hold
   millions of characters of one repeated line. `timeout` keeps the 5 s, so a journal that says

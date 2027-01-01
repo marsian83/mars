@@ -46,7 +46,7 @@ fn json_request(what: &str) -> String {
 }
 
 fn parse_answer(what: &str, bytes: &[u8]) -> io::Result<Value> {
-    serde_json::from_slice(bytes)
+    serde_json::from_str(&String::from_utf8_lossy(bytes))
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("j/{what}: {e}")))
 }
 
@@ -201,4 +201,17 @@ pub fn query_blocking(what: &str) -> io::Result<Value> {
     let mut answer = Vec::new();
     stream.read_to_end(&mut answer)?;
     parse_answer(what, &answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_title_that_is_not_utf8_keeps_the_answer() {
+        let answer = b"[{\"address\": \"0x1\", \"title\": \"Caf\xe9\"}]";
+        let clients = parse_answer("clients", answer).unwrap();
+        assert_eq!(clients[0]["address"], "0x1");
+        assert_eq!(clients[0]["title"], "Caf\u{fffd}");
+    }
 }
