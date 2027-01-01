@@ -11364,7 +11364,7 @@
 {"excerpt":"nothing here","query":"zzz","styled":"nothing here"}
 {"excerpt":"Café crème","query":"CRÈME","styled":"Café <b>crème</b>"}
 {"excerpt":"<b>&</b>","query":"&","styled":"&lt;b&gt;<b>&amp;</b>&lt;/b&gt;"}
-{"excerpt":"İstanbul","query":"i̇","styled":"<b>İs</b>tanbul"}
+{"excerpt":"İstanbul","query":"i̇","styled":"<b>İ</b>stanbul"}
 {"excerpt":"ﬃ office","query":"office","styled":"ﬃ <b>office</b>"}
 {"excerpt":"abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab","query":"b","styled":"a<b>b</b>abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"}
 {"excerpt":"","query":"a","styled":""}

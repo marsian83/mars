@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 use super::super::look::{self, int, text};
 use super::super::markup;
 use super::FIND_MOST;
+use crate::util::date_words;
 use crate::util::phone_number::GLYPH_CALL;
 use crate::util::py;
 
@@ -28,7 +29,7 @@ fn found_when(t: i64, now: i64, tz: &TimeZone) -> String {
     format!(
         "{} {}",
         look::day_name(t, now, tz),
-        look::fmt(t, tz, "%H:%M")
+        look::fmt(t, tz, date_words::time())
     )
 }
 

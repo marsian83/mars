@@ -215,6 +215,7 @@ fn reads_come_formatted(ui: &mut Follow, web: &FakeWeb) {
         (json!("+00 5550 1234"), json!("Out on the hills"))
     );
     assert_eq!(person["expiration_name"], "Off");
+    assert_eq!(person["lengths"].as_array().map(Vec::len), Some(4));
     let places = ok(
         ui,
         "inbox.place_search",

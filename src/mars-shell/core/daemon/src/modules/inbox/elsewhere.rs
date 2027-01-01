@@ -22,7 +22,7 @@ fn activity_line(activity: &str, m: &Map<String, Value>) -> String {
 }
 
 pub(super) fn goes_line(at: i64, now: i64, tz: &TimeZone) -> String {
-    let time = look::fmt(at, tz, "%H:%M");
+    let time = look::fmt(at, tz, date_words::time());
     let day = match -look::days_ago(at, now, tz) {
         0 => "today".to_string(),
         1 => "tomorrow".to_string(),

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::accounts::{KNOWN, KnownApp, free_unit, known_app, unit_id};
+use super::accounts::{KNOWN, KnownApp, SignIn, free_unit, known_app, unit_id};
 use super::chats::{self, CONNECTED};
 use super::view::Service;
 use super::{Ev, Reader, look, markup, workspaces};
@@ -36,6 +36,10 @@ impl Pending {
     pub(super) fn next_due(&self) -> Option<Instant> {
         self.adding.values().copied().min()
     }
+}
+
+fn linked_by_phone(name: &str) -> bool {
+    known_app(name).is_none_or(|app| app.signs_in == SignIn::Phone)
 }
 
 fn steps_of(name: &str) -> Vec<String> {
@@ -238,7 +242,7 @@ impl Reader {
             .unwrap_or_default();
         json!({"name": name, "title": service.title_or_app(), "picture": service.picture(), "unit": unit, "glyph": app.glyph,
                "tint": app.tint, "sub": sub, "sub_error": why.is_some(), "dot": dot, "word": word,
-               "trail": trail, "ask": ask, "workspaces": workspaces,
+               "trail": trail, "linked_by_phone": linked_by_phone(name), "ask": ask, "workspaces": workspaces,
                "state": state, "qr": qr, "steps": steps_of(name),
                "hint": if matches!(state.as_str(), PASSWORD | SIGN_IN) { code } else { String::new() }})
     }

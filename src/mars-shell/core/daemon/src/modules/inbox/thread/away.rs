@@ -13,6 +13,7 @@ pub(super) struct Away {
     arrived: Vec<Msg>,
     newest_ts: i64,
     pub(super) not_found: String,
+    pub(super) not_reached: String,
 }
 
 #[derive(Clone, Debug)]
@@ -33,6 +34,7 @@ impl Thread {
         self.away.jumps += 1;
         self.away.asked = Some(id.to_string());
         self.away.not_found.clear();
+        self.away.not_reached.clear();
         self.away.arrived.clear();
         self.calls.push(Call::Around {
             serial: self.serial,
@@ -123,6 +125,15 @@ impl Thread {
         self.ask_phone_if_out();
         if !self.away.newer {
             self.meet_the_end();
+        }
+    }
+
+    pub(super) fn jump_failed(&mut self, jump: u64) {
+        if jump != self.away.jumps {
+            return;
+        }
+        if let Some(wanted) = self.away.asked.take() {
+            self.away.not_reached = wanted;
         }
     }
 

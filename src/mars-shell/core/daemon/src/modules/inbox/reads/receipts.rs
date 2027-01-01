@@ -8,7 +8,7 @@ use crate::util::date_words;
 const NO_TIME: &str = "\u{2014}";
 
 pub(super) fn receipt_when(t: i64, now: i64, tz: &TimeZone) -> String {
-    let clock = look::fmt(t, tz, "%H:%M");
+    let clock = look::fmt(t, tz, date_words::time());
     match look::days_ago(t, now, tz) {
         d if d <= 0 => format!("Today {clock}"),
         1 => format!("Yesterday {clock}"),

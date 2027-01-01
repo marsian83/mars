@@ -78,10 +78,14 @@ pub(crate) fn details(
             look::fmt(created, tz, date_words::day_and_year())
         )
     };
-    let lengths: Vec<Value> = LENGTHS
-        .iter()
-        .map(|&(id, name)| json!({"id": id, "name": name, "current": id == expiration}))
-        .collect();
+    let lengths: Vec<Value> = if info.contains_key("expiration") {
+        LENGTHS
+            .iter()
+            .map(|&(id, name)| json!({"id": id, "name": name, "current": id == expiration}))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let picture = Some(text(info, "picture"))
         .filter(|p| !p.is_empty())
         .unwrap_or_else(|| text(known, "picture"));

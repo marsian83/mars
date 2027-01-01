@@ -83,7 +83,7 @@ pub(super) fn shown_emoji(emoji: &str, file: &str) -> (String, String) {
 }
 
 pub(super) fn until_words(t: i64, now: i64, tz: &TimeZone) -> String {
-    let time = look::fmt(t, tz, "%H:%M");
+    let time = look::fmt(t, tz, date_words::time());
     match -look::days_ago(t, now, tz) {
         ahead if ahead <= 0 => time,
         1 => format!("tomorrow {time}"),

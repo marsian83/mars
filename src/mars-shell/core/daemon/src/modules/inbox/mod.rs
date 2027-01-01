@@ -57,6 +57,7 @@ use zbus::Connection;
 
 use crate::mailbox::Reply;
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
+use crate::util::machine_zone::machine_zone;
 use crate::util::send_if_listening;
 use chat_lists::ChatsView;
 use chats::{Chat, ChatKey};
@@ -173,6 +174,7 @@ enum Tag {
     Paused {
         service: String,
         minutes: u32,
+        renewed: Option<pauses::Ours>,
     },
     Phone(phone::PhoneAsked),
 }
@@ -279,11 +281,12 @@ impl Reader {
         let saved = saved::load();
         let pauses = pauses::Pauses::new(&ctx.hub, saved.pause_with_dnd, saved.paused_for_dnd);
         let writer = saved::Writer::start(&ctx);
+        let tz = machine_zone(&ctx.hub);
         Reader {
             ctx,
             conn,
             tx,
-            tz: TimeZone::system(),
+            tz,
             daemons: BTreeMap::new(),
             views: BTreeMap::new(),
             folder_topics: BTreeMap::new(),
@@ -385,6 +388,17 @@ impl Reader {
             self.status_at = Some(now + services::STATUS_TICK);
             self.publish_status();
         }
+    }
+
+    fn follow_region(&mut self) {
+        self.tz = machine_zone(&self.ctx.hub);
+        for conversation in self.conversations.values_mut() {
+            conversation.model.follow_zone(&self.tz);
+            conversation.model.about.write_last_seen(now_s(), &self.tz);
+        }
+        self.publish_status();
+        self.publish_every_me();
+        self.new_day();
     }
 
     fn new_day(&self) {

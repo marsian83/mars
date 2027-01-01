@@ -6,7 +6,7 @@ use super::super::look::{int, text};
 use super::about::About;
 use super::away::Away;
 use super::msg::kind;
-use super::{Call, Item, Msg, PAGE, PageKind, Thread, Viewer};
+use super::{Call, Item, Msg, PAGE, PageKind, Paging, Thread, Viewer};
 use crate::util::py;
 
 impl Thread {
@@ -23,7 +23,7 @@ impl Thread {
             first: None,
             last: None,
             more: false,
-            loading: false,
+            paging: Paging::Settled,
             asked_phone: false,
             to_fetch: Vec::new(),
             fetching: 0,
@@ -51,6 +51,14 @@ impl Thread {
         self.head.clone_from(&other.head);
     }
 
+    pub(super) fn loading(&self) -> bool {
+        self.paging == Paging::Loading
+    }
+
+    pub(super) fn older_failed(&self) -> bool {
+        self.paging == Paging::OlderFailed
+    }
+
     pub(super) fn id(&self) -> &str {
         text(&self.chat, "id")
     }
@@ -65,7 +73,7 @@ impl Thread {
         self.first = None;
         self.last = None;
         self.more = false;
-        self.loading = false;
+        self.paging = Paging::Settled;
         self.asked_phone = false;
         self.asked_fetches.clear();
         self.away = Away::default();
@@ -77,7 +85,7 @@ impl Thread {
         self.unread_from_head();
         self.about.reset(py::truthy_opt(self.chat.get("group")));
         self.viewer.at_bottom = true;
-        self.loading = true;
+        self.paging = Paging::Loading;
         self.calls.push(Call::Messages {
             serial: self.serial,
             before: 0,
@@ -102,7 +110,7 @@ impl Thread {
             PageKind::Newer => return self.newer_page(rows),
             PageKind::Opening | PageKind::Older => {}
         }
-        self.loading = false;
+        self.paging = Paging::Settled;
         let anchor = usize::from(self.away.jumped);
         self.more = rows.len() >= PAGE as usize + anchor;
         if self.away.jumped && rows.len() > anchor {
@@ -123,6 +131,17 @@ impl Thread {
             self.opening_page(rows);
         } else {
             self.older_page(rows);
+        }
+    }
+
+    pub(in super::super) fn page_failed(&mut self, serial: u64, kind: PageKind) {
+        if serial != self.serial {
+            return;
+        }
+        match kind {
+            PageKind::Jump(jump) => self.jump_failed(jump),
+            PageKind::Older => self.paging = Paging::OlderFailed,
+            PageKind::Newer | PageKind::Opening => self.page(serial, Vec::new(), kind),
         }
     }
 
@@ -179,7 +198,7 @@ impl Thread {
     }
 
     pub(in super::super) fn older(&mut self) -> bool {
-        if !self.more || self.loading {
+        if !self.more || self.loading() {
             return false;
         }
         let asking = if self.away.jumped {
@@ -194,7 +213,7 @@ impl Thread {
         let Some(asking) = asking else {
             return false;
         };
-        self.loading = true;
+        self.paging = Paging::Loading;
         self.calls.push(asking);
         true
     }

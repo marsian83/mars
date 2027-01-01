@@ -72,7 +72,7 @@ fn check_chat_lists(ui: &mut Follow) {
     });
     assert_eq!(
         ui.row("inbox.chats/you", "#vacancy")["text"],
-        "\n1 other chats have something unread, in All."
+        "\n1 other chat has something unread, in All."
     );
     ui.until(10, "all", |f| f.ids("inbox.chats/all/80") == PEEK_ORDER);
 }
@@ -259,10 +259,7 @@ fn chats_threads_and_status_from_the_demo_daemon_read_only() {
     let driver_name = setup.driver.unique_name().unwrap().to_string();
     let core = Core::start_with(
         &["--modules", "inbox", "--observe"],
-        &[
-            ("DBUS_SESSION_BUS_ADDRESS", setup.bus.address.as_str()),
-            ("TZ", "Asia/Kolkata"),
-        ],
+        &[("DBUS_SESSION_BUS_ADDRESS", setup.bus.address.as_str())],
     );
     let mut ui = Follow::new(
         &core,

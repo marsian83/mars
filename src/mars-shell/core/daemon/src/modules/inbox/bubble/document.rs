@@ -1,12 +1,9 @@
-use std::fs;
-
 use serde_json::{Map, Value};
 
 use super::super::look::{int, text};
 use super::whole;
+use crate::modules::files::mime::MimeDb;
 use crate::util::py;
-
-const MIME_DIR: &str = "/usr/share/mime";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DocKind {
@@ -42,22 +39,10 @@ impl DocKind {
     }
 }
 
-fn mime_comment(mime: &str) -> String {
-    let path = format!("{MIME_DIR}/{mime}.xml");
-    let comment = fs::read_to_string(path).ok().and_then(|xml| {
-        let start = xml.find("<comment>")? + "<comment>".len();
-        let end = xml[start..].find("</comment>")? + start;
-        Some(unescape_xml(&xml[start..end]))
-    });
-    comment.unwrap_or_else(|| format!("{mime} type"))
-}
-
-fn unescape_xml(text: &str) -> String {
-    text.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
+fn type_description(mime: &str) -> String {
+    MimeDb::installed()
+        .description(mime)
+        .unwrap_or_else(|| format!("{mime} type"))
 }
 
 pub(super) fn kind_of(mime: &str, name: &str) -> (DocKind, String) {
@@ -103,7 +88,7 @@ pub(super) fn kind_of(mime: &str, name: &str) -> (DocKind, String) {
     let what = if mime.is_empty() {
         "File".to_string()
     } else {
-        mime_comment(mime)
+        type_description(mime)
     };
     (DocKind::File, what)
 }
@@ -130,4 +115,16 @@ pub(super) fn document_fields(m: &Map<String, Value>, out: &mut Map<String, Valu
     }
     out.insert("doc_kind".into(), kind.name().into());
     out.insert("doc_line".into(), said.join(" · ").into());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_alias_is_described_as_the_type_it_stands_for() {
+        let gzip = kind_of("application/gzip", "Q3 report");
+        assert_ne!(gzip.1, "application/gzip type");
+        assert_eq!(kind_of("application/x-gzip", "Q3 report"), gzip);
+    }
 }

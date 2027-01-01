@@ -99,6 +99,7 @@ fn the_page_follows_the_daemons(ui: &mut Follow, setup: &Setup) {
         ),
         (Some("+00 demo"), Some("Remove…"), Some(""))
     );
+    assert_eq!(demo["linked_by_phone"], true);
     assert_eq!(
         addable_units(&page),
         ["whatsapp", "telegram", "gmail", "slack"]

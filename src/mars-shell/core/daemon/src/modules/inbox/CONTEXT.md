@@ -141,8 +141,8 @@ UI reaches the daemons only through core.
   crafted message costs one pass. Marks inside a bare path cut it at the mark
   (`x.com/*new*`). Telegram's `Url` entities aren't carried, so one rule serves every service.
 - `\d` (one-time codes) is Unicode's Nd, the regex crate's `\d`; `\w` is look.rs `word`.
-- A document whose name has no extension says its type as Gio does: the first `<comment>` of
-  `/usr/share/mime/TYPE.xml`, else "TYPE type".
+- A document whose name has no extension says its type as Gio does: `MimeDb::description` (an
+  alias as the type it stands for), else "TYPE type".
 
 ## Mail (mail.rs)
 
@@ -154,7 +154,8 @@ UI reaches the daemons only through core.
   address where there is no name, and "me" for the service's `Account` (the signed-in address,
   in any case), read as the chat opens.
 - `when` is the moment as a photo's (day, month, year, time), not a "Yesterday": shown fields are
-  kept with the bubble and not worked out again at midnight.
+  kept with the bubble and not worked out again at midnight, only in a new time zone, which moves
+  the day lines too (`Thread::follow_zone`).
 - An attachment's `glyph` is the code point the ui's document card draws for the same
   `doc_kind` (bubble.rs `kind_of`); `index` is its place in the daemon's list, which `Attachment`
   takes.
@@ -284,7 +285,8 @@ U+001C..U+001F. Links keep their marks.
 
 - The first page is the newest 40 (ListMessages). Older pages go in above, only ids not here
   yet; the day line the old top carried goes when the page ends on its day. An older page with
-  nothing new means the start of what the daemon holds.
+  nothing new means the start of what the daemon holds; one that failed (Telegram asks the network
+  after a jump) can be asked for again.
 - A day line where a day starts, measured against the message placed before it as it was then.
   A "run" when the same sender wrote within 300 s. A plain photo or video with nothing of its
   own beside it joins the album the one before began, drawn in that one's grid.
@@ -302,7 +304,7 @@ U+001C..U+001F. Links keep their marks.
   at its newest: a message that arrives always goes at the end, so a hole can't be filled in place.
 - Going to a message that isn't loaded (`away.rs`) lists what is around it instead of paging there:
   the messages between would be thousands. The old list stays until the answer is in, so one that
-  is gone changes nothing (`not_found`). Until the pages reach the newest (`newer`), the chat is
+  is gone changes nothing (`not_found`), nor does a failed answer (`not_reached`). Until the pages reach the newest (`newer`), the chat is
   away from its end: what arrives is counted as unread but not shown, nothing is marked read, and
   sending opens the end again. Messages not sent yet wait aside (`unsettled`) while the list is
   replaced: only this list holds them. Pages after a jump are asked by message, not by time, since
@@ -422,7 +424,8 @@ whoever is muted last. Posts tie-break by id, then by the order they came.
 - DND comes from the `notify` state (`dnd`, `dnd_from`), followed in the hub (before DND is first
   read) rather than told, so a restart of either module loses nothing. `dnd_from` "saved" is DND
   read back from its file as notify starts: it never asks (else every core start under DND
-  would), it only pauses the remembered ones.
+  would), it only pauses the remembered ones. Until notify has published, DND is unknown and no
+  pause is made, renewed or resumed: a core restarted under DND keeps the ones it made.
 - Ours (`pauses::Ours`: the `until` core set, whether `Me.paused_until` has shown it, whether
   it was given up) are kept in inbox.json (`paused_for_dnd`) beside the remembered answers
   (`pause_with_dnd`), so a core restarted meanwhile still undoes them. A pause is given up once
@@ -430,10 +433,11 @@ whoever is muted last. Posts tie-break by id, then by the order they came.
   `Me` shows it, an older value or 0 is the account catching up; 0 at or after its end is a
   lapse, still ours. Monotonic timers stop in suspend, so renewal goes by the wall clock (12 h
   before `until`), looked at again on every change of the account (it reconnects after a
-  resume) and at start.
+  resume) and at start. A renewal that fails leaves the running pause ours and is tried again
+  after 10 minutes.
 - DND off resumes every pause still ours (PauseNotifications(0)); one being made right then
   is resumed once its answer comes. One whose account isn't there stays until it is. Given-up
-  ones are dropped as DND turns on, so they never keep a remembered "pause" from being made.
+  ones are dropped as someone turns DND on, so they never keep a remembered "pause" from being made.
   Removing an account forgets its answer, its pause and what was known of it.
 - The toast is notify's own note (`notify.post` with `actions` and `answer_to`, which only a
   module may pass): its action comes back as `inbox.pause_toast {id, key}`, refused from any

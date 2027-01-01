@@ -130,8 +130,8 @@ impl Thread {
             .get("labels")
             .cloned()
             .unwrap_or_else(|| json!([]));
-        json!({"loading": self.loading, "more": self.more, "about": self.about.text(), "typing": self.about.typing(),
-               "newer": self.away.newer, "not_found": self.away.not_found,
+        json!({"loading": self.loading(), "more": self.more, "older_failed": self.older_failed(), "about": self.about.text(), "typing": self.about.typing(),
+               "newer": self.away.newer, "not_found": self.away.not_found, "not_reached": self.away.not_reached,
                "chat": Value::Object(self.chat.clone()), "pins": pins, "labels": labels})
     }
 

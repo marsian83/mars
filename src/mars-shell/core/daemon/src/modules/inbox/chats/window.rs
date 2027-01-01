@@ -75,10 +75,10 @@ fn for_you(chats: &[Chat]) -> (Shown, Vacancy) {
     } else {
         ""
     };
-    let others_unread = if quiet > 0 {
-        format!("\n{quiet} other chats have something unread, in All.")
-    } else {
-        String::new()
+    let others_unread = match quiet {
+        0 => String::new(),
+        1 => "\n1 other chat has something unread, in All.".into(),
+        _ => format!("\n{quiet} other chats have something unread, in All."),
     };
     let text = format!("{nothing_waits}{others_unread}");
     let shown = Shown::Sections(vec![

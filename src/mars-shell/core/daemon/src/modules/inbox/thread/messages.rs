@@ -89,7 +89,7 @@ impl Thread {
         if self.is_replies() && text(&m, "id") == self.parent {
             return self.set_head(m);
         }
-        if self.loading && self.bubbles.is_empty() {
+        if self.loading() && self.bubbles.is_empty() {
             return self.hold_arrival(m);
         }
         self.note_arrival(&m);
@@ -138,6 +138,14 @@ impl Thread {
             b.msg.insert("status".into(), status.into());
             b.shown = shown_of(&self.chat, &self.account, &b.msg, &self.tz);
         }
+    }
+
+    pub(in super::super) fn follow_zone(&mut self, tz: &TimeZone) {
+        self.tz = tz.clone();
+        for bubble in self.bubbles.values_mut().chain(&mut self.head) {
+            bubble.shown = shown_of(&self.chat, &self.account, &bubble.msg, &self.tz);
+        }
+        self.place_days_again();
     }
 
     pub(in super::super) fn message_kind(&self, id: &str) -> Option<&str> {

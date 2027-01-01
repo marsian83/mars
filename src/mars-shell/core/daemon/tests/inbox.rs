@@ -480,6 +480,7 @@ fn the_sign_in_row_says_what_to_do(core: &Core) {
         )
     );
     assert_eq!(row["steps"].as_array().unwrap().len(), 3);
+    assert_eq!(row["linked_by_phone"], false);
     let gmail_addable = accounts["addable"]
         .as_array()
         .unwrap()

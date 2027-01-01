@@ -21,7 +21,7 @@ impl Thread {
         outgoing: &Outgoing,
         now: i64,
     ) -> Option<String> {
-        if self.loading && self.bubbles.is_empty() {
+        if self.loading() && self.bubbles.is_empty() {
             return None;
         }
         self.sent_count += 1;

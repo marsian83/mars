@@ -15,6 +15,7 @@ const DND_AS_SAVED: &str = "saved";
 const PAUSED_FOR_MINUTES: u32 = 24 * 60;
 const PAUSED_FOR_SECONDS: i64 = 24 * 3600;
 const RENEWED_BEFORE_THE_END_SECONDS: i64 = 12 * 3600;
+const RENEWED_AGAIN_AFTER_SECONDS: i64 = 10 * 60;
 const RESUMED: u32 = 0;
 const STILL_OURS_WITHIN_SECONDS: i64 = 60;
 
@@ -58,12 +59,13 @@ impl Ours {
 
 #[derive(Default)]
 pub(super) struct Pauses {
-    pub dnd: bool,
+    pub dnd: Option<bool>,
     pub remembered: BTreeMap<String, bool>,
     pub ours: BTreeMap<String, Ours>,
     pub ask: Option<Ask>,
     in_flight: BTreeSet<String>,
     resume_when_answered: BTreeSet<String>,
+    not_renewed_before: BTreeMap<String, i64>,
     renew_at: Option<Instant>,
 }
 
@@ -74,7 +76,7 @@ impl Pauses {
         ours: BTreeMap<String, Ours>,
     ) -> Pauses {
         Pauses {
-            dnd: dnd_of(hub).0,
+            dnd: dnd_of(hub).map(|(on, _)| on),
             remembered,
             ours,
             ..Pauses::default()
@@ -90,14 +92,21 @@ impl Pauses {
         self.ours.remove(service);
         self.in_flight.remove(service);
         self.resume_when_answered.remove(service);
+        self.not_renewed_before.remove(service);
+    }
+
+    fn renewal_at(&self, service: &str) -> Option<i64> {
+        let ours = self.ours.get(service).filter(|ours| !ours.given_up)?;
+        let not_before = self.not_renewed_before.get(service).copied();
+        Some(ours.renewal_at().max(not_before.unwrap_or_default()))
     }
 }
 
-fn dnd_of(hub: &Hub) -> (bool, String) {
-    let notify = hub.get(NOTIFY).unwrap_or_default();
-    let on = notify.get("dnd").and_then(Value::as_bool).unwrap_or(false);
-    let from = notify.get("dnd_from").and_then(Value::as_str);
-    (on, from.unwrap_or_default().to_string())
+fn dnd_of(hub: &Hub) -> Option<(bool, String)> {
+    let notify = hub.published(NOTIFY)?;
+    let on = notify["dnd"].as_bool().unwrap_or(false);
+    let from = notify["dnd_from"].as_str().unwrap_or_default();
+    Some((on, from.to_string()))
 }
 
 impl Reader {
@@ -110,18 +119,17 @@ impl Reader {
 
     pub(super) fn notify_changed(&mut self) {
         self.publish_call();
-        let (on, from) = dnd_of(&self.ctx.hub);
-        if on == self.pauses.dnd {
+        let Some((on, from)) = dnd_of(&self.ctx.hub) else {
+            return;
+        };
+        if self.pauses.dnd.replace(on) == Some(on) {
             return;
         }
-        self.pauses.dnd = on;
-        if on {
-            self.pauses.ours.retain(|_, ours| !ours.given_up);
-            if from != DND_AS_SAVED {
-                self.ask_to_pause(&from);
-            }
-        } else {
+        if !on {
             self.close_pause_ask();
+        } else if from != DND_AS_SAVED {
+            self.pauses.ours.retain(|_, ours| !ours.given_up);
+            self.ask_to_pause(&from);
         }
         self.settle_pauses();
     }
@@ -131,48 +139,73 @@ impl Reader {
         Some(int(me.get("paused_until")))
     }
 
-    fn tell_pause(&mut self, service: &str, minutes: u32) {
+    fn tell_pause(&mut self, service: &str, minutes: u32, renewed: Option<Ours>) {
         if bridge::gate(PAUSE, self.ctx.acting()).is_ok() {
             self.pauses.in_flight.insert(service.to_string());
         }
         let tag = Tag::Paused {
             service: service.to_string(),
             minutes,
+            renewed,
         };
         self.ask(service, PAUSE, vec![minutes.into()], tag);
     }
 
-    pub(super) fn pause_for_dnd(&mut self, service: &str) {
-        if self
-            .paused_until(service)
+    fn is_paused(&self, service: &str) -> bool {
+        self.paused_until(service)
             .is_some_and(|until| until > now_s())
-        {
-            return;
+    }
+
+    pub(super) fn pause_for_dnd(&mut self, service: &str) {
+        if !self.is_paused(service) {
+            self.pause_for_a_day(service, None);
         }
-        self.tell_pause(service, PAUSED_FOR_MINUTES);
+    }
+
+    fn renew(&mut self, service: &str) {
+        let renewed = self.pauses.ours.get(service).copied();
+        let still_running = renewed.filter(|_| self.is_paused(service));
+        self.pause_for_a_day(service, still_running);
+    }
+
+    fn pause_for_a_day(&mut self, service: &str, renewed: Option<Ours>) {
+        self.tell_pause(service, PAUSED_FOR_MINUTES, renewed);
         self.pauses
             .ours
             .insert(service.to_string(), Ours::made(now_s()));
+    }
+
+    fn pause_failed(&mut self, service: &str, renewed: Option<Ours>) {
+        let Some(ours) = self.pauses.ours.get_mut(service) else {
+            return;
+        };
+        let Some(still_running) = renewed else {
+            ours.given_up = true;
+            return;
+        };
+        *ours = still_running;
+        self.pauses
+            .not_renewed_before
+            .insert(service.to_string(), now_s() + RENEWED_AGAIN_AFTER_SECONDS);
     }
 
     pub(super) fn paused_answered(
         &mut self,
         service: &str,
         minutes: u32,
+        renewed: Option<Ours>,
         answer: &Result<Value, BridgeError>,
     ) {
         self.pauses.in_flight.remove(service);
         if minutes == RESUMED {
             return;
         }
-        if answer.is_err()
-            && let Some(ours) = self.pauses.ours.get_mut(service)
-        {
-            ours.given_up = true;
+        if answer.is_err() {
+            self.pause_failed(service, renewed);
         }
         if self.pauses.resume_when_answered.remove(service) {
-            if answer.is_ok() {
-                self.tell_pause(service, RESUMED);
+            if answer.is_ok() || renewed.is_some() {
+                self.tell_pause(service, RESUMED, None);
             }
             self.pauses.ours.remove(service);
         }
@@ -207,9 +240,12 @@ impl Reader {
     }
 
     pub(super) fn settle_pauses(&mut self) {
+        let Some(dnd) = self.pauses.dnd else {
+            return;
+        };
         let now = now_s();
         let mut changed = self.observe_ours(now);
-        changed |= if self.pauses.dnd {
+        changed |= if dnd {
             self.pause_the_remembered() | self.renew_due(now)
         } else {
             self.resume_ours()
@@ -237,27 +273,22 @@ impl Reader {
         let due: Vec<String> = self
             .settled_ours()
             .into_iter()
-            .filter(|s| {
-                let ours = self.pauses.ours[s];
-                !ours.given_up && now >= ours.renewal_at()
-            })
+            .filter(|s| self.pauses.renewal_at(s).is_some_and(|at| now >= at))
             .collect();
         for service in &due {
-            self.pause_for_dnd(service);
+            self.renew(service);
         }
         !due.is_empty()
     }
 
     fn next_renewal(&self, now: i64) -> Option<Instant> {
-        if !self.pauses.dnd {
+        if self.pauses.dnd != Some(true) {
             return None;
         }
         let soonest = self
             .settled_ours()
             .into_iter()
-            .map(|s| self.pauses.ours[&s])
-            .filter(|ours| !ours.given_up)
-            .map(|ours| ours.renewal_at())
+            .filter_map(|s| self.pauses.renewal_at(&s))
             .min()?;
         let wait = u64::try_from((soonest - now).max(0)).unwrap_or_default();
         Some(Instant::now() + Duration::from_secs(wait))
@@ -279,7 +310,7 @@ impl Reader {
                 continue;
             }
             if !given_up {
-                self.tell_pause(&service, RESUMED);
+                self.tell_pause(&service, RESUMED, None);
             }
             self.pauses.ours.remove(&service);
             changed = true;

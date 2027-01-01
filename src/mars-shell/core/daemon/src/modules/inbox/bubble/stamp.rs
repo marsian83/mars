@@ -10,7 +10,6 @@ const DELIVERED: i64 = 2;
 const READ: i64 = 3;
 pub(crate) const FAILED: i64 = 9;
 const GLYPH_SEEN: &str = "\u{F06D0}";
-const CLOCK: &str = "%H:%M";
 
 pub(super) fn counted(views: &Value) -> String {
     let Some(n) = views.as_i64() else {
@@ -34,11 +33,11 @@ pub(super) fn counted(views: &Value) -> String {
 
 pub(crate) fn moment(ts: i64, tz: &TimeZone) -> String {
     let day = look::fmt(ts, tz, date_words::day_and_year());
-    format!("{day}, {}", look::fmt(ts, tz, CLOCK))
+    format!("{day}, {}", look::fmt(ts, tz, date_words::time()))
 }
 
 pub(super) fn stamp(m: &Map<String, Value>, tz: &TimeZone) -> String {
-    let mut at = look::fmt(int(m.get("ts")), tz, "%H:%M");
+    let mut at = look::fmt(int(m.get("ts")), tz, date_words::time());
     if py::truthy_opt(m.get("edited")) {
         at = format!("edited {at}");
     }

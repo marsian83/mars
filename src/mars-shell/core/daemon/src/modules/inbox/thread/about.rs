@@ -17,16 +17,22 @@ pub(super) struct Doing {
 }
 
 #[derive(Clone, Debug, Default)]
+struct Presence {
+    text: String,
+    last_seen: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub(in super::super) struct About {
     doing: Vec<Doing>,
-    presence: String,
+    presence: Presence,
     group: bool,
 }
 
 impl About {
     pub(super) fn reset(&mut self, group: bool) {
         self.doing.clear();
-        self.presence.clear();
+        self.presence = Presence::default();
         self.group = group;
     }
 
@@ -59,13 +65,22 @@ impl About {
     }
 
     pub(in super::super) fn seen(&mut self, online: bool, at: i64, now: i64, tz: &TimeZone) {
-        self.presence = if online {
-            "online".into()
-        } else if at != 0 {
-            look::last_seen(at, now, tz)
-        } else {
-            String::new()
+        let last_seen = (!online && at != 0).then_some(at);
+        self.presence = Presence {
+            text: if online {
+                "online".into()
+            } else {
+                String::new()
+            },
+            last_seen,
         };
+        self.write_last_seen(now, tz);
+    }
+
+    pub(in super::super) fn write_last_seen(&mut self, now: i64, tz: &TimeZone) {
+        if let Some(at) = self.presence.last_seen {
+            self.presence.text = look::last_seen(at, now, tz);
+        }
     }
 
     pub(in super::super) fn lapse(&mut self, now: Instant) -> bool {
@@ -80,7 +95,7 @@ impl About {
 
     pub(super) fn text(&self) -> String {
         let Some(Doing { name, what, .. }) = self.doing.first() else {
-            return self.presence.clone();
+            return self.presence.text.clone();
         };
         let doing = if what == "recording" {
             "recording a voice message…"
@@ -100,5 +115,26 @@ impl About {
 
     pub(super) fn typist(&self) -> Option<&Doing> {
         self.doing.iter().find(|d| d.what == "typing")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn when_someone_was_last_seen_is_written_again_for_another_zone() {
+        const SEEN: i64 = 1_767_258_300;
+        const NOW: i64 = SEEN + 600;
+        let mut about = About::default();
+        about.seen(false, SEEN, NOW, &TimeZone::UTC);
+        assert_eq!(about.text(), "last seen 09:05");
+
+        about.write_last_seen(NOW, &TimeZone::get("Asia/Kolkata").unwrap());
+        assert_eq!(about.text(), "last seen 14:35");
+
+        about.seen(true, 0, NOW, &TimeZone::UTC);
+        about.write_last_seen(NOW, &TimeZone::UTC);
+        assert_eq!(about.text(), "online");
     }
 }

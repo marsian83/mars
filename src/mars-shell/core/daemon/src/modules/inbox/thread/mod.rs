@@ -62,6 +62,13 @@ pub(super) struct Pin {
     pub line: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Paging {
+    Settled,
+    Loading,
+    OlderFailed,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Thread {
     pub chat: Msg,
@@ -75,7 +82,7 @@ pub(super) struct Thread {
     first: Option<Msg>,
     last: Option<Msg>,
     pub more: bool,
-    pub loading: bool,
+    paging: Paging,
     pub asked_phone: bool,
     to_fetch: Vec<String>,
     fetching: usize,

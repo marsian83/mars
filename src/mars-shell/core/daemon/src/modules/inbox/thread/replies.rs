@@ -94,7 +94,7 @@ impl Thread {
             .head
             .as_ref()
             .is_some_and(|h| py::truthy_opt(h.msg.get("following")));
-        json!({"loading": self.loading, "more": self.more, "following": following,
+        json!({"loading": self.loading(), "more": self.more, "older_failed": self.older_failed(), "following": following,
                "count": self.replies_count(), "chat_name": self.chat_name(),
                "typing": self.about.typing()})
     }

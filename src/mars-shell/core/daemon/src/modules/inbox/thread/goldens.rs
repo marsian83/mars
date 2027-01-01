@@ -148,7 +148,7 @@ fn check_step(t: &Thread, step: &Value, items: &Value, said: Vec<Value>, ctx: &s
     assert_eq!(t.snapshot(NOW), *items, "{ctx}");
     assert_eq!(Value::Array(said), step["calls"], "{ctx}");
     assert_eq!(json!(t.more), step["more"], "{ctx}");
-    assert_eq!(json!(t.loading), step["loading"], "{ctx}");
+    assert_eq!(json!(t.loading()), step["loading"], "{ctx}");
     assert_eq!(json!(t.asked_phone), step["asked_phone"], "{ctx}");
     assert_eq!(json!(t.about.text()), step["about"], "{ctx}");
     assert_eq!(json!(t.fetching), step["fetching"], "{ctx}");

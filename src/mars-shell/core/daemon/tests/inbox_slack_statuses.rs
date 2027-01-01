@@ -5,10 +5,10 @@
 
 pub mod common;
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use common::demo::{Follow, Home, MethodCall, SLACK, Setup};
-use common::eventually;
+use common::{Core, eventually};
 use mars_core_proto::Role;
 use serde_json::{Value, json};
 
@@ -22,6 +22,7 @@ const SERVICES: &str = "inbox.services";
 const WATCHED_ON_SCREEN: &str = r#"(["U0ALICE", "U0FRANK"],)"#;
 const PAUSED_A_DAY: &str = "(uint32 1440,)";
 const RESUMED: &str = "(uint32 0,)";
+const HOUR: i64 = 3600;
 const SETTLES: Duration = Duration::from_secs(5);
 
 fn times_told(calls: &[MethodCall], member: &str, args: &str) -> usize {
@@ -83,6 +84,7 @@ fn the_open_chat_says_the_status(ui: &mut Follow, setup: &Setup) {
         "inbox.chat_info",
         json!({"service": "Slack", "chat": "D0FRANK"}),
     );
+    assert_eq!(details["lengths"], json!([]));
     let members = details["members"].as_array().unwrap();
     let grace = members.iter().find(|m| m["id"] == "U0GRACE").unwrap();
     assert!(grace.get("mark").is_some(), "{grace}");
@@ -290,5 +292,69 @@ fn a_pause_left_from_before_a_restart_is_undone() {
     });
     eventually(SETTLES, || {
         home.saved_inbox()["paused_for_dnd"] == json!({})
+    });
+}
+
+fn now_s() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    i64::try_from(since.as_secs()).unwrap()
+}
+
+fn paused_until(home: &Home) -> i64 {
+    home.saved_inbox()["paused_for_dnd"]["Slack"]["until"]
+        .as_i64()
+        .unwrap()
+}
+
+fn core_with_dnd_on_and_a_pause_that_ends_in_six_hours(setup: &Setup, home: &Home) -> Core {
+    setup.demo_does("paused-6h");
+    let mut core = home.core_of(setup, "inbox,notify", false);
+    core.stop();
+    let state = home.dir.join(".local/state/mars");
+    std::fs::create_dir_all(&state).unwrap();
+    let paused = json!({"hidden_in_all": [], "pause_with_dnd": {"Slack": true},
+                        "paused_for_dnd": {"Slack": {"until": now_s() + 6 * HOUR, "seen": true,
+                                                     "given_up": false}}});
+    std::fs::write(state.join("inbox.json"), paused.to_string()).unwrap();
+    let notify_state = core.dir.join("state/mars");
+    std::fs::create_dir_all(&notify_state).unwrap();
+    let dnd = json!({"dnd": true});
+    std::fs::write(notify_state.join("notifications.json"), dnd.to_string()).unwrap();
+    core.restart();
+    core
+}
+
+#[test]
+fn a_pause_near_its_end_is_made_longer_once_while_dnd_stays_on() {
+    let setup = Setup::with(SLACK);
+    let home = Home::new("dnd-renewed");
+    let core = core_with_dnd_on_and_a_pause_that_ends_in_six_hours(&setup, &home);
+    let _ui = Follow::new(&core, Role::Ui, &[ASK]);
+    eventually(SETTLES, || paused_until(&home) > now_s() + 23 * HOUR);
+    std::thread::sleep(Duration::from_millis(500));
+    let calls = setup.calls();
+    assert_eq!(times_told(&calls, "PauseNotifications", PAUSED_A_DAY), 1);
+    assert_eq!(times_told(&calls, "PauseNotifications", RESUMED), 0);
+}
+
+#[test]
+fn a_pause_that_could_not_be_made_longer_still_ends_with_dnd() {
+    let setup = Setup::with(SLACK);
+    let home = Home::new("dnd-not-renewed");
+    setup.demo_does("refuse-a-pause");
+    let core = core_with_dnd_on_and_a_pause_that_ends_in_six_hours(&setup, &home);
+    let mut ui = Follow::new(&core, Role::Ui, &[ASK]);
+    eventually(SETTLES, || {
+        times_told(&setup.calls(), "PauseNotifications", PAUSED_A_DAY) == 1
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        times_told(&setup.calls(), "PauseNotifications", PAUSED_A_DAY),
+        1
+    );
+    assert!(paused_until(&home) < now_s() + 7 * HOUR);
+    ok(&mut ui, "notify.dnd", json!({"on": false}));
+    eventually(SETTLES, || {
+        times_told(&setup.calls(), "PauseNotifications", RESUMED) == 1
     });
 }

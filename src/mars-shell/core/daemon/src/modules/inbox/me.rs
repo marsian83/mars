@@ -300,9 +300,12 @@ impl Reader {
             return;
         }
         self.own.at = Some(now + ME_TICK);
-        let services: Vec<String> = self.own.topics.values().cloned().collect();
-        for service in services {
-            self.publish_me(&service);
+        self.publish_every_me();
+    }
+
+    pub(super) fn publish_every_me(&self) {
+        for (topic, service) in &self.own.topics {
+            self.ctx.state(topic, self.me_state(service));
         }
     }
 

@@ -116,7 +116,6 @@ impl Home {
             &[
                 ("DBUS_SESSION_BUS_ADDRESS", bus.address.as_str()),
                 ("MARS_PREFIX", prefix.to_str().unwrap()),
-                ("MARS_RECORD_DIR", desk.root.to_str().unwrap()),
                 ("XDG_STATE_HOME", state.to_str().unwrap()),
                 ("PATH", path.as_str()),
             ],

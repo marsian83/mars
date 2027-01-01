@@ -126,7 +126,7 @@ pub(super) fn when(t: i64, now: i64, tz: &TimeZone) -> String {
         return String::new();
     }
     match days_ago(t, now, tz) {
-        d if d <= 0 => fmt(t, tz, "%H:%M"),
+        d if d <= 0 => fmt(t, tz, date_words::time()),
         1 => "Yesterday".into(),
         d if d < 7 => fmt(t, tz, "%a"),
         _ => fmt(t, tz, date_words::day()),
@@ -145,8 +145,8 @@ pub(super) fn day_name(t: i64, now: i64, tz: &TimeZone) -> String {
 
 pub(super) fn last_seen(t: i64, now: i64, tz: &TimeZone) -> String {
     match days_ago(t, now, tz) {
-        d if d <= 0 => format!("last seen {}", fmt(t, tz, "%H:%M")),
-        1 => format!("last seen yesterday {}", fmt(t, tz, "%H:%M")),
+        d if d <= 0 => format!("last seen {}", fmt(t, tz, date_words::time())),
+        1 => format!("last seen yesterday {}", fmt(t, tz, date_words::time())),
         _ => format!("last seen {}", fmt(t, tz, date_words::day())),
     }
 }

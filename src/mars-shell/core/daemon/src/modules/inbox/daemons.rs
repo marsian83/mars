@@ -16,6 +16,7 @@ use super::{Daemon, DaemonProps, Ev, Reader};
 use crate::module::Ctx;
 use crate::options::Profile;
 use crate::util::bus_json::json_of;
+use crate::util::machine_zone::REGION_TOPIC;
 use crate::util::name_owner::{self, Watched};
 use crate::util::send_if_listening;
 
@@ -264,6 +265,7 @@ pub(super) async fn run(ctx: Ctx) -> anyhow::Result<()> {
     let conn = Connection::session().await?;
     let (tx, mut rx) = mpsc::unbounded_channel::<Ev>();
     let mut notify = ctx.hub.follow(&[NOTIFY]);
+    let mut region = ctx.hub.follow(&[REGION_TOPIC]);
     let mut reader = Reader::new(ctx.clone(), conn.clone(), tx);
     let mut discovery = Discovery {
         show_demo: ctx.opts.profile != Profile::Live,
@@ -310,6 +312,10 @@ pub(super) async fn run(ctx: Ctx) -> anyhow::Result<()> {
             }
             cmd = ctx.cmd() => reader.command(cmd),
             _ = notify.changed_topics() => reader.notify_changed(),
+            _ = region.changed_topics() => {
+                reader.follow_region();
+                at_midnight = next_midnight(&reader.tz);
+            }
         }
         reader.follow_watches();
     }

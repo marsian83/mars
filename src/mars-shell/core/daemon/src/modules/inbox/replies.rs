@@ -95,7 +95,11 @@ impl Reader {
             Tag::Availability { service } => self.got_availability(&service, answer),
             Tag::StatusChoices { service } => self.got_status_choices(&service, answer),
             Tag::EmojiFile { service, name } => self.got_emoji_file(&service, &name, answer),
-            Tag::Paused { service, minutes } => self.paused_answered(&service, minutes, &answer),
+            Tag::Paused {
+                service,
+                minutes,
+                renewed,
+            } => self.paused_answered(&service, minutes, renewed, &answer),
             Tag::Phone(asked) => self.phone_answered(asked, answer),
             Tag::Folders { topic, service } => {
                 if self.folder_topics.contains_key(&topic) {
@@ -115,8 +119,10 @@ impl Reader {
         let Some(conversation) = self.conversations.get_mut(key) else {
             return;
         };
-        let rows = answer.map(bridge::rows).unwrap_or_default();
-        conversation.model.page(serial, rows, kind);
+        match answer {
+            Ok(rows) => conversation.model.page(serial, bridge::rows(rows), kind),
+            Err(_) => conversation.model.page_failed(serial, kind),
+        }
         self.run_calls(key);
         self.publish_conversation(key);
     }

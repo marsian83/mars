@@ -97,6 +97,38 @@ fn a_message_that_is_gone_leaves_the_chat_as_it_was() {
 }
 
 #[test]
+fn a_failed_request_for_older_messages_can_be_made_again() {
+    let mut thread = opened();
+    assert!(thread.older() && !thread.older());
+    thread.page_failed(thread.serial, PageKind::Older);
+    assert_eq!(thread.state()["more"], true);
+    assert_eq!(thread.state()["loading"], false);
+    assert_eq!(thread.state()["older_failed"], true);
+    assert_eq!(thread.replies_state()["older_failed"], true);
+    assert!(thread.older());
+    assert_eq!(thread.state()["older_failed"], false);
+    thread.page(
+        thread.serial,
+        rows(NEWEST - 79, NEWEST - 40),
+        PageKind::Older,
+    );
+    assert_eq!(shown(&thread), ids(NEWEST - 79, NEWEST));
+}
+
+#[test]
+fn a_jump_that_failed_does_not_say_the_message_is_gone() {
+    let mut thread = opened();
+    thread.go_to("100");
+    let kind = asked(&mut thread);
+    thread.page_failed(thread.serial, kind);
+    assert_eq!(shown(&thread), ids(NEWEST - 39, NEWEST));
+    assert_eq!(thread.state()["not_found"], "");
+    assert_eq!(thread.state()["not_reached"], "100");
+    assert!(thread.go_to("100"));
+    assert_eq!(thread.state()["not_reached"], "");
+}
+
+#[test]
 fn only_the_last_of_two_jumps_lands() {
     let mut thread = opened();
     thread.go_to("100");
@@ -176,7 +208,7 @@ fn sending_while_away_goes_to_the_end_and_shows_the_message_once() {
     let mine = thread
         .expect(&words("on my way"), "", &text, NEWEST + 1)
         .unwrap();
-    assert!(!thread.away.newer && thread.loading);
+    assert!(!thread.away.newer && thread.loading());
     thread.sent_as(&mine, &(NEWEST + 1).to_string());
     thread.page(
         thread.serial,
