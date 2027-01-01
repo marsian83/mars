@@ -43,6 +43,7 @@ pub(super) struct Started {
     pub asked: Asked,
     pub at_ms: i64,
     pub from: Option<IconRect>,
+    pub place: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]

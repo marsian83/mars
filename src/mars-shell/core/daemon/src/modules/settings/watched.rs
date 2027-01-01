@@ -167,6 +167,7 @@ fn hidden_scope(desktop_id: &str) -> AppScope {
     let hidden = UnitLaunch {
         intent: Some(Intent::NoWindow),
         from: None,
+        place: None,
     };
     app_scope::set_launch(&scope.unit, hidden);
     scope

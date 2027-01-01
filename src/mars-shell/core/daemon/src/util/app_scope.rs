@@ -61,10 +61,11 @@ pub enum Intent {
     NewWindow,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnitLaunch {
     pub intent: Option<Intent>,
     pub from: Option<IconRect>,
+    pub place: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -268,8 +269,9 @@ mod tests {
         let launch = UnitLaunch {
             intent: Some(Intent::NewWindow),
             from: None,
+            place: None,
         };
-        set_launch(&unit, launch);
+        set_launch(&unit, launch.clone());
         assert_eq!(take_launch(&unit), Some(launch));
         assert_eq!(take_launch(&unit), None);
     }

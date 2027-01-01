@@ -68,6 +68,7 @@ pub(super) fn plan(verb: &str, args: &Value, shell: ShellOf) -> Result<Asked, Cm
         cwd,
         token,
         from: args.icon_rect("from")?,
+        place: args.non_empty_text("place")?,
     }))
 }
 

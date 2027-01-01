@@ -15,6 +15,7 @@ struct Starting {
     desktop_id: String,
     asked: Asked,
     from: Option<IconRect>,
+    place: Option<String>,
 }
 
 pub(super) async fn follow(hub: Hub) {
@@ -64,6 +65,7 @@ fn starting_of(unit: &str) -> Option<Starting> {
         desktop_id,
         asked,
         from: noted.from,
+        place: noted.place,
     })
 }
 
@@ -73,6 +75,7 @@ async fn announce(hub: &Hub, manager: &UserManager, unit: String, launch: Starti
         desktop_id,
         asked,
         from,
+        place,
     } = launch;
     let known_id = desktop_id.clone();
     let installed =
@@ -106,6 +109,7 @@ async fn announce(hub: &Hub, manager: &UserManager, unit: String, launch: Starti
         asked,
         at_ms,
         from,
+        place,
     };
     tell_started(hub, &started, async move {
         let _exited = exit.readable().await;
@@ -121,6 +125,7 @@ mod tests {
         UnitLaunch {
             intent: Some(intent),
             from: None,
+            place: None,
         }
     }
 
@@ -146,6 +151,7 @@ mod tests {
                 desktop_id: "zen.desktop".into(),
                 asked: Asked::NewWindow,
                 from: None,
+                place: None,
             })
         );
         let elsewhere = "app-glib-zen-1234.scope";
@@ -156,7 +162,8 @@ mod tests {
     }
 
     #[test]
-    fn the_icon_a_launch_came_from_is_carried_with_any_window_asked() {
+    fn the_icon_and_the_place_of_a_launch_are_carried_with_any_window_asked() {
+        let place = "left 9,9,947,1062 1";
         let unit = app_scope::fresh_unit_name("zen");
         let icon = IconRect {
             x: 900,
@@ -169,6 +176,7 @@ mod tests {
             UnitLaunch {
                 intent: None,
                 from: Some(icon),
+                place: Some(place.into()),
             },
         );
         assert_eq!(
@@ -177,6 +185,7 @@ mod tests {
                 desktop_id: "zen.desktop".into(),
                 asked: Asked::AnyWindow,
                 from: Some(icon),
+                place: Some(place.into()),
             })
         );
     }

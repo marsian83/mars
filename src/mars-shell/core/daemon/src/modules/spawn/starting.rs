@@ -60,7 +60,10 @@ pub(super) async fn start_all(hub: &Hub, request: Request) -> Result<(), CmdErro
     {
         return Ok(());
     }
-    let from = request.from;
+    let drawn = Drawn {
+        from: request.from,
+        place: request.place.clone(),
+    };
     let launches = launches(request, &apps)?;
     if !folder_checked
         && let Some(cwd) = launches.iter().find_map(|launch| launch.cwd.as_ref())
@@ -73,7 +76,7 @@ pub(super) async fn start_all(hub: &Hub, request: Request) -> Result<(), CmdErro
     }
     for launch in &launches {
         log::info!("starting {:?}", launch.argv);
-        start(launch, from).await?;
+        start(launch, drawn.clone()).await?;
     }
     Ok(())
 }
@@ -119,10 +122,16 @@ pub async fn start_in_background(argv: &[&str], slice: Option<&str>) -> Result<(
         intent: Some(Intent::NoWindow),
         past_shims: false,
     };
-    start(&launch, None).await
+    start(&launch, Drawn::default()).await
 }
 
-async fn start(launch: &Launch, from: Option<IconRect>) -> Result<(), CmdError> {
+#[derive(Clone, Default)]
+struct Drawn {
+    from: Option<IconRect>,
+    place: Option<String>,
+}
+
+async fn start(launch: &Launch, drawn: Drawn) -> Result<(), CmdError> {
     let mut command = Command::new(&launch.argv[0]);
     command
         .args(&launch.argv[1..])
@@ -141,7 +150,8 @@ async fn start(launch: &Launch, from: Option<IconRect>) -> Result<(), CmdError> 
         Some(app_scope) => {
             let noted = UnitLaunch {
                 intent: launch.intent,
-                from,
+                from: drawn.from,
+                place: drawn.place,
             };
             if noted != UnitLaunch::default() {
                 app_scope::set_launch(&app_scope.unit, noted);

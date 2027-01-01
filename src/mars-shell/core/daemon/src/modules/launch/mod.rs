@@ -40,6 +40,7 @@ use skeleton::Eval;
 pub use activation_launch::ActivationLaunch;
 pub use bringing_back::bring_back_minimized;
 pub use commands::{Placement, WindowEvent};
+pub use skeleton::lua_string;
 
 const TOPIC: &str = "launch";
 

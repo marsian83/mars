@@ -52,6 +52,7 @@ pub(super) async fn open(
         cwd: None,
         token,
         from: None,
+        place: None,
     };
     start_all(hub, request).await
 }

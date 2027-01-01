@@ -61,6 +61,7 @@ pub(super) struct Request {
     pub(super) cwd: Option<PathBuf>,
     pub(super) token: Option<String>,
     pub(super) from: Option<IconRect>,
+    pub(super) place: Option<String>,
 }
 
 impl Request {
@@ -102,4 +103,5 @@ pub(super) struct BusLaunch {
     pub(super) activation: Activation,
     pub(super) intent: Option<Intent>,
     pub(super) from: Option<IconRect>,
+    pub(super) place: Option<String>,
 }

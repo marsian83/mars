@@ -89,12 +89,13 @@ fn reserve_code(launch: &PendingLaunch) -> String {
     let from = launch
         .from
         .map_or_else(lua_nil, |icon| lua_string(&icon.to_string()));
+    let place = launch.place.as_deref().map_or_else(lua_nil, lua_string);
     let pattern = lua_string(&class_pattern(&launch.identity.classes));
     format!(
         "local {PLUGIN} = hl.plugin and hl.plugin.mars_hyprskeleton; \
          if not {PLUGIN} then error('mars_hyprskeleton is not loaded') end; \
          local ok, why = {PLUGIN}.reserve({token}, nil, {icon}, {name}, {mars}, {class}, \
-         {scope}, {show_after_ms}, {from}); \
+         {scope}, {show_after_ms}, {from}, {place}); \
          if not ok then error(tostring(why)) end; \
          ok, why = {PLUGIN}.claim_next({token}, {pattern}); \
          if not ok then {PLUGIN}.release({token}); error(tostring(why)) end"
@@ -119,7 +120,8 @@ fn lua_or_nil(text: &str) -> String {
     lua_string(text)
 }
 
-pub(super) fn lua_string(text: &str) -> String {
+#[must_use]
+pub fn lua_string(text: &str) -> String {
     let mut literal = String::with_capacity(text.len() + 2);
     literal.push('"');
     for character in text.chars() {
@@ -175,11 +177,11 @@ mod tests {
     use crate::util::icon_rect::IconRect;
 
     #[test]
-    fn a_card_grows_from_the_icon_it_was_launched_from_and_from_nowhere_otherwise() {
+    fn a_card_grows_from_the_icon_it_was_launched_from_into_the_place_it_was_let_go_over() {
         let (mut started, identity) = sample("t", false, &["zen"]);
         let plain = PendingLaunch::new(started.clone(), identity.clone(), &[], Instant::now());
         assert!(
-            reserve_code(&plain).contains("\"app-Hyprland-sample-t.scope\", 150, nil); "),
+            reserve_code(&plain).contains("\"app-Hyprland-sample-t.scope\", 150, nil, nil); "),
             "{}",
             reserve_code(&plain)
         );
@@ -189,10 +191,11 @@ mod tests {
             w: 48,
             h: 48,
         });
+        started.place = Some("left 9,9,947,1062 1".into());
         let docked = PendingLaunch::new(started, identity, &[], Instant::now());
         assert!(
             reserve_code(&docked)
-                .contains("\"app-Hyprland-sample-t.scope\", 150, \"900,1030,48,48\"); "),
+                .contains("\"app-Hyprland-sample-t.scope\", 150, \"900,1030,48,48\", \"left 9,9,947,1062 1\"); "),
             "{}",
             reserve_code(&docked)
         );

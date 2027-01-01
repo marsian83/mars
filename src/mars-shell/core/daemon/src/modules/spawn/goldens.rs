@@ -187,6 +187,7 @@ fn bad_commands_are_refused_before_anything_runs() {
             cwd: Some("/tmp".into()),
             token: Some("abc".into()),
             from: None,
+            place: None,
         })
     );
 }
@@ -619,6 +620,27 @@ fn the_icon_an_app_is_launched_from_reaches_the_launch_and_the_bus() {
     let plain = json!({"desktop_id": "org.example.Term.desktop", "from": null});
     assert_eq!(request_of(planned("spawn.app", &plain).unwrap()).from, None);
     assert_eq!(bus_launch_for(&plain).unwrap().from, None);
+}
+
+#[test]
+fn the_place_an_app_was_let_go_over_reaches_the_launch_and_the_bus() {
+    let place = "left 9,9,947,1062 1";
+    let let_go = json!({"desktop_id": "org.example.Term.desktop", "place": place});
+    assert_eq!(
+        request_of(planned("spawn.app", &let_go).unwrap())
+            .place
+            .as_deref(),
+        Some(place)
+    );
+    assert_eq!(
+        bus_launch_for(&let_go).unwrap().place.as_deref(),
+        Some(place)
+    );
+    let plain = json!({"desktop_id": "org.example.Term.desktop", "place": ""});
+    assert_eq!(
+        request_of(planned("spawn.app", &plain).unwrap()).place,
+        None
+    );
 }
 
 #[test]

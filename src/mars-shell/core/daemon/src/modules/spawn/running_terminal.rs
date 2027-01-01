@@ -38,6 +38,7 @@ pub(super) async fn running_terminal_launches(
             ),
             intent: Some(Intent::NewWindow),
             from: request.from,
+            place: request.place.clone(),
         })
         .collect();
     Some(launches)
@@ -102,6 +103,7 @@ mod tests {
             cwd: cwd.map(PathBuf::from),
             token: None,
             from: None,
+            place: None,
         }
     }
 

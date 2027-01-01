@@ -54,6 +54,7 @@ pub(super) struct PendingLaunch {
     started_at_ms: i64,
     pub identity: AppIdentity,
     pub from: Option<IconRect>,
+    pub place: Option<String>,
     started: Instant,
     pub phase: Phase,
     pub reserved: bool,
@@ -90,6 +91,7 @@ impl PendingLaunch {
             started_at_ms: started.at_ms,
             identity,
             from: started.from,
+            place: started.place,
             started: now,
             phase: Phase::Waiting,
             reserved: false,
@@ -231,6 +233,7 @@ pub(super) fn sample(token: &str, mars: bool, classes: &[&str]) -> (Started, App
         asked: Asked::AnyWindow,
         at_ms: 0,
         from: None,
+        place: None,
     };
     let identity = AppIdentity {
         name: "Sample".into(),

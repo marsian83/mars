@@ -18,6 +18,7 @@ impl ActivationLaunch {
         desktop_id: &str,
         intent: Option<Intent>,
         from: Option<IconRect>,
+        place: Option<String>,
     ) -> Option<ActivationLaunch> {
         let started = Started {
             token: util::random_hex(),
@@ -27,6 +28,7 @@ impl ActivationLaunch {
             asked: asked_of(intent)?,
             at_ms: util::now_ms(),
             from,
+            place,
         };
         hub.tell(MODULE, STARTED, json!(started));
         Some(ActivationLaunch {
