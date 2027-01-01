@@ -108,6 +108,19 @@ Checks and measurements.
   question open, agreed, cancelled, failed, a slow plan), that a second press asks nothing twice,
   and the question's words. A CMake project of its own, for the reason `savedlook` is one.
 
+## Workspaces strip
+
+- `workspaces/workspacescheck.cpp` (run by `tools/check`): the real `Workspaces`, `PillEdges` and
+  `MarkHandover` over a real `RowModel`. In every frame of a switch, an interrupted one, a workspace
+  that comes or goes and a new text size, each label is in the middle of its slot, worked out again in
+  the check from the springs. How often a label is looked at does not grow with the frames. Its QML is compiled, as
+  in the installed shell: compiled bindings follow less than interpreted ones do.
+
+## Emoji table
+
+- `emojitable/emojitablecheck.cpp` (run by `tools/check`): the real `EmojiTable` and `EmojiLayout`: no
+  emoji becomes a property name (`qml/emoji/CONTEXT.md`), and a cell carries what the table knows.
+
 ## Row reveal
 
 - `rowreveal/rowrevealcheck.cpp` (run by `tools/check`): the real `SettingsPage`, `RowReveal`,

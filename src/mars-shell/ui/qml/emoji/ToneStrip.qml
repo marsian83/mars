@@ -26,7 +26,7 @@ Glass {
         x: strip.edge
         y: strip.edge
         Repeater {
-            model: strip.forCell ? [strip.forCell.key].concat(strip.panel.byBase[strip.forCell.key] ? strip.panel.byBase[strip.forCell.key].tones : strip.forCell.tones) : []
+            model: strip.forCell ? [strip.forCell.key].concat((strip.panel.byBase.get(strip.forCell.key) ?? strip.forCell).tones) : []
             Item {
                 id: toneCell
                 required property string modelData
