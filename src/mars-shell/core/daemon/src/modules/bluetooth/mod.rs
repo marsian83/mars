@@ -13,6 +13,8 @@ mod le_sides;
 mod nearby;
 pub(crate) mod products;
 mod soft_block;
+#[cfg(test)]
+mod two_adapters_tests;
 pub mod view;
 
 pub use controllers::Controllers;

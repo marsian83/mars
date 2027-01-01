@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::mem;
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -9,14 +10,21 @@ use super::products::{
     self, Catalogue, Category, NameMatches, Pictures, Recogniser, Remembered, Service, Twins,
     Wanted,
 };
-use super::view::{DEVICE, Dev, Read, Shown};
+use super::view::{ADAPTER, DEVICE, Dev, Read, Shown};
 use crate::util::objmgr::Objects;
 use crate::util::py;
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Pairing {
+    address: String,
+    adapter: String,
+}
 
 pub(super) struct Dressing {
     catalogue: &'static Catalogue,
     remembered: Remembered,
     remembered_file: PathBuf,
+    pairings: BTreeSet<Pairing>,
     names: NameMatches,
     twins: Twins,
     pictures: Pictures,
@@ -36,6 +44,7 @@ impl Dressing {
             catalogue,
             remembered,
             remembered_file,
+            pairings: BTreeSet::new(),
             names: NameMatches::default(),
             twins: Twins::default(),
             pictures,
@@ -78,9 +87,14 @@ impl Dressing {
 
     fn remember_paired(&mut self, devices: &[Dev], objs: Option<&Objects>) {
         let Some(objs) = objs else {
+            self.pairings.clear();
             return;
         };
-        let mut changed = self.remembered.keep_only(&paired_addresses(objs));
+        let before = mem::replace(&mut self.pairings, pairings(objs));
+        let mut changed = false;
+        for address in unpaired_since(&before, &self.pairings, objs) {
+            changed |= self.remembered.forget(address);
+        }
         for device in devices.iter().filter(|device| device.paired) {
             let Some(recognised) = device
                 .product
@@ -160,12 +174,35 @@ fn shown_by_kind(service: Option<&Service>, pictures: &Pictures, device: &Dev) -
     }
 }
 
-fn paired_addresses(objs: &Objects) -> BTreeSet<&str> {
+fn pairings(objs: &Objects) -> BTreeSet<Pairing> {
     objs.values()
         .filter_map(|ifaces| ifaces.get(DEVICE))
         .filter(|device| {
             py::truthy_opt(device.get("Paired")) || py::truthy_opt(device.get("Bonded"))
         })
-        .filter_map(|device| device.get("Address").and_then(Value::as_str))
+        .filter_map(|device| {
+            let text = |property: &str| device.get(property).and_then(Value::as_str);
+            Some(Pairing {
+                address: text("Address")?.to_string(),
+                adapter: text("Adapter")?.to_string(),
+            })
+        })
+        .collect()
+}
+
+fn unpaired_since<'b>(
+    before: &'b BTreeSet<Pairing>,
+    now: &BTreeSet<Pairing>,
+    objs: &Objects,
+) -> Vec<&'b str> {
+    let adapter_is_there = |pairing: &Pairing| {
+        objs.get(&pairing.adapter)
+            .is_some_and(|ifaces| ifaces.contains_key(ADAPTER))
+    };
+    before
+        .iter()
+        .filter(|pairing| adapter_is_there(pairing))
+        .map(|pairing| pairing.address.as_str())
+        .filter(|address| !now.iter().any(|pairing| pairing.address == *address))
         .collect()
 }

@@ -250,7 +250,8 @@ fn a_paired_device_keeps_the_product_it_was_paired_as() {
         headphones.product.map(|p| p.source),
         Some(Source::Remembered)
     );
-    assert!(remembered.keep_only(&["AA:00:00:00:00:01"].into_iter().collect()));
+    assert!(!remembered.forget("AA:00:00:00:00:01"));
+    assert!(remembered.forget("AA:00:00:00:00:09"));
     assert_eq!(remembered.art_folder("AA:00:00:00:00:09"), None);
 }
 

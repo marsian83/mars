@@ -153,7 +153,9 @@ A device's product, first match wins:
   Fast Pair model never hides a listed Samsung one. See Decoders below.
 - **Remembered**: `$XDG_STATE_HOME/mars/bluetooth-products.json`, address → product id, for paired
   devices recognised by their advert (a paired device stops sending the pairing advert). Entries go
-  when the address is no longer paired on any adapter.
+  when a device is unpaired while its adapter is there. An adapter that goes (a dongle pulled out,
+  bluetoothd restarting) takes its devices with it, and they come back paired. One unpaired while
+  core wasn't running keeps its entry: that looks the same.
 - **Model number** (model_number.rs): vendor and product from `Device1.Modalias` in index.json
   `keys.pid` (`usb:`) or `keys.btpid` (`bluetooth:`). BlueZ reads it from the device's own record, usually only once paired, so controllers,
   keyboards and mice, which send no pairing advert, get their product then. The vendor is a USB id or

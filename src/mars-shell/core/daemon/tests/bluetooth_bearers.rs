@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::{env, fs, process};
 
+use common::bluez::Adapter;
 use common::{Bus, BusKind, Core, LONG_WAIT, eventually, remove_dir_if_present, snap};
 use mars_core_proto::Role;
 use serde_json::{Value, json};
@@ -23,19 +24,6 @@ const SPEAKER_NAME_OVER_LE: &str = "Amp 40 [LE]";
 const AUDIO_SINK: &str = "0000110b-0000-1000-8000-00805f9b34fb";
 
 type Log = Arc<Mutex<Vec<String>>>;
-
-struct Adapter;
-#[zbus::interface(name = "org.bluez.Adapter1")]
-#[expect(
-    clippy::unused_self,
-    reason = "zbus serves a fake's methods and properties through &self"
-)]
-impl Adapter {
-    #[zbus(property)]
-    fn powered(&self) -> bool {
-        true
-    }
-}
 
 struct Speaker(Log);
 #[zbus::interface(name = "org.bluez.Device1")]

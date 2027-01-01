@@ -54,10 +54,7 @@ pub fn paired(objs: Option<&Objects>) -> Value {
     let Some(objs) = objs else {
         return json!({"available": false, "powered": false, "devices": []});
     };
-    let Some((_, adapter)) = objs
-        .iter()
-        .find_map(|(p, i)| i.get(ADAPTER).map(|a| (p, a)))
-    else {
+    let Some((_, adapter)) = adapter_in_use(objs) else {
         return json!({"available": false, "powered": false, "devices": []});
     };
     let devices: Vec<Value> = objs
@@ -185,6 +182,16 @@ pub(crate) struct Read {
     pub devices: Vec<Dev>,
 }
 
+fn adapter_in_use(objs: &Objects) -> Option<(&String, &Map<String, Value>)> {
+    let adapters = || {
+        objs.iter()
+            .filter_map(|(path, ifaces)| ifaces.get(ADAPTER).map(|adapter| (path, adapter)))
+    };
+    adapters()
+        .find(|(_, adapter)| py::truthy_opt(adapter.get("Powered")))
+        .or_else(|| adapters().next())
+}
+
 pub(super) fn read(objs: Option<&Objects>) -> Read {
     let mut s = Read {
         state: "nobluez".into(),
@@ -193,19 +200,10 @@ pub(super) fn read(objs: Option<&Objects>) -> Read {
         devices: vec![],
     };
     let Some(objs) = objs else { return s };
-    let adapters: Vec<(&String, &Map<String, Value>)> = objs
-        .iter()
-        .filter_map(|(p, i)| i.get(ADAPTER).map(|a| (p, a)))
-        .collect();
-    if adapters.is_empty() {
+    let Some((apath, a)) = adapter_in_use(objs) else {
         s.state = "noadapter".into();
         return s;
-    }
-    let (apath, a) = adapters
-        .iter()
-        .find(|(_, a)| py::truthy_opt(a.get("Powered")))
-        .copied()
-        .unwrap_or(adapters[0]);
+    };
     let power = s_of(a.get("PowerState")).unwrap_or_else(|| {
         if py::truthy_opt(a.get("Powered")) {
             "on".into()

@@ -78,10 +78,11 @@ const ENDINGS: &[(&str, Category)] = &[("buds", Category::Earbuds), ("pods", Cat
 
 #[must_use]
 pub(crate) fn worded(name: &str) -> Option<Category> {
+    let as_written = words(&name.to_lowercase());
     let words = words(name);
     let phrase = PHRASES
         .iter()
-        .filter(|(phrase, _)| holds(&words, phrase))
+        .filter(|(phrase, _)| holds(&words, phrase) || holds(&as_written, phrase))
         .max_by_key(|(phrase, _)| phrase.split(' ').count())
         .map(|(_, category)| *category);
     phrase.or_else(|| {

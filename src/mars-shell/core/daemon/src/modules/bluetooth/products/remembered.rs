@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -60,10 +60,7 @@ impl Remembered {
         true
     }
 
-    pub(crate) fn keep_only(&mut self, paired: &BTreeSet<&str>) -> bool {
-        let before = self.by_address.len();
-        self.by_address
-            .retain(|address, _| paired.contains(address.as_str()));
-        self.by_address.len() != before
+    pub(crate) fn forget(&mut self, address: &str) -> bool {
+        self.by_address.remove(address).is_some()
     }
 }

@@ -250,6 +250,7 @@ impl<'c> Watching<'c> {
             .find(|(_, ifaces)| ifaces.contains_key(MANAGER))
             .map(|(path, _)| path.clone());
         let Some(adapter) = adapter else {
+            self.registered_on = None;
             if !self.told_no_monitor && objs.values().any(|i| i.contains_key(view::ADAPTER)) {
                 log::info!(
                     "bluetooth-nearby: bluetoothd offers no advertisement monitor (it runs without --experimental), so no nearby cards"

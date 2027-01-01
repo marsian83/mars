@@ -86,6 +86,25 @@ fn a_longer_phrase_wins_over_a_word_in_it() {
 }
 
 #[test]
+fn a_capital_inside_a_word_splits_it_only_where_that_says_more() {
+    for (name, category) in [
+        ("Alice's iPhone", Category::Phone),
+        ("iPad", Category::Tablet),
+        ("MacBook Pro", Category::Computer),
+        ("HP LaserJet 400", Category::Printer),
+        ("DeskJet 2700", Category::Printer),
+        ("OfficeJet Pro", Category::Printer),
+        ("GoPro 1234", Category::Camera),
+        ("CarPlay 12", Category::Car),
+        ("PartyBox 110", Category::Speaker),
+        ("AirPods Max", Category::Headphones),
+    ] {
+        assert_eq!(worded(name), Some(category), "{name}");
+    }
+    assert_eq!(worded("Acme Go Pro"), None);
+}
+
+#[test]
 fn a_name_only_refines_a_type_code_of_its_own_family() {
     let headset = Some(Category::Audio);
     assert_eq!(likely(Some("Acme Buds"), headset), Some(Category::Earbuds));
