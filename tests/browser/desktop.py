@@ -1,5 +1,5 @@
 """The world a browser is tested in: a hidden Hyprland (src/hypr/plugins/shared/rig) with Mars's
-picture-in-picture rules, Zen with a new profile and this checkout's hook, a web server with the
+window rules, Zen with a new profile and this checkout's hook, a web server with the
 test pages, and a stand-in for mars-core. Nothing of the person's own is read or written."""
 
 import json
@@ -24,6 +24,7 @@ REPO = Path(__file__).resolve().parents[2]
 RIG = REPO / "src/hypr/plugins/shared/rig/rig"
 HOOK = REPO / "mars/.local/share/mars/browser"
 PLAYER_LUA = REPO / "hypr/.config/hypr/picture-in-picture.lua"
+POP_UPS_LUA = REPO / "hypr/.config/hypr/pop-ups.lua"
 ZEN = "/opt/zen-browser-bin/zen-bin"
 SCREEN = (1920, 1080)
 SHOTS = os.environ.get("BROWSER_TEST_SHOTS")
@@ -210,9 +211,10 @@ class Desktop:
         rules.write_text(f"local os = {{ getenv = function() return nil end }}\n{PLAYER_LUA.read_text()}\n"
                          "function mars_test_quiet() return by_itself ~= nil end"
                          .replace('os.getenv("HOME")', json.dumps(str(self.home))))
-        answer = self.rig("h", "eval", f"dofile({json.dumps(str(rules))})")
-        if answer != "ok":
-            raise RuntimeError(f"Hyprland didn't take the rules: {answer}")
+        for file in (rules, POP_UPS_LUA):
+            answer = self.rig("h", "eval", f"dofile({json.dumps(str(file))})")
+            if answer != "ok":
+                raise RuntimeError(f"Hyprland didn't take the rules in {file.name}: {answer}")
 
     def _make_videos(self) -> None:
         for name, size in (("wide", "1280x720"), ("wide-small", "640x360"), ("tall", "720x1280")):

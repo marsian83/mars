@@ -19,7 +19,7 @@
 //    (its id: where to download it) is installed once per profile; one removed later stays
 //    removed
 //  - features, in Zen only as well (features.sys.mjs): picture-in-picture fixes, sending to a
-//    device, scroll to top, pull to reload
+//    device, scroll to top, pull to reload, pop-ups that float and the rest in features/
 //
 // Asking a running browser: connect to $XDG_RUNTIME_DIR/mars-browser/<app>/<pid>.sock (app:
 // its name in lowercase, "zen", "firefox"...), write one line, read one line of JSON back.

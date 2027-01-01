@@ -13,3 +13,16 @@ export function askHyprland(words, listener) {
   asking.send(`eval ${words}`);
   return asking;
 }
+
+// heard(line) with each thing that happens there from now on, "name>>what"; closed() as for UnixSocket
+export function hearHyprland({ heard, closed }) {
+  let rest = "";
+  return new UnixSocket(runtimeFile("hypr", RUNNING, ".socket2.sock"), {
+    heard(text) {
+      const lines = (rest + text).split("\n");
+      rest = lines.pop();
+      lines.forEach(line => heard(line));
+    },
+    closed,
+  });
+}

@@ -16,6 +16,7 @@ Column {
         send_to_device: { title: "Send to device", sub: "Right-click to send links, images and text to your phone" },
         pull_to_reload: { title: "Pull to reload", sub: "Pull down at the top of a page" },
         finished_downloads: { title: "Download notifications", sub: "Open a file or show it in Files once it's downloaded" },
+        floating_pop_ups: { title: "Floating pop-ups", sub: "Sign-in and password manager windows open at their own size, in the middle" },
         sign_in_codes: { title: "Sign-in codes", sub: "Codes from your mail and messages, offered where a site asks for one" },
         copy_image_text: { title: "Copy text from images", sub: "Right-click an image to copy the words in it" },
         web_apps: { title: "Websites as apps", sub: "Right-click a tab or page to install its site as an app" },

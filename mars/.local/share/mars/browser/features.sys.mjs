@@ -15,6 +15,7 @@
 const FILES = {
   copy_image_text: "copy-image-text.sys.mjs",
   finished_downloads: "finished-downloads.sys.mjs",
+  floating_pop_ups: "floating-pop-ups.sys.mjs",
   picture_in_picture: "picture-in-picture.sys.mjs",
   automatic_picture_in_picture: "automatic-picture-in-picture.sys.mjs",
   pull_to_reload: "pull-to-reload.sys.mjs",

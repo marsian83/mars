@@ -1147,6 +1147,130 @@ class WebAppsAlone(unittest.TestCase):
         self.assertEqual(classes(), ["zen", launcher.stem], "and there is still one")
 
 
+class FloatingPopUps(unittest.TestCase):
+    """A page opens its pop-ups here, and a small add-on does as a password manager's does."""
+
+    ADD_ON = "pop-ups@test.mars"
+
+    def setUp(self):
+        self.addCleanup(self.close_all)
+        self.sign_in = desktop.page("sign-in.html", "<h1>Sign in</h1>")
+        browser.open(desktop.page("shop.html", "<h1>A shop</h1>"))
+        self.before = {window["address"] for window in desktop.windows()}
+
+    @staticmethod
+    def close_all():
+        browser.browser("""
+            for (const other of Services.wm.getEnumerator("navigator:browser")) {
+                if (other !== window) other.close();
+            }
+        """)
+        eventually(lambda: len(desktop.windows()) == 1, "the others closed")
+
+    def opened(self, title):
+        """The new window, once it has its page's title and stands still."""
+        def still():
+            found = [window for window in desktop.windows() if window["address"] not in self.before]
+            if not found or title not in found[0]["title"]:
+                return None
+            time.sleep(0.5)
+            return found[0] if desktop.windows().count(found[0]) else None
+
+        return eventually(still, f"a window with {title}")
+
+    def open_from_page(self, features, address=None):
+        browser.page("window.wrappedJSObject.open(arguments[0], '_blank', arguments[1]);", address or self.sign_in, features)
+
+    def assert_in_the_middle(self, window, size):
+        self.assertTrue(window["floating"])
+        self.assertEqual(window["size"], size)
+        middle = [at + length / 2 for at, length in zip(window["at"], window["size"], strict=True)]
+        for where, screen in zip(middle, SCREEN, strict=True):
+            self.assertAlmostEqual(where, screen / 2, delta=2)
+
+    def toolbar_height(self):
+        """What the browser adds over a page's own height."""
+        return browser.browser("""
+            const popUp = [...Services.wm.getEnumerator("navigator:browser")].find(other => other !== window);
+            return popUp.outerHeight - popUp.gBrowser.selectedBrowser.getBoundingClientRect().height;
+        """)
+
+    def test_a_sites_floats_at_the_size_it_asks_for(self):
+        self.open_from_page("width=480,height=640")
+        window = self.opened("sign-in")
+        self.assert_in_the_middle(window, [480, 640 + round(self.toolbar_height())])
+        self.assertTrue(window["title"].startswith("sign-in.html"), window["title"])
+        desktop.shot("pop-up-of-a-site")
+
+    def test_one_with_no_page_yet_doesnt_show_its_size_as_its_title(self):
+        self.open_from_page("width=480,height=640", "about:blank")
+        window = self.opened("")
+        self.assertRegex(window["initialTitle"], r"^Pop-up 480x\d+$")
+        eventually(lambda: "480x" not in desktop.windows()[-1]["title"], "the browser's own title")
+
+    def test_an_add_ons_floats_at_the_size_it_asks_for(self):
+        folder = desktop.folder / "add-on"
+        folder.mkdir(exist_ok=True)
+        (folder / "manifest.json").write_text(json.dumps({
+            "manifest_version": 2, "name": "Passwords", "version": "1", "background": {"scripts": ["open.js"]},
+            "browser_specific_settings": {"gecko": {"id": self.ADD_ON}},
+        }))  # fmt: skip
+        (folder / "vault.html").write_text("<!doctype html><title>Vault</title><h1>Unlock</h1>")
+        (folder / "open.js").write_text(
+            "browser.windows.create({ url: 'vault.html', type: 'popup', width: 380, height: 630, left: 900, top: 80 });"
+        )
+        browser.call("Addon:Install", {"path": str(folder), "temporary": True})
+        self.addCleanup(browser.call, "Addon:Uninstall", {"id": self.ADD_ON})
+        self.assert_in_the_middle(self.opened("Vault"), [380, 630])
+        desktop.shot("pop-up-of-an-add-on")
+
+    def test_one_too_big_for_the_screen_stays_on_it(self):
+        self.open_from_page("width=3000,height=2000")
+        window = self.opened("sign-in")
+        self.assertTrue(window["floating"])
+        for at, length, screen in zip(window["at"], window["size"], SCREEN, strict=True):
+            self.assertGreaterEqual(at, 0)
+            self.assertLessEqual(at + length, screen)
+
+    def test_one_the_browser_is_done_with_before_it_is_on_the_screen(self):
+        """As on a busy computer, where GTK gets to send the window off only later."""
+        browser.browser("""
+            const watch = (shown, topic) => {
+                Services.obs.removeObserver(watch, topic);
+                const popUp = shown.QueryInterface(Ci.nsIInterfaceRequestor).getInterface(Ci.nsIDOMWindow);
+                Services.obs.notifyObservers(popUp, "browser-delayed-startup-finished");
+            };
+            Services.obs.addObserver(watch, "xul-window-visible");
+        """)
+        self.open_from_page("width=480,height=640")
+        window = self.opened("sign-in")
+        self.assert_in_the_middle(window, [480, 640 + round(self.toolbar_height())])
+
+    def test_two_of_one_size_at_once(self):
+        for _ in range(2):
+            self.open_from_page("width=480,height=640")
+
+        def both():
+            found = [window for window in desktop.windows() if "sign-in" in window["title"]]
+            return found if len(found) == 2 else None
+
+        self.assertEqual([window["floating"] for window in eventually(both, "both have their titles")], [True, True])
+
+    def test_a_window_of_its_own_is_as_ever(self):
+        browser.browser("OpenBrowserWindow();")
+        window = self.opened("Zen Browser")
+        self.assertEqual(window["initialTitle"], "Zen Browser")
+        self.assertFalse(window["floating"])
+
+    def test_switched_off_they_are_as_ever(self):
+        choices = desktop.folder / "choices.json"
+        self.addCleanup(lambda: (choices.write_text("{}"), browser.browser(APPLY_CHOICES, str(choices))))
+        choices.write_text(json.dumps({"floating_pop_ups": False}))
+        browser.browser(APPLY_CHOICES, str(choices))
+        self.open_from_page("width=480,height=640")
+        self.assertFalse(self.opened("sign-in")["floating"])
+
+
 class WholePage(unittest.TestCase):
     # red at the top, green in the middle, blue at the end, under a bar that stays
     LONG = """<body style='margin:0'><div style='position:fixed;top:0;left:0;right:0;height:50px;background:#000'></div>

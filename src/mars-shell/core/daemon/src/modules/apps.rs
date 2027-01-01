@@ -40,12 +40,13 @@ const BROWSER_SWITCHES: [&str; 3] = [FOLLOW_THEME, TRANSLUCENT, SITES];
 const SITE: &str = "site";
 const FEATURE: &str = "feature";
 const FEATURES_BROWSER: &str = "zen-browser";
-const BROWSER_FEATURE_IDS: [&str; 9] = [
+const BROWSER_FEATURE_IDS: [&str; 10] = [
     "picture_in_picture",
     "automatic_picture_in_picture",
     "pull_to_reload",
     "send_to_device",
     "finished_downloads",
+    "floating_pop_ups",
     "sign_in_codes",
     "copy_image_text",
     "web_apps",
