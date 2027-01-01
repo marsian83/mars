@@ -19,11 +19,16 @@ Popover {
                 claude.close()
                 return
             }
-            if (ok) {
-                claude.missed = session.id
-                missedTimer.restart()
-            }
+            if (ok)
+                claude.couldNotOpen(session.id)
         })
+    }
+    function couldNotOpen(id: string): void {
+        missed = id
+        missedTimer.restart()
+    }
+    function resume(folder: string, chat: var): void {
+        ext.call("remote_resume", { folder: folder, id: chat.id }, ok => ok ? claude.close() : claude.couldNotOpen(chat.id))
     }
     function markSeen(ids: var): void {
         ext.call("mark_seen", { ids: ids })
@@ -227,7 +232,14 @@ Popover {
             Page {
                 name: "remote"
                 title: "Remote Control"
-                RemotePage { control: claude.remoteData; ext: ext }
+                RemotePage {
+                    control: claude.remoteData
+                    ext: ext
+                    sessions: claude.sessionList
+                    missed: claude.missed
+                    onSessionPicked: session => claude.jumpTo(session)
+                    onChatPicked: (folder, chat) => claude.resume(folder, chat)
+                }
             }
             Page {
                 name: "usage"

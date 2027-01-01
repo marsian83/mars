@@ -7,8 +7,14 @@ Column {
 
     required property var control
     required property Extension ext
+    required property var sessions
+    required property string missed
+    property string opened: ""
     readonly property var notice: control.notice ?? null
     readonly property var folders: control.folders ?? []
+
+    signal sessionPicked(var session)
+    signal chatPicked(string folder, var chat)
 
     width: parent ? parent.width : implicitWidth
     spacing: Kit.tokens.gap
@@ -45,36 +51,17 @@ Column {
             width: parent.width
             Repeater {
                 model: remote.folders
-                SettingsRow {
-                    id: row
+                RemoteFolder {
                     required property var modelData
                     objectName: "claude.remote." + modelData.title
-                    size: "tall"
-                    indent: true
-                    lead: Kit.tokens.glyphFolder
-                    title: modelData.title
-                    tip: modelData.tip
-                    sub: modelData.sub
-                    subTone: modelData.tone
-                    subDot: modelData.ready ? "on" : ""
-                    trail: modelData.switches ? power : modelData.trusts ? trust : null
-                    Component {
-                        id: power
-                        Switch {
-                            objectName: row.objectName + ".switch"
-                            checked: row.modelData.on
-                            act: (on, done) => remote.ext.call("remote_switch", { folder: row.modelData.folder, on: on }, (ok, r) => done(ok, r))
-                        }
-                    }
-                    Component {
-                        id: trust
-                        PillButton {
-                            objectName: row.objectName + ".trust"
-                            text: "Trust…"
-                            tip: "Claude asks you in a terminal"
-                            onClicked: remote.ext.call("remote_trust", { folder: row.modelData.folder })
-                        }
-                    }
+                    place: modelData
+                    sessions: remote.sessions
+                    ext: remote.ext
+                    missed: remote.missed
+                    expanded: remote.opened === modelData.folder
+                    onClicked: remote.opened = expanded ? "" : modelData.folder
+                    onSessionPicked: session => remote.sessionPicked(session)
+                    onChatPicked: chat => remote.chatPicked(modelData.folder, chat)
                 }
             }
         }

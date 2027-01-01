@@ -15,6 +15,8 @@ commands `ext.call`.
   shown on hover. A right click jumps to the session at the top.
 - `RemotePage.qml` and `UsagePage.qml` are the panel's two subpages. Every word that depends on
   state comes from the program; the pages hold only the fixed ones.
+- `RemoteFolder.qml` is a folder's row on the Remote Control page. It opens on its chats: the running ones
+  from `sessions`, then the saved ones, asked for as it opens and again when a running one comes or goes.
 - The bar item also shows the percentage of the highest limit once the program publishes it (`usage.bar`),
   and a red Clawd while signed out, even with no session.
 - The panel never sends `later` on open: the program sees `ext.claude.panel` shown.
