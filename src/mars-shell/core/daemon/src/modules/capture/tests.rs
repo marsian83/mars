@@ -190,6 +190,17 @@ fn a_taken_screenshot_is_told_by_how_it_was_kept_and_a_whole_path() {
     let copied = Shot::said(&["taken", "copied", "/tmp/a b.png"]);
     assert!(saved.is_some() && copied.is_some());
     assert_ne!(saved, copied);
+    let whatever_is_said_of_its_window = [
+        &["12", "A%20page", "3,4"][..],
+        &["12", "A%20page"],
+        &["12", ""],
+        &["12"],
+        &["-1", "A%20page"],
+    ];
+    for window in whatever_is_said_of_its_window {
+        let words = [&["taken", "saved", "/tmp/a.png"], window].concat();
+        assert!(Shot::said(&words).is_some(), "{window:?}");
+    }
     for wrong in [
         &["taken", "saved", "a.png"][..],
         &["taken", "saved"],

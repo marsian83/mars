@@ -3925,8 +3925,12 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   (`mars-screenshot`), `capture.record {clipboard: b}` (`mars-toggle-screen-record`: starts a
   recording, or stops the one going), `capture.pick_color` (`hyprpicker -a`, or closes the one
   open). Front door: `screenshot [AREA] [--clipboard]`, `record [--clipboard]`, `pick-color`.
-- Front door `send capture taken saved|copied PATH`: `mars-screenshot` took one. Posts its
-  notification; a click on it opens the picture in the default app (`spawn.open`).
+- Front door `send capture taken saved|copied PATH [PID TITLE [X,Y]]`: `mars-screenshot` took one. Posts its
+  notification; a click on it opens the picture in the default app (`spawn.open`). `PID TITLE X,Y`: the window
+  it is of, the start of its title as in a URL, and where in it the middle of the picture is. When that shows a web page that goes on, the note has "Full Page".
+- `capture.whole_page {browser: pid, page: n}` -> `{}` at once: takes the whole of the page the browser
+  gave that number (`share/mars/browser/features/whole-page.sys.mjs`) and tells of it as of any screenshot,
+  or of why not. `not_found` for a process that isn't a browser with our hook. Acting.
 - `capture.shot {output, path}` -> `{}` once grim has written the PPM: Lens's shot. Only core's
   own modules (hub.ask) may; a client gets `denied`.
 

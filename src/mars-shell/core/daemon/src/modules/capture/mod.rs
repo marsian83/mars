@@ -7,6 +7,7 @@ mod shot_notes;
 mod tests;
 mod tools;
 mod viewer;
+mod web_page;
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -33,8 +34,9 @@ use board::{Board, EntryId};
 use event::CaptureEvent;
 use own::OwnProcesses;
 use session::{Session, SessionId};
-use shot_notes::{Shot, ShotNotes};
+use shot_notes::{Shot, ShotNotes, Taken};
 use tools::Tool;
+use web_page::WebPage;
 
 pub const TOPIC: &str = "capture";
 const LIST: &str = "local space = hl.plugin and hl.plugin.mars_capture \
@@ -61,12 +63,14 @@ impl Module for Capture {
             let (sender, mut events) = mpsc::unbounded_channel();
             ctx.spawn(event::watch(sender));
             let (ended, mut endings) = mpsc::unbounded_channel();
-            let mut watcher = Watcher::new(ended);
+            let (taken, mut shots) = mpsc::unbounded_channel();
+            let mut watcher = Watcher::new(ended, taken);
             ctx.state(TOPIC, watcher.view());
             loop {
                 tokio::select! {
                     Some(event) = events.recv() => watcher.take(event).await,
                     Some(process) = endings.recv() => watcher.ended(process),
+                    Some(taken) = shots.recv() => watcher.shot_notes.post(&ctx, taken).await,
                     () = sleep_until(watcher.board.next_deadline()) => {
                         watcher.board.expire(Instant::now());
                     }
@@ -119,7 +123,7 @@ struct Picker {
 }
 
 impl Watcher {
-    fn new(ended: UnboundedSender<Ancestor>) -> Watcher {
+    fn new(ended: UnboundedSender<Ancestor>, taken: UnboundedSender<Taken>) -> Watcher {
         Watcher {
             board: Board::default(),
             sites: BrowserSites::new(Device::Screen),
@@ -128,7 +132,7 @@ impl Watcher {
             unanswered: None,
             own: OwnProcesses::default(),
             picker: None,
-            shot_notes: ShotNotes::default(),
+            shot_notes: ShotNotes::new(taken),
             ended,
         }
     }
@@ -225,6 +229,10 @@ impl Watcher {
                 self.shot_notes.answered(ctx, &cmd.args);
                 cmd.reply.ok(json!({}));
             }
+            "capture.whole_page" => {
+                let answer = self.whole_page(ctx, &cmd.args).await;
+                cmd.reply.send(answer);
+            }
             "capture.front" => self.front(ctx, &cmd.args).await,
             "capture.screenshot" | "capture.record" | "capture.pick_color" => {
                 let answer = match Tool::asked(&cmd.verb, &cmd.args) {
@@ -239,6 +247,23 @@ impl Watcher {
         }
     }
 
+    async fn whole_page(&self, ctx: &Ctx, args: &Value) -> Result<Value, CmdError> {
+        ctx.acting()?;
+        let browser = args["browser"]
+            .as_u64()
+            .and_then(|pid| u32::try_from(pid).ok());
+        let (Some(browser), Some(number)) = (browser, args["page"].as_u64()) else {
+            return Err(CmdError::bad_request(
+                "capture.whole_page needs {browser, page}".into(),
+            ));
+        };
+        let page = WebPage::of(browser, number)
+            .await
+            .ok_or_else(|| CmdError::not_found(format!("no browser {browser}")))?;
+        self.shot_notes.take_page(ctx, page);
+        Ok(json!({}))
+    }
+
     async fn front(&mut self, ctx: &Ctx, args: &Value) {
         let words: Vec<&str> = args
             .get("words")
@@ -246,7 +271,7 @@ impl Watcher {
             .map(|words| words.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
         if let Some(shot) = Shot::said(&words) {
-            return self.shot_notes.post(ctx, shot).await;
+            return self.shot_notes.look_into(ctx, shot);
         }
         let Some(tool) = Tool::said(&words) else {
             return log::info!("front door: no capture tool {}", words.join(" "));

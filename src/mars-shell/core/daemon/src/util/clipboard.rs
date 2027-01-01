@@ -1,4 +1,5 @@
 use std::io;
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -36,16 +37,27 @@ pub async fn copy_bytes(mime: Option<&str>, bytes: &[u8]) -> Result<(), CopyErro
     finish(command, bytes).await
 }
 
-async fn finish(mut command: Command, input: &[u8]) -> Result<(), CopyError> {
+pub async fn copy_file(mime: &str, file: &Path) -> Result<(), CopyError> {
+    let file = tokio::fs::File::open(file).await?.into_std().await;
+    let mut command = Command::new(WL_COPY);
+    command.args(["--type", mime]);
+    run(command, Stdio::from(file), None).await
+}
+
+async fn finish(command: Command, input: &[u8]) -> Result<(), CopyError> {
+    run(command, Stdio::piped(), Some(input)).await
+}
+
+async fn run(mut command: Command, stdin: Stdio, input: Option<&[u8]>) -> Result<(), CopyError> {
     let mut child = command
         .env_remove("LD_PRELOAD")
-        .stdin(Stdio::piped())
+        .stdin(stdin)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()?;
     let copied = async {
-        if let Some(mut stdin) = child.stdin.take() {
+        if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
             stdin.write_all(input).await?;
         }
         child.wait().await

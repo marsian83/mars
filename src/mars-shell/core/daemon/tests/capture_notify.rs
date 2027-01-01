@@ -7,6 +7,7 @@ pub mod common;
 
 use std::collections::HashMap;
 use std::fs;
+use std::os::unix::net::UnixDatagram;
 use std::process;
 use std::time::{Duration, Instant};
 
@@ -248,4 +249,113 @@ fn started(pid: u32) -> u64 {
         .unwrap()
         .parse()
         .unwrap()
+}
+
+const PICTURE: &[u8] = b"a picture";
+
+struct Browser {
+    asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl Browser {
+    fn serving(runtime: &std::path::Path) -> Browser {
+        let folder = runtime.join("mars-browser/zen");
+        fs::create_dir_all(&folder).unwrap();
+        let door =
+            std::os::unix::net::UnixListener::bind(folder.join(format!("{}.sock", process::id())))
+                .unwrap();
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let heard = std::sync::Arc::clone(&asked);
+        std::thread::spawn(move || {
+            for stream in door.incoming() {
+                answer(stream.unwrap(), &heard);
+            }
+        });
+        Browser { asked }
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+fn answer(mut stream: std::os::unix::net::UnixStream, heard: &std::sync::Mutex<Vec<String>>) {
+    use std::io::{BufRead, BufReader, Write};
+    let mut request = String::new();
+    BufReader::new(&stream).read_line(&mut request).unwrap();
+    let words: Vec<&str> = request.split_whitespace().collect();
+    let said = match words[..] {
+        ["long-page", "A%20long%20page", "3,4"] => json!({"page": 7}),
+        ["long-page", ..] => json!({"page": null}),
+        ["whole-page", "7", uri] => {
+            fs::write(uri.strip_prefix("file://").unwrap(), PICTURE).unwrap();
+            json!({"ok": true})
+        }
+        _ => json!({"ok": false, "why": "The page was closed"}),
+    };
+    heard.lock().unwrap().push(request.trim().to_string());
+    writeln!(stream, "{said}").unwrap();
+}
+
+#[test]
+fn a_screenshot_of_a_long_page_offers_the_rest_and_puts_it_beside_the_first() {
+    let mut meeting = Meeting::new("long-page");
+    let runtime = meeting.desk.root.join("run");
+    let browser = Browser::serving(&runtime);
+    let pid = process::id().to_string();
+    let shot = meeting.desk.root.join("first.png");
+    let shot = shot.to_str().unwrap();
+    let taken = |title: &str| {
+        let words = [
+            "send",
+            "capture",
+            "taken",
+            "saved",
+            shot,
+            pid.as_str(),
+            title,
+            "3,4",
+        ];
+        UnixDatagram::unbound()
+            .unwrap()
+            .send_to(words.join("\0").as_bytes(), meeting.core.front())
+            .unwrap();
+    };
+    taken("");
+    eventually(SOON, || meeting.shown().len() == 1);
+    taken("A%20long%20page");
+    eventually(SOON, || meeting.shown().len() == 2);
+    let listed = snap(&meeting.core.socket(), "notify.list");
+    let actions: Vec<&Value> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| &note["actions"])
+        .collect();
+    assert_eq!(
+        actions,
+        [&json!([["whole_page", "Full Page"]]), &json!([])],
+        "the newest first"
+    );
+    let id = listed[0]["id"].clone();
+    meeting.says("notify.invoke", json!({"id": id, "key": "whole_page"}));
+    let beside = || -> Vec<String> {
+        fs::read_dir(&meeting.desk.root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().into_string().unwrap())
+            .filter(|name| name.ends_with("_screenshot.png"))
+            .collect()
+    };
+    eventually(SOON, || beside().len() == 1);
+    assert_eq!(
+        fs::read(meeting.desk.root.join(&beside()[0])).unwrap(),
+        PICTURE
+    );
+    assert!(
+        browser
+            .asked()
+            .iter()
+            .any(|asked| asked.starts_with("whole-page 7 "))
+    );
 }

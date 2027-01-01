@@ -92,5 +92,11 @@ PipeWire can and cannot say is here; the guarantee and its limits are in
 - `mars-screenshot` hands its notification to this module (`send capture taken`), which posts it
   with a click that opens the picture. `notify-send -A` would have to stay running until each
   note is dismissed.
+- `mars-screenshot` also says which window the picture is of (the one in front at the middle of the
+  area), by its process and title. When that is a browser with our hook and its page goes on past the
+  screen, the note offers "Full Page" (`web_page.rs`). The browser gives the page's number then, so it is that
+  page that is drawn later, whatever tab is in front by then. A page is drawn after the one before is done, as each takes
+  up to 200 MB in the browser. The browser writes the picture, core does the rest as
+  for any other: beside the first one, copied, with a note.
 - A clipboard shot is kept under its own name in `~/.cache/mars/screenshots` (`cleanup.toml`
   clears it), so an older note still opens its own picture.
