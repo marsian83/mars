@@ -200,3 +200,18 @@ fn while_one_batch_is_open_the_next_takes_half_of_what_it_leaves() {
     drop(beside_it);
     assert_eq!(room.for_batch_of(1_000).items(), 128);
 }
+
+#[test]
+fn an_item_whose_info_file_is_gone_goes_back_without_an_error() {
+    let scratch = Scratch::new("no-info");
+    let top = scratch.0.join("top");
+    let item = scratch.file("top/report.txt");
+    let usable = usable_in(TrashPlace::Drive { top: top.clone() }, &item).unwrap();
+    let trashed = trash::trashed(&item, &usable).unwrap();
+    assert!(!item.exists());
+    fs::remove_file(own_drive_trash(&top).join("info/report.txt.trashinfo")).unwrap();
+
+    trash::restored(&trashed).unwrap();
+
+    assert_eq!(fs::read(&item).unwrap(), item.to_string_lossy().as_bytes());
+}

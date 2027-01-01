@@ -1113,6 +1113,19 @@ fn a_chosen_terminal_goes_first_and_the_other_lines_stay() {
 }
 
 #[test]
+fn choosing_a_terminal_keeps_a_line_that_is_not_text() {
+    let world = World::new("terminal-bytes");
+    world.app("foot.desktop", "Categories=TerminalEmulator;");
+    let list = world.config_list("xdg-terminals.list");
+    fs::write(&list, b"# caf\xe9\nfoot.desktop\nkitty.desktop\n").unwrap();
+    world.read().set_role("terminal", "foot.desktop").unwrap();
+    assert_eq!(
+        fs::read(&list).unwrap(),
+        b"foot.desktop\n# caf\xe9\nkitty.desktop\n"
+    );
+}
+
+#[test]
 fn a_burst_of_changes_publishes_once_it_is_quiet_or_has_waited_the_longest() {
     let start = Instant::now();
     let mut settling = Settling::default();

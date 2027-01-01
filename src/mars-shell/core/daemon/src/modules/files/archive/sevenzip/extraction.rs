@@ -8,7 +8,7 @@ use rustix::process::{Resource, Rlimit};
 use serde_json::{Value, json};
 
 use super::super::child::{Picks, Refusal, refusal};
-use super::WORK_FOLDER;
+use super::WorkFolder;
 use super::running::{each_entry_under, run_unpacking};
 
 pub(in super::super) fn extracted(
@@ -26,12 +26,12 @@ pub(in super::super) fn extracted(
         },
     )
     .map_err(|error| refusal("failed", error.to_string()))?;
-    let work = Path::new(WORK_FOLDER);
-    let outcome = unpacked_and_moved(archive, password, picks, limit, noted);
-    match fs::remove_dir_all(work) {
+    let work = WorkFolder::new(limit);
+    let outcome = unpacked_and_moved(archive, password, picks, &work, noted);
+    match fs::remove_dir_all(&work.path) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => log::debug!("archives: {WORK_FOLDER} stays: {error}"),
+        Err(error) => log::debug!("archives: {} stays: {error}", work.path.display()),
     }
     outcome
 }
@@ -40,10 +40,10 @@ fn unpacked_and_moved(
     archive: &Path,
     password: &str,
     picks: &Picks,
-    limit: u64,
+    work: &WorkFolder,
     noted: &mut dyn FnMut(f64),
 ) -> Result<Value, Refusal> {
-    let out = format!("-o{WORK_FOLDER}");
+    let out = format!("-o{}", work.path.display());
     let mut args: Vec<&OsStr> = [
         "x",
         "-bsp1",
@@ -59,8 +59,8 @@ fn unpacked_and_moved(
     .collect();
     args.push(archive.as_os_str());
     args.extend(picks.inner.iter().map(OsStr::new));
-    run_unpacking(&args, password, limit, noted)?;
-    let work = PathBuf::from(WORK_FOLDER);
+    run_unpacking(&args, password, work, noted)?;
+    let work = &work.path;
     let moves: Vec<(PathBuf, PathBuf)> = if picks.inner.is_empty() {
         let from = work.join(&picks.strip);
         fs::read_dir(&from)?
@@ -94,7 +94,7 @@ fn unpacked_and_moved(
         landed.push(to);
         entries += 1;
     }
-    let unpacking = std::env::current_dir()?.join(WORK_FOLDER);
+    let unpacking = std::env::current_dir()?.join(work);
     for landing in &landed {
         links_restored(landing, &unpacking)?;
     }

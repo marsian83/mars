@@ -153,7 +153,8 @@ impl Search<'_> {
         let Some(real) = self.disk.real_path(path) else {
             return;
         };
-        self.texts.extend(text_of(&real, LARGEST_TEXT));
+        self.texts
+            .extend(text_of(&real, LARGEST_TEXT).map(with_plain_spaces));
         if real != path {
             self.texts.push(real.as_os_str().as_bytes().to_vec());
         }
@@ -192,10 +193,28 @@ fn servers_in(settings: &Value, texts: &mut Vec<Vec<u8>>) {
     };
     for (name, inside) in settings {
         if name == ITS_SERVERS {
-            texts.push(inside.to_string().into_bytes());
+            words_in(inside, texts);
         } else {
             servers_in(inside, texts);
         }
+    }
+}
+
+fn words_in(settings: &Value, texts: &mut Vec<Vec<u8>>) {
+    match settings {
+        Value::String(word) => texts.push(with_plain_spaces(word.clone().into_bytes())),
+        Value::Array(several) => {
+            for inside in several {
+                words_in(inside, texts);
+            }
+        }
+        Value::Object(named) => {
+            for (name, inside) in named {
+                texts.push(name.clone().into_bytes());
+                words_in(inside, texts);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
 }
 
@@ -207,7 +226,7 @@ fn text_of(path: &Path, largest: u64) -> Option<Vec<u8>> {
     let mut text = Vec::new();
     let file = File::open(path).ok()?;
     file.take(largest).read_to_end(&mut text).ok()?;
-    (!text.contains(&0)).then(|| with_plain_spaces(text))
+    (!text.contains(&0)).then_some(text)
 }
 
 fn with_plain_spaces(text: Vec<u8>) -> Vec<u8> {

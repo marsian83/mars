@@ -103,19 +103,21 @@ pub(super) fn choose(search: &SearchPath, entry: &Entry) -> Result<(), CmdError>
         let kept = KeptLines::read(&path)
             .map_err(|error| list_failed(&path, &error))?
             .unwrap_or_default();
-        let mut text = format!("{line}\n");
+        let mut text = format!("{line}\n").into_bytes();
         for kept_line in kept.lines().iter().filter(|old| !names(old, &entry.id)) {
-            text.push_str(kept_line);
-            text.push('\n');
+            text.extend_from_slice(kept_line);
+            text.push(b'\n');
         }
-        write_atomically(&path, text.as_bytes(), Link::WriteTarget)
+        write_atomically(&path, &text, Link::WriteTarget)
             .map_err(|error| list_failed(&path, &error))?;
     }
     Ok(())
 }
 
-fn names(line: &str, id: &str) -> bool {
-    let line = line.trim();
+fn names(line: &[u8], id: &str) -> bool {
+    let Ok(line) = str::from_utf8(line).map(str::trim) else {
+        return false;
+    };
     line == id
         || line
             .strip_prefix(id)

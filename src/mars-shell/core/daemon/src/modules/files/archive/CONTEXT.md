@@ -63,6 +63,11 @@ refused entries are counted (`refused`), the rest go on. Paths are rewritten rel
 the target folder by our own name rules first. Symlinks are written as links. Modes are
 kept without setuid/setgid (no `EXTRACT_PERM`), times are kept.
 
+A tar stores a hard link as a name without contents, and the listing shows it as a file. When
+the picks leave out the file it links to, the archive is read a second time: the contents land
+under the first picked link's name and the other links are made to that one. A link whose file
+can't be found counts in `lost_links`.
+
 Bomb guard: an entry stops past its declared size; the whole extraction stops past
 `unpack::bomb_limit` (1000x the archive's size), the one limit `files.unpack` and extract
 jobs both pass: `bomb`.
@@ -114,12 +119,12 @@ jobs both pass: `bomb`.
   (neither encrypted headers nor content). Those go to the `7z` tool (`sevenzip.rs`), chosen by
   the file's 7z signature, only once a password is known. The tool's listing (`l -slt`, run with
   `TZ=UTC0` so times read as UTC) turns a newline in a name into `_`; that loss is accepted for
-  this one case. Its extraction lands in `.unpacking` and the picks are moved out; `.unpacking`
-  is removed on every exit. Bomb guard: `RLIMIT_FSIZE` caps each file (the tool dies of
-  `SIGXFSZ`), and a watcher thread sums the bytes under `.unpacking` every 250 ms while `7z`
+  this one case. Its extraction lands in `.unpacking-HEX` (random, so no entry can have the
+  name) and the picks are moved out; that folder is removed on every exit. Bomb guard: `RLIMIT_FSIZE` caps each file (the tool dies of
+  `SIGXFSZ`), and a watcher thread sums the bytes under it every 250 ms while `7z`
   runs (and once after; a walk that takes long spaces the next one out to 4x its time; an
   unreadable folder is skipped) and kills it past the limit: `bomb` either way. `7z` rewrites a stored
-  absolute link `/etc` to `<into>/.unpacking/etc`; links are put back to the stored target
+  absolute link `/etc` to `<into>/.unpacking-HEX/etc`; links are put back to the stored target
   after the moves, at their landing places, so a move never resolves through a restored link. `7z` runs with `stop_with_core`.
 - The password reaches the child in the call's arguments (the helper's pipe) and `7z` on its
   stdin, never a command line: `/proc/PID/cmdline` is readable by every user here.

@@ -18,7 +18,6 @@ const NVME: &str = "org.freedesktop.UDisks2.NVMe.Controller";
 const BLOCK: &str = "org.freedesktop.UDisks2.Block";
 const READ_WITHIN: Duration = Duration::from_secs(10);
 const ONE_DRIVE_WITHIN: Duration = Duration::from_secs(3);
-const NOT_RUNNING: [&str; 2] = ["ServiceUnknown", "NameHasNoOwner"];
 const NO_FLAGS: u32 = 0;
 const ONLY_HOT: &str = "temperature";
 const WHOLE_SPARE: u64 = 100;
@@ -35,11 +34,6 @@ pub(super) async fn read(reach: Reach) -> Result<Vec<Drive>, CallError> {
     time::timeout(READ_WITHIN, drives_read(reach))
         .await
         .unwrap_or(Err(CallError::TimedOut(READ_WITHIN)))
-}
-
-#[must_use]
-pub(super) fn is_not_running(error: &CallError) -> bool {
-    NOT_RUNNING.contains(&error.short_name())
 }
 
 async fn drives_read(reach: Reach) -> Result<Vec<Drive>, CallError> {

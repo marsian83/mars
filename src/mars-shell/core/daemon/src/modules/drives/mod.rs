@@ -20,12 +20,14 @@ use futures_util::StreamExt;
 use mars_core_proto::Kind;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::sync::watch;
 use tokio::time::Instant;
 use zbus::{Connection, MatchRule, MessageStream};
 
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, DEFAULT_COMMAND_TIMEOUT, Module};
 use crate::options::Profile;
+use crate::util::news::News;
 use crate::util::objmgr::{self, Update};
 use crate::util::{send_if_listening, sleep_until};
 use acting::{Asking, Verb};
@@ -35,7 +37,7 @@ use free_space::FreeSpace;
 use row::Row;
 use servers::{Change, RecentServers};
 
-pub struct Drives;
+pub struct Drives(pub News);
 
 const FAMILY: &str = "drives.list/*";
 const SERVERS: &str = "drives.servers";
@@ -66,7 +68,8 @@ impl Module for Drives {
     }
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
-        Box::pin(async move { Serving::new(ctx).run().await })
+        let file_job_ended = self.0.follow();
+        Box::pin(async move { Serving::new(ctx, file_job_ended).run().await })
     }
 }
 
@@ -153,6 +156,7 @@ struct Serving {
     local: LocalDrives,
     shares: Vec<Row>,
     free: FreeSpace,
+    file_job_ended: watch::Receiver<()>,
     connections: Connections,
     servers: RecentServers,
     done: UnboundedSender<Done>,
@@ -160,7 +164,7 @@ struct Serving {
 }
 
 impl Serving {
-    fn new(ctx: Ctx) -> Serving {
+    fn new(ctx: Ctx, file_job_ended: watch::Receiver<()>) -> Serving {
         let (done, finished) = mpsc::unbounded_channel();
         let servers_followed = ctx
             .hub
@@ -173,6 +177,7 @@ impl Serving {
             local: LocalDrives::Waiting,
             shares: Vec::new(),
             free: FreeSpace::default(),
+            file_job_ended,
             connections: Connections::default(),
             servers: RecentServers::new(servers_followed),
             done,
@@ -195,6 +200,7 @@ impl Serving {
                     changed?;
                     self.servers_followed();
                 }
+                Ok(()) = self.file_job_ended.changed() => self.probe_free_space(),
                 () = sleep_until(self.free.next_stuck(Instant::now())) => self.publish(),
             }
         }
@@ -262,13 +268,17 @@ impl Serving {
             return;
         };
         self.local = LocalDrives::Answered(objects);
+        self.probe_free_space();
+        self.publish();
+    }
+
+    fn probe_free_space(&mut self) {
         let mounted = self
             .local_rows()
             .into_iter()
             .filter_map(|row| row.path)
             .collect();
         self.free.probe(mounted, &self.done);
-        self.publish();
     }
 
     fn read_shares(&self) {

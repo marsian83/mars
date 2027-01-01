@@ -5,7 +5,8 @@ group files read per call; ids only in other NSS sources show as numbers).
 
 ## Size walk
 
-- One state topic per set of paths (`props.size/PATHS`, paths NUL-joined in one segment). A
+- One state topic per set of paths (`props.size/PATHS`, wire paths NUL-joined in one segment; an
+  empty part means the next one is a path that isn't UTF-8). A
   blocking thread walks and bumps atomic counters; an async task beside it publishes every
   250 ms and once at the end. `stalled` is "no new entry for 5 s", measured by that task, so a
   walk stuck in a syscall still reports it.

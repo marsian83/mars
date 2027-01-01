@@ -140,13 +140,23 @@ impl MimeDb {
     }
 
     #[must_use]
-    pub(super) fn description(&self, mime: &str) -> Option<String> {
+    pub fn description(&self, mime: &str) -> Option<String> {
         let (top, sub) = self.canonical(mime).split_once('/')?;
+        if !is_type_token(top) || !is_type_token(sub) {
+            return None;
+        }
         self.folders.iter().find_map(|folder| {
             let xml = fs::read_to_string(folder.join(top).join(format!("{sub}.xml"))).ok()?;
             plain_comment(&xml)
         })
     }
+}
+
+fn is_type_token(part: &str) -> bool {
+    part.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && part
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "!#$&-^_.+".contains(c))
 }
 
 fn plain_comment(xml: &str) -> Option<String> {

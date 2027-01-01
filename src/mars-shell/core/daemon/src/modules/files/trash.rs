@@ -85,7 +85,12 @@ pub(crate) fn restored(trashed: &Trashed) -> Result<(), RestoreError> {
         .trash
         .join("info")
         .join(info_name(OsStr::new(&trashed.name)));
-    fs::remove_file(info).map_err(|error| RestoreError::Move(MoveError::Failed(error)))
+    match fs::remove_file(info) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            Err(RestoreError::Move(MoveError::Failed(error)))
+        }
+        Ok(()) | Err(_) => Ok(()),
+    }
 }
 
 #[cfg(test)]

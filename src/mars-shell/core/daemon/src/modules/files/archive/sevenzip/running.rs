@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, PidfdFlags, Signal};
 
-use super::super::child::{Refusal, refusal};
-use super::WORK_FOLDER;
+use super::super::child::{Refusal, refusal, tool_refusal};
+use super::WorkFolder;
 use super::progress::followed_percents;
 use mars_fetch::stop_with_core;
 
@@ -52,7 +52,7 @@ pub(super) fn run(args: &[&OsStr], password: &str) -> Result<Output, Refusal> {
 pub(super) fn run_unpacking(
     args: &[&OsStr],
     password: &str,
-    limit: u64,
+    work: &WorkFolder,
     noted: &mut dyn FnMut(f64),
 ) -> Result<(), Refusal> {
     let mut child = spawned(args, password)?;
@@ -68,7 +68,7 @@ pub(super) fn run_unpacking(
     let (finished, ending) = mpsc::channel::<()>();
     let status = std::thread::scope(|scope| {
         let (tool, past) = (&pidfd, &over);
-        scope.spawn(move || stop_past(limit, tool, past, &ending));
+        scope.spawn(move || stop_past(work, tool, past, &ending));
         let followed = followed_percents(stdout, noted);
         let status = child.wait();
         drop(finished);
@@ -77,7 +77,7 @@ pub(super) fn run_unpacking(
     let stderr = said
         .join()
         .map_err(|_| refusal("failed", format!("{TOOL}: its errors couldn't be read")))??;
-    if over.load(Ordering::Relaxed) || bytes_under(Path::new(WORK_FOLDER)) > limit {
+    if over.load(Ordering::Relaxed) || work.is_over() {
         return Err(unpacks_to_more());
     }
     judged(Output {
@@ -88,11 +88,11 @@ pub(super) fn run_unpacking(
     .map(|_| ())
 }
 
-fn stop_past(limit: u64, tool: &OwnedFd, over: &AtomicBool, ending: &mpsc::Receiver<()>) {
+fn stop_past(work: &WorkFolder, tool: &OwnedFd, over: &AtomicBool, ending: &mpsc::Receiver<()>) {
     let mut pause = LOOK_AT_SPENDING_EVERY;
     while let Err(RecvTimeoutError::Timeout) = ending.recv_timeout(pause) {
         let measuring = Instant::now();
-        if bytes_under(Path::new(WORK_FOLDER)) > limit {
+        if work.is_over() {
             over.store(true, Ordering::Relaxed);
             if let Err(error) = rustix::process::pidfd_send_signal(tool, Signal::KILL) {
                 log::debug!("archives: {TOOL} past its limit didn't stop: {error}");
@@ -140,20 +140,19 @@ fn unpacks_to_more() -> Refusal {
     refusal("bomb", "The archive unpacks to more than it says")
 }
 
-fn judged(output: Output) -> Result<Output, Refusal> {
+pub(super) fn judged(output: Output) -> Result<Output, Refusal> {
     if output.status.success() {
         return Ok(output);
     }
     if output.status.signal() == Some(Signal::XFSZ.as_raw()) {
         return Err(unpacks_to_more());
     }
-    let said = String::from_utf8_lossy(&output.stderr);
-    if said.to_lowercase().contains("wrong password") {
-        return Err(refusal("encrypted", "The password doesn't open it"));
-    }
-    let last = said.lines().rev().find(|line| !line.trim().is_empty());
-    Err(refusal(
-        "unreadable",
-        last.unwrap_or("The archive can't be read").trim(),
-    ))
+    let refused = tool_refusal(
+        &String::from_utf8_lossy(&output.stderr),
+        "The archive can't be read",
+    );
+    Err(match refused.code {
+        "failed" => refusal("unreadable", refused.msg),
+        _ => refused,
+    })
 }

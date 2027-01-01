@@ -271,6 +271,40 @@ fn search_finds_names_at_any_depth_ignoring_case() {
 }
 
 #[test]
+fn an_open_search_follows_hidden_files_being_shown_and_hidden() {
+    let tree = Tree::new("search-hidden");
+    let folder = tree.folder("Deep/.secret");
+    fs::write(folder.join("report-kept.txt"), "x").unwrap();
+    fs::write(tree.home.join("Deep/report.txt"), "x").unwrap();
+    let core = tree.core(&[]);
+    let mut watcher = Watcher::new(&core, Role::Ctl);
+    let search = topic::join(
+        "files.search",
+        &["all", &tree.home.join("Deep").to_string_lossy(), "report"],
+    );
+    watcher.follow(&search);
+    let finds = |watcher: &mut Watcher, expected: &[&str]| {
+        watcher.until(&search, SHORT_WAIT, |rows| {
+            let mut names = row_names(rows);
+            names.sort();
+            names == expected
+        });
+    };
+    finds(&mut watcher, &["report.txt"]);
+    for (shown, expected) in [
+        (true, &["report-kept.txt", "report.txt"][..]),
+        (false, &["report.txt"][..]),
+    ] {
+        watcher
+            .client
+            .call("files.hidden", json!({"shown": shown}))
+            .unwrap()
+            .unwrap();
+        finds(&mut watcher, expected);
+    }
+}
+
+#[test]
 fn a_search_with_nothing_typed_is_an_empty_list() {
     let tree = Tree::new("search-empty");
     let folder = tree.folder("Deep");

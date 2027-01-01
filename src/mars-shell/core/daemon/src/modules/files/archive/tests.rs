@@ -264,6 +264,37 @@ async fn picked_entries_land_without_their_parents() {
     }
 }
 
+#[tokio::test]
+async fn a_hard_link_picked_without_its_file_lands_with_the_contents() {
+    let scratch = Scratch::new("hard-links");
+    let src = scratch.dir("src");
+    fs::write(src.join("a.txt"), b"hello\n").unwrap();
+    for name in ["b.txt", "c.txt"] {
+        fs::hard_link(src.join("a.txt"), src.join(name)).unwrap();
+    }
+    let archive = scratch.0.join("links.tar");
+    let at = archive.to_string_lossy().into_owned();
+    run("bsdtar", &["-cf", &at, "a.txt", "b.txt", "c.txt"], &src);
+
+    let into = scratch.dir("into");
+    let (done, _) = called(
+        "archives.extract",
+        json!({
+            "archive": wire_path(&archive),
+            "into": wire_path(&into),
+            "picks": ["b.txt", "c.txt"],
+        }),
+    )
+    .await;
+
+    let done = done.unwrap();
+    assert_eq!((&done["entries"], &done["refused"]), (&json!(2), &json!(0)));
+    assert_eq!(names_in(&into), ["b.txt", "c.txt"]);
+    for name in ["b.txt", "c.txt"] {
+        assert_eq!(fs::read(into.join(name)).unwrap(), b"hello\n");
+    }
+}
+
 fn shares(notes: Vec<Value>) -> Vec<f64> {
     notes
         .into_iter()
@@ -632,7 +663,7 @@ async fn an_encrypted_7z_counts_every_file_against_one_limit_and_keeps_absolute_
         fs::read_link(into.join("top/rel")).unwrap(),
         Path::new("one")
     );
-    assert!(!into.join(".unpacking").exists());
+    assert_eq!(names_in(&into), ["top"]);
 }
 
 #[tokio::test]
@@ -649,6 +680,74 @@ async fn a_failed_7z_extraction_leaves_no_work_folder() {
     .await;
     assert_eq!(failure_code(wrong), "encrypted");
     assert_eq!(fs::read_dir(&into).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn a_picked_hard_link_whose_file_the_archive_lacks_is_told_apart_from_a_refused_entry() {
+    let scratch = Scratch::new("lost-link");
+    let src = scratch.dir("src");
+    fs::write(src.join("a.txt"), b"hello\n").unwrap();
+    fs::hard_link(src.join("a.txt"), src.join("b.txt")).unwrap();
+    run("bsdtar", &["-cf", "both.tar", "a.txt", "b.txt"], &src);
+    let args = ["-cf", "link.tar", "--exclude", "a.txt", "@both.tar"];
+    run("bsdtar", &args, &src);
+
+    let into = scratch.dir("into");
+    let (done, _) = called(
+        "archives.extract",
+        json!({
+            "archive": wire_path(&src.join("link.tar")),
+            "into": wire_path(&into),
+            "picks": ["b.txt"],
+        }),
+    )
+    .await;
+
+    let done = done.unwrap();
+    assert_eq!(
+        (&done["lost_links"], &done["refused"]),
+        (&json!(1), &json!(0))
+    );
+    assert!(names_in(&into).is_empty());
+}
+
+#[tokio::test]
+async fn an_encrypted_7z_may_hold_a_folder_named_like_the_work_folder() {
+    let scratch = Scratch::new("encrypted-7z-unpacking");
+    let src = scratch.dir("src");
+    for folder in [".unpacking", "top"] {
+        fs::create_dir_all(src.join(folder)).unwrap();
+        fs::write(src.join(folder).join("a.txt"), folder).unwrap();
+    }
+    let archive = scratch.0.join("named.7z");
+    let at = archive.to_string_lossy().into_owned();
+    let args = [
+        "a",
+        "-bd",
+        "-bso0",
+        "-psecret",
+        at.as_str(),
+        ".unpacking",
+        "top",
+    ];
+    run("7z", &args, &src);
+
+    let into = scratch.dir("into");
+    let (done, _) = called(
+        "archives.extract",
+        json!({"archive": wire_path(&archive), "into": wire_path(&into),
+               "limit": 1_000_000, "password": "secret"}),
+    )
+    .await;
+
+    done.unwrap();
+    assert_eq!(names_in(&into), [".unpacking", "top"]);
+    for folder in [".unpacking", "top"] {
+        assert_eq!(
+            fs::read_to_string(into.join(folder).join("a.txt")).unwrap(),
+            folder
+        );
+    }
 }
 
 #[tokio::test]

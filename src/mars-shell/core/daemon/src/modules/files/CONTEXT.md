@@ -247,7 +247,8 @@ listing the devices still use blocking jobs under their limits.
   they made at start.
 - gio (what Nautilus and the old pickers use) sniffs file contents when globs tie or none
   match. Core doesn't sniff for listings; the golden table (`daemon/tests/fixtures/files/
-  gio_content_types.tsv`) records gio's answers and the test lists the names where gio's
+  gio_content_types.tsv`) records gio's answers, `mime/globs2` beside it the globs of
+  shared-mime-info 2.5.1 that fit those names, and the test lists the names where gio's
   sniff differs and is accepted: `noext`, `.bashrc`, `libx.so.1`.
 - Only `files.details` sniffs, and only for one file: a `textual` name whose first 32 KiB
   aren't text, or a name of no known type (`sniff.rs` reads each folder's `magic` file then

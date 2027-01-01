@@ -17,7 +17,7 @@ use crate::mailbox::{Cmd, CmdError, Reply};
 use crate::module::Ctx;
 use crate::util::jobs::StopOnDrop;
 use crate::util::sleep_until;
-use crate::util::wire_path::path_from_text;
+use crate::util::wire_path::{path_from_text, paths_from_joined};
 
 const KEPT_FOR: Duration = Duration::from_secs(30);
 const DETAILS_LIMIT: Duration = Duration::from_secs(3);
@@ -250,9 +250,7 @@ impl Serving {
 }
 
 fn roots_of(joined: &str) -> Vec<PathBuf> {
-    joined
-        .split('\0')
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .collect()
+    let mut roots = paths_from_joined(joined);
+    roots.retain(|path| path.is_absolute());
+    roots
 }

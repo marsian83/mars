@@ -29,6 +29,16 @@ pub(crate) struct Before {
     pub gid: u32,
 }
 
+impl Before {
+    #[must_use]
+    pub(crate) fn of(stat: &Stat) -> Before {
+        Before {
+            mode: stat.st_mode & MODE_BITS,
+            gid: stat.st_gid,
+        }
+    }
+}
+
 pub(crate) struct Handle {
     fd: OwnedFd,
     pub stat: Stat,
@@ -58,10 +68,7 @@ impl Handle {
 
     #[must_use]
     pub(crate) fn before(&self) -> Before {
-        Before {
-            mode: self.stat.st_mode & MODE_BITS,
-            gid: self.stat.st_gid,
-        }
+        Before::of(&self.stat)
     }
 
     pub(crate) fn opened_folder(&self) -> Result<OwnedFd, Errno> {

@@ -29,6 +29,10 @@ short-lived system connection, so they work whether or not the list is followed.
 The list is first published once UDisks2's first answer is in (or there is no UDisks2), so a
 new follower's first rows are never an empty stand-in; gvfs shares join when `gio` answers.
 
+Writing files changes no UDisks2 property, so free space is also read when a `fileops` job ends
+(`job_news`, a `util::news::News`; no list followed, nothing to read). What another program
+writes shows at the next of those: polling for it would keep an idle window awake.
+
 ## UDisks2
 
 - Its ObjectManager lives at `/org/freedesktop/UDisks2`, not `/` (`objmgr::mirror_at`).

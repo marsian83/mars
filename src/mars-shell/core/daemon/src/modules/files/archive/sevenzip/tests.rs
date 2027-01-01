@@ -1,7 +1,7 @@
 use super::extraction::links_restored;
 use super::listing::{entry_of, utc_ms};
 use super::progress::Percents;
-use super::running::bytes_under;
+use super::running::{bytes_under, judged};
 use super::*;
 use serde_json::json;
 
@@ -59,6 +59,28 @@ fn a_folder_that_cant_be_read_is_skipped_and_the_rest_still_counted() {
     assert_eq!(counted, 123);
     assert!(restored.is_ok());
     assert!(restored_with_a_shut_folder.is_ok());
+}
+
+#[test]
+fn a_full_disk_is_told_apart_from_an_archive_that_cant_be_read() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{ExitStatus, Output};
+
+    let code_of = |stderr: &str| {
+        let failed = Output {
+            status: ExitStatus::from_raw(2 << 8),
+            stdout: Vec::new(),
+            stderr: stderr.into(),
+        };
+        judged(failed).unwrap_err().code
+    };
+
+    assert_eq!(
+        code_of("ERROR: Can not open output file : No space left on device : a.bin\n"),
+        "no_space"
+    );
+    assert_eq!(code_of("ERROR: Data Error : a.bin\n"), "unreadable");
+    assert_eq!(code_of("ERROR: Wrong password : a.bin\n"), "encrypted");
 }
 
 #[test]

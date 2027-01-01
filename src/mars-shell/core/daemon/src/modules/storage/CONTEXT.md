@@ -207,7 +207,7 @@ scope) or pacman runs, or while a cut-off one waits for its repair, which instal
 a program with another name or left by a cut-off one. Only root can tell, so the page says both (`locked`). The two rules must change
 together: `to_spare` here, `swept` there. Waiting for the password doesn't hold up a count.
 
-Counting stops while something is removed, and starts again after. The Trash is emptied by `fileops`; `TrashNews` then asks for new numbers.
+Counting stops while something is removed, and starts again after. The Trash is emptied by `fileops`; `trash_news` then asks for new numbers, for a closed page when it opens again.
 
 ## Tests
 

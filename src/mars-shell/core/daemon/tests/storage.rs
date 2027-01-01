@@ -332,19 +332,66 @@ fn a_page_that_closes_ends_its_count() {
     eventually(SHOWN_WITHIN, || helpers_of(&core).is_empty());
 }
 
+fn trashed(trash: &Path, bytes: usize) -> PathBuf {
+    for folder in ["files", "info"] {
+        fs::create_dir_all(trash.join(folder)).unwrap();
+    }
+    let old = trash.join("files/old");
+    fs::write(&old, vec![b'x'; bytes]).unwrap();
+    let from = "[Trash Info]\nPath=/tmp/old\nDeletionDate=2026-01-01T10:00:00\n";
+    fs::write(trash.join("info/old.trashinfo"), from).unwrap();
+    old
+}
+
+fn empties(core: &Core, trash: &Path, client: &mut Client, mirror: &mut Mirror) {
+    let mut ctl = core.client(Role::Ctl);
+    ctl.call("fileops.purge", json!({"trash": trash}))
+        .unwrap()
+        .unwrap();
+    until(client, SHOWN_WITHIN, |message| {
+        mirror.apply(message).unwrap();
+        mirror
+            .get("fileops.jobs")
+            .is_some_and(|jobs| jobs[0]["phase"] == "done")
+    });
+}
+
+#[test]
+fn a_trash_emptied_while_the_page_was_closed_is_counted_when_it_opens_again() {
+    let world = World::new("emptied-while-closed");
+    let core = world.core_with("storage,notify,fileops");
+    let trash = core.own_home().join(".local/share/Trash");
+    trashed(&trash, 5_000_000);
+    let holds_it = |rows: &Value| {
+        let mut rows = rows.as_array().unwrap().iter();
+        rows.any(|row| row["id"] == "trash" && row["bytes"].as_u64() >= Some(5_000_000))
+    };
+    assert!(holds_it(&counted(&core)[1]));
+    eventually(SHOWN_WITHIN, || helpers_of(&core).is_empty());
+
+    let mut client = core.client(Role::Ui);
+    client.sub(&["fileops.jobs"]).unwrap().unwrap();
+    let mut mirror = Mirror::new();
+    empties(&core, &trash, &mut client, &mut mirror);
+    client
+        .sub(&["storage.rows", "storage.disk"])
+        .unwrap()
+        .unwrap();
+    until(&mut client, A_COUNT_ENDS_WITHIN, |message| {
+        mirror.apply(message).unwrap();
+        mirror.get("storage.rows").is_some_and(|rows| {
+            rows.as_array().is_some_and(|rows| !rows.is_empty()) && !holds_it(rows)
+        })
+    });
+}
+
 #[test]
 fn emptying_the_trash_during_a_first_count_doesnt_start_it_over() {
     let world = World::new("emptied-meanwhile");
     let swaps = a_swap_list_that_never_answers(&world);
     let core = world.core_with("storage,notify,fileops");
     let trash = core.own_home().join(".local/share/Trash");
-    for folder in ["files", "info"] {
-        fs::create_dir_all(trash.join(folder)).unwrap();
-    }
-    let old = trash.join("files/old");
-    fs::write(&old, "old").unwrap();
-    let from = "[Trash Info]\nPath=/tmp/old\nDeletionDate=2026-01-01T10:00:00\n";
-    fs::write(trash.join("info/old.trashinfo"), from).unwrap();
+    let old = trashed(&trash, 3);
 
     let mut client = core.client(Role::Ui);
     client
@@ -353,17 +400,8 @@ fn emptying_the_trash_during_a_first_count_doesnt_start_it_over() {
         .unwrap();
     eventually(SHOWN_WITHIN, || helpers_of(&core).len() == 1);
     let counting = helpers_of(&core).remove(0);
-    let mut ctl = core.client(Role::Ctl);
-    ctl.call("fileops.purge", json!({"trash": trash}))
-        .unwrap()
-        .unwrap();
     let mut mirror = Mirror::new();
-    until(&mut client, SHOWN_WITHIN, |message| {
-        mirror.apply(message).unwrap();
-        mirror
-            .get("fileops.jobs")
-            .is_some_and(|jobs| jobs[0]["phase"] == "done")
-    });
+    empties(&core, &trash, &mut client, &mut mirror);
     assert!(!old.exists());
     let watched_until = Instant::now() + Duration::from_millis(500);
     while Instant::now() < watched_until {

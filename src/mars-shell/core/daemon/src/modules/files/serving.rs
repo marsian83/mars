@@ -375,9 +375,11 @@ impl Serving {
             "preview" => chosen_shown(args).map(|shown| memory.set_preview_shown(shown)),
             _ => chosen_shown(args).map(|shown| memory.set_hidden_shown(shown)),
         };
+        let hidden_shown = memory.hidden_shown();
         if let Err(why) = chosen {
             return cmd.reply.err(CmdError::bad_request(why.into()));
         }
+        self.searches.show_hidden(hidden_shown, &mut self.jobs);
         self.save_memory();
         self.publish_places();
         self.publish_choices().await;
@@ -471,7 +473,8 @@ impl Serving {
                 hub: self.ctx.hub.clone(),
             };
             let searched = Searched { root, hidden_shown };
-            self.searches.open(searched, search, &mut self.jobs);
+            self.searches
+                .open(searched, Arc::new(search), &mut self.jobs);
         })
     }
 

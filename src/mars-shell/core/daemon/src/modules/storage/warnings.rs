@@ -179,7 +179,7 @@ impl Warnings {
         self.health_due = now + HEALTH_EVERY;
         let mut read = smart::read(Reach::IfRunning).await;
         let mut started_at = None;
-        if read.as_ref().is_err_and(smart::is_not_running) {
+        if read.as_ref().is_err_and(CallError::is_not_running) {
             let machine = this_machine();
             let has_a_drive =
                 task::spawn_blocking(move || machine.has_a_drive_that_tells_its_health());

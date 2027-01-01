@@ -124,6 +124,7 @@ impl Page {
     pub(super) fn count_quietly(&mut self) {
         if !self.is_open {
             self.stop_counting();
+            self.is_outdated = true;
         } else if self.shows_a_whole_count() {
             self.stop_counting();
             self.start_counting(Wanted::InTheBackground { known_free: None });

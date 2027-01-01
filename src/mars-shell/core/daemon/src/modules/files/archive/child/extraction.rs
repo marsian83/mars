@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, OsStr};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -60,6 +61,13 @@ impl Picks {
             .and_then(|rest| rest.strip_prefix('/'))
             .map(str::to_string)
     }
+
+    fn landing_if_wanted(&self, shown: &str) -> Option<String> {
+        if shown.is_empty() || !self.wants(shown) {
+            return None;
+        }
+        self.landing(shown)
+    }
 }
 
 struct Budget {
@@ -102,59 +110,33 @@ fn library_extracted(
     request: &Request,
     archive: &CStr,
     picks: &Picks,
-    mut budget: Budget,
+    budget: Budget,
 ) -> Result<Value, Refusal> {
     let lib = loaded()?;
     let mut reader = opened(&lib, archive, request, picks)?;
-    let legacy = Legacy::for_format(&reader.format());
-    let mut writer = DiskWriter::new(&lib, EXTRACT_SAFELY)?;
-    let mut entries = 0_u64;
-    let mut refused = 0_u64;
     let mut unpacking = Unpacking {
         request,
+        picks,
         archive_size: size_of(archive),
         ticker: Ticker::new(),
         buffer: vec![0_u8; COPY_BYTES],
+        budget,
+        writer: DiskWriter::new(&lib, EXTRACT_SAFELY)?,
+        entries: 0,
+        refused: 0,
+        lost_links: 0,
+        first_link_to_unpicked: HashMap::new(),
     };
-    while let Some(header) = reader.next()? {
-        unpacking.tick(&reader);
-        let Some(shown) = shown_path(&header.name, legacy)
-            .filter(|shown| !shown.is_empty() && picks.wants(shown))
-        else {
-            continue;
-        };
-        let Some(landing) = picks.landing(&shown) else {
-            continue;
-        };
-        let hard_link = match &header.kind {
-            EntryKind::HardLink(target) => match shown_path(target, legacy)
-                .filter(|target| picks.wants(target))
-                .and_then(|target| picks.landing(&target))
-            {
-                Some(target) => Some(target),
-                None => continue,
-            },
-            _ => None,
-        };
-        let (Some(landing), hard_link) = (
-            c_text(landing.as_bytes()),
-            hard_link.and_then(|target| c_text(target.as_bytes())),
-        ) else {
-            continue;
-        };
-        budget.admits(&header)?;
-        reader.rename_entry(&landing, hard_link.as_deref());
-        if !writer.begin(&reader)? {
-            refused += 1;
-            continue;
-        }
-        if header.kind == EntryKind::File {
-            unpacking.copied(&mut reader, &mut writer, &header, &mut budget)?;
-        }
-        writer.finish()?;
-        entries += 1;
+    unpacking.picked(&mut reader)?;
+    if !unpacking.first_link_to_unpicked.is_empty() {
+        unpacking.linked_to_unpicked(&mut opened(&lib, archive, request, picks)?)?;
     }
-    Ok(json!({"bytes": budget.written, "entries": entries, "refused": refused}))
+    Ok(json!({
+        "bytes": unpacking.budget.written,
+        "entries": unpacking.entries,
+        "refused": unpacking.refused,
+        "lost_links": unpacking.lost_links,
+    }))
 }
 
 fn opened<'lib>(
@@ -196,11 +178,18 @@ fn by_the_tool(
     })
 }
 
-struct Unpacking<'request> {
-    request: &'request Request,
+struct Unpacking<'run> {
+    request: &'run Request,
+    picks: &'run Picks,
     archive_size: u64,
     ticker: Ticker,
     buffer: Vec<u8>,
+    budget: Budget,
+    writer: DiskWriter<'run>,
+    entries: u64,
+    refused: u64,
+    lost_links: u64,
+    first_link_to_unpicked: HashMap<String, String>,
 }
 
 impl Unpacking<'_> {
@@ -211,13 +200,94 @@ impl Unpacking<'_> {
         }
     }
 
-    fn copied(
+    fn picked(&mut self, reader: &mut Reader<'_>) -> Result<(), Refusal> {
+        let legacy = Legacy::for_format(&reader.format());
+        while let Some(header) = reader.next()? {
+            self.tick(reader);
+            let Some(landing) = shown_path(&header.name, legacy)
+                .and_then(|shown| self.picks.landing_if_wanted(&shown))
+            else {
+                continue;
+            };
+            let EntryKind::HardLink(target) = &header.kind else {
+                self.written(reader, &header, &landing, None)?;
+                continue;
+            };
+            let Some(target) = shown_path(target, legacy) else {
+                self.refused += 1;
+                continue;
+            };
+            if let Some(target) = self.picks.landing_if_wanted(&target) {
+                self.written(reader, &header, &landing, Some(&target))?;
+            } else {
+                self.first_link_to_unpicked.entry(target).or_insert(landing);
+            }
+        }
+        Ok(())
+    }
+
+    fn linked_to_unpicked(&mut self, reader: &mut Reader<'_>) -> Result<(), Refusal> {
+        let legacy = Legacy::for_format(&reader.format());
+        let mut landed = HashSet::new();
+        while let Some(header) = reader.next()? {
+            self.tick(reader);
+            let Some(shown) = shown_path(&header.name, legacy) else {
+                continue;
+            };
+            if header.kind == EntryKind::File
+                && let Some(first_link) = self.first_link_to_unpicked.get(&shown).cloned()
+            {
+                self.written(reader, &header, &first_link, None)?;
+                landed.insert(shown);
+                continue;
+            }
+            let EntryKind::HardLink(target) = &header.kind else {
+                continue;
+            };
+            let Some(target) = shown_path(target, legacy) else {
+                continue;
+            };
+            let (Some(first_link), Some(landing)) = (
+                self.first_link_to_unpicked.get(&target).cloned(),
+                self.picks.landing_if_wanted(&shown),
+            ) else {
+                continue;
+            };
+            if !landed.contains(&target) {
+                self.lost_links += 1;
+            } else if landing != first_link {
+                self.written(reader, &header, &landing, Some(&first_link))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn written(
         &mut self,
         reader: &mut Reader<'_>,
-        writer: &mut DiskWriter<'_>,
         header: &Header,
-        budget: &mut Budget,
+        landing: &str,
+        hard_link: Option<&str>,
     ) -> Result<(), Refusal> {
+        let Some(landing) = c_text(landing.as_bytes()) else {
+            return Ok(());
+        };
+        let hard_link = hard_link.and_then(|target| c_text(target.as_bytes()));
+        self.budget.admits(header)?;
+        reader.rename_entry(&landing, hard_link.as_deref());
+        if !self.writer.begin(reader)? {
+            self.refused += 1;
+            return Ok(());
+        }
+        if header.kind == EntryKind::File {
+            self.copied(reader, header)?;
+        }
+        self.writer.finish()?;
+        self.entries += 1;
+        Ok(())
+    }
+
+    fn copied(&mut self, reader: &mut Reader<'_>, header: &Header) -> Result<(), Refusal> {
         let mut entry_bytes = 0_u64;
         loop {
             let read = reader.read(&mut self.buffer).map_err(|error| {
@@ -231,13 +301,13 @@ impl Unpacking<'_> {
                 return Ok(());
             }
             entry_bytes += read as u64;
-            budget.written += read as u64;
+            self.budget.written += read as u64;
             if header.size.is_some_and(|declared| entry_bytes > declared)
-                || budget.written > budget.limit
+                || self.budget.written > self.budget.limit
             {
                 return Err(refusal("bomb", "The archive unpacks to more than it says"));
             }
-            writer.write(&self.buffer[..read])?;
+            self.writer.write(&self.buffer[..read])?;
             self.tick(reader);
         }
     }

@@ -258,7 +258,9 @@ fn another_users_group_is_refused() {
 
 #[test]
 fn files_not_owned_are_refused() {
-    let request = Request::parse(&json!({"paths": ["/etc/passwd"], "mode": "0666"})).unwrap();
+    let not_ours = "/etc/passwd";
+    let mode_it_has = format!("{:04o}", mode_of(Path::new(not_ours)));
+    let request = Request::parse(&json!({"paths": [not_ours], "mode": mode_it_has})).unwrap();
     let refused = permissions::apply(&request, &Ownership::of_this_user()).unwrap_err();
     assert_eq!(refused.code, "denied");
 }

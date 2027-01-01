@@ -9,6 +9,7 @@ use super::games::{SAVES, STEAM};
 use super::removable::Removable;
 use super::rows::{Kind, Row};
 use crate::util::disk_space::DiskSpace;
+use crate::util::xdg;
 
 const MOST_ITEMS: usize = 8;
 const MOST_ITEMS_TO_LOOK_AT: usize = 100;
@@ -123,10 +124,7 @@ impl Count {
             if taken.iter().filter(|other| **other == name).count() == 1 {
                 return name;
             }
-            project.strip_prefix(home).map_or_else(
-                |_| project.display().to_string(),
-                |inside| format!("~/{}", inside.display()),
-            )
+            xdg::with_tilde(project, home)
         });
         let mut names: Vec<String> = names.collect();
         names.sort();

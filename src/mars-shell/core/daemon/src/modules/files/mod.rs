@@ -24,7 +24,7 @@ mod picks;
 #[cfg(test)]
 mod picks_tests;
 pub(crate) mod places;
-pub(crate) mod recent;
+mod recent;
 #[cfg(test)]
 mod rename_tests;
 pub mod renaming;

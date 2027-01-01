@@ -307,6 +307,28 @@ fn a_build_that_a_command_or_a_service_runs_is_kept() {
 }
 
 #[test]
+fn a_build_that_an_assistants_server_runs_is_kept_whatever_else_its_settings_hold() {
+    let world = World::new("relied-on-by-a-server");
+    for project in ["dev/my server", "dev/spaced out", "dev/plain", "dev/idle"] {
+        world.project(project, 40);
+    }
+    let run = |folder: &str| format!("{}/target/debug/app", world.home.join(folder).display());
+    let settings = serde_json::json!({
+        "lastCommand": "ls my\\ tool a\\x20file",
+        "mcpServers": {
+            "quoted": {"command": "sh", "args": ["-c", run("dev/my\\ server")]},
+            "escaped": {"command": run("dev/spaced\\x20out")},
+            "plain": {"command": run("dev/plain")},
+        },
+    });
+    world.text(".claude.json", &settings.to_string());
+    let count = world.counted();
+    let old = &count.inside[Row::OldBuilds.id()];
+    let names: Vec<_> = old.iter().map(|item| item.name.as_str()).collect();
+    assert_eq!(names, ["idle"]);
+}
+
+#[test]
 fn a_build_that_is_run_through_linked_settings_is_kept() {
     let world = World::new("linked-settings");
     for project in ["dev/bot", "dev/fish", "dev/scoped", "dev/moved", "dev/site"] {

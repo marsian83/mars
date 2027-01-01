@@ -54,12 +54,7 @@ impl Watch<'_> {
         let mut ticker = Ticker::new();
         let mut done = 0;
         loop {
-            let copied = io::copy(&mut Read::take(&mut *source, COPY_BYTES), &mut target).map_err(
-                |error| match error.kind() {
-                    io::ErrorKind::StorageFull => refusal("no_space", "The disk is full"),
-                    _ => Refusal::from(error),
-                },
-            )?;
+            let copied = io::copy(&mut Read::take(&mut *source, COPY_BYTES), &mut target)?;
             if copied == 0 {
                 return Ok(());
             }

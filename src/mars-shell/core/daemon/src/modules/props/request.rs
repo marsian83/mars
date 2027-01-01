@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::access::{self, ALL_BITS, EXECUTE, ItemKind, Level, PEOPLE, READ, WRITE};
 use crate::args;
 use crate::mailbox::CmdError;
+use crate::util::wire_path::path_from_wire;
 
 const SPECIAL_BITS: u32 = 0o7000;
 
@@ -103,8 +104,7 @@ pub(super) fn paths(request: &Value) -> Result<Vec<PathBuf>, CmdError> {
     listed
         .iter()
         .map(|path| {
-            path.as_str()
-                .map(PathBuf::from)
+            path_from_wire(path)
                 .filter(|path| path.is_absolute())
                 .ok_or_else(|| CmdError::bad_request("paths: absolute paths".to_string()))
         })
@@ -209,9 +209,14 @@ fn folder_mode(mode: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
     use serde_json::json;
 
     use super::*;
+    use crate::util::wire_path::wire_path;
 
     #[expect(clippy::needless_pass_by_value, reason = "tests pass json! literals")]
     fn parse(request: Value) -> Result<Request, CmdError> {
@@ -237,6 +242,14 @@ mod tests {
             let refused = parse(json!({"paths": ["/a"], "mode": special})).unwrap_err();
             assert_eq!(refused.code, "bad_request", "{special}");
         }
+    }
+
+    #[test]
+    fn a_path_that_is_not_utf8_keeps_its_exact_bytes() {
+        let odd = Path::new(OsStr::from_bytes(b"/a/caf\xe9 50%.txt"));
+        let parsed = parse(json!({"paths": [wire_path(odd), "/a/50%25"], "mode": "0644"}));
+        assert_eq!(parsed.unwrap().paths, [odd, Path::new("/a/50%25")]);
+        assert!(parse(json!({"paths": ["\0a/caf%E9"], "mode": "0644"})).is_err());
     }
 
     fn changed(request: Value, mode: u32, kind: ItemKind) -> u32 {

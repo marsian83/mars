@@ -12,7 +12,7 @@ code. Facts the code can't show.
   the job. Nothing is named a second time: working the names out again at admission let a
   file added to a chosen folder in between shift every later number from what was shown.
 - `ShownPlans` is one handle shared by the `files` and `fileops` modules (built in
-  `modules/mod.rs`, like `TrashNews`), because the plan is made in one and run in the other.
+  `modules/mod.rs`, like `trash_news`), because the plan is made in one and run in the other.
   Revisions count up across all previews; a stopped computation that finishes late never
   replaces a newer revision. A preview no longer followed drops its plan.
 - Since the numbers are fixed in the plan, a chosen item gone by the run is a `gone` problem

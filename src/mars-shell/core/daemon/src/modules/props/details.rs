@@ -10,6 +10,7 @@ use super::ownership::Ownership;
 use crate::modules::fileops::mounts::MountKind;
 use crate::modules::files::trash::{Mount, MountTable};
 use crate::util::accounts::Accounts;
+use crate::util::wire_path::wire_path;
 
 const PERMISSION_BITS: u32 = 0o7777;
 
@@ -48,7 +49,7 @@ impl Reader {
         let kind = ItemKind::of(mode);
         let mount = self.mounts.mount_holding(path);
         json!({
-            "path": path.to_string_lossy(),
+            "path": wire_path(path),
             "owner": {"uid": statx.stx_uid, "name": self.accounts.user_name(statx.stx_uid)},
             "group": {"gid": statx.stx_gid, "name": self.accounts.group_name(statx.stx_gid)},
             "mode": format!("{:04o}", mode & PERMISSION_BITS),
@@ -62,7 +63,7 @@ impl Reader {
             "link_target": (kind == ItemKind::Link).then(|| fs::read_link(path).ok()).flatten()
                 .map(|target| target.to_string_lossy().into_owned()),
             "mount": mount.map(|mount| json!({
-                "top": mount.top.to_string_lossy(),
+                "top": wire_path(&mount.top),
                 "fs": mount.file_system,
                 "read_only": mount.read_only,
             })),
@@ -86,7 +87,7 @@ fn failure(path: &Path, error: &io::Error) -> Value {
         io::ErrorKind::PermissionDenied => "denied",
         _ => "failed",
     };
-    json!({"path": path.to_string_lossy(), "error": code, "message": error.to_string()})
+    json!({"path": wire_path(path), "error": code, "message": error.to_string()})
 }
 
 fn millis(time: StatxTimestamp) -> i64 {

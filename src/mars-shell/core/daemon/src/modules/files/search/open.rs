@@ -55,6 +55,12 @@ impl Listing {
     }
 }
 
+struct OpenSearch {
+    search: Arc<Search>,
+    hidden_shown: bool,
+    _matching: StopOnDrop,
+}
+
 struct Kept {
     listing: Arc<Listing>,
     until: Instant,
@@ -62,7 +68,7 @@ struct Kept {
 
 #[derive(Default)]
 pub(in super::super) struct OpenSearches {
-    open: HashMap<String, StopOnDrop>,
+    open: HashMap<String, OpenSearch>,
     kept: Option<Kept>,
 }
 
@@ -75,9 +81,10 @@ impl OpenSearches {
     pub(in super::super) fn open(
         &mut self,
         searched: Searched,
-        search: Search,
+        search: Arc<Search>,
         jobs: &mut JoinSet<Done>,
     ) {
+        let hidden_shown = searched.hidden_shown;
         let listing = self
             .kept
             .take()
@@ -88,14 +95,37 @@ impl OpenSearches {
             until: listing.stale_at,
             listing: Arc::clone(&listing),
         });
-        let topic = search.topic.clone();
+        let matched = Arc::clone(&search);
         let mut matching = StopOnDrop::default();
         let stop = matching.flag();
         matching.owns(jobs.spawn(async move {
-            search.run(&listing.names, &stop).await;
+            matched.run(&listing.names, &stop).await;
             Done::Finished
         }));
-        self.open.insert(topic, matching);
+        self.open.insert(
+            search.topic.clone(),
+            OpenSearch {
+                search,
+                hidden_shown,
+                _matching: matching,
+            },
+        );
+    }
+
+    pub(in super::super) fn show_hidden(&mut self, hidden_shown: bool, jobs: &mut JoinSet<Done>) {
+        let outdated: Vec<Arc<Search>> = self
+            .open
+            .values()
+            .filter(|open| open.hidden_shown != hidden_shown)
+            .map(|open| Arc::clone(&open.search))
+            .collect();
+        for search in outdated {
+            let searched = Searched {
+                root: search.root.clone(),
+                hidden_shown,
+            };
+            self.open(searched, search, jobs);
+        }
     }
 
     pub(in super::super) fn close(&mut self, topic: &str) {

@@ -19,7 +19,7 @@ use crate::mailbox::{Cmd, CmdError};
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::beat::Beat;
 use crate::util::helper_child::Request;
-use crate::util::trash_news::TrashNews;
+use crate::util::news::News;
 use page::Page;
 use warnings::Warnings;
 
@@ -32,12 +32,12 @@ const NOTE_CLOSED: &str = "storage.note_closed";
 
 pub struct Storage {
     beat: Beat,
-    trash_news: TrashNews,
+    trash_news: News,
 }
 
 impl Storage {
     #[must_use]
-    pub fn new(beat: Beat, trash_news: TrashNews) -> Storage {
+    pub fn new(beat: Beat, trash_news: News) -> Storage {
         Storage { beat, trash_news }
     }
 }

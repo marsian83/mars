@@ -1,6 +1,13 @@
+use std::env;
+use std::process;
+
 use super::*;
 
 const GIO_SAYS: &str = include_str!("../../../../tests/fixtures/files/gio_content_types.tsv");
+const GLOBS_GIO_READ: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../daemon/tests/fixtures/files/mime"
+);
 const GIO_SNIFFS: &[&str] = &["noext", ".bashrc", "libx.so.1"];
 
 fn system_types() -> MimeDb {
@@ -9,7 +16,7 @@ fn system_types() -> MimeDb {
 
 #[test]
 fn names_get_the_types_gio_gives_them() {
-    let db = system_types();
+    let db = MimeDb::from_folders(vec![PathBuf::from(GLOBS_GIO_READ)]);
     let mut differ = Vec::new();
     for (name, expected) in GIO_SAYS.lines().filter_map(|line| line.split_once('\t')) {
         if db.by_name(name) != expected && !GIO_SNIFFS.contains(&name) {
@@ -105,4 +112,33 @@ fn globs_take_classes_and_stars() {
     assert!(glob_matches("*.so.[0-9]*", "libx.so.1"));
     assert!(!glob_matches("[!a]*", "abc"));
     assert!(glob_matches("readme*", "readme.txt"));
+}
+
+#[test]
+fn only_a_plain_type_has_a_description() {
+    let dir = env::temp_dir().join(format!("mars-core-mime-{}", process::id()));
+    let types = dir.join("mime");
+    fs::create_dir_all(types.join("text")).unwrap();
+    let described = |words: &str| format!("<comment>{words}</comment>");
+    fs::write(types.join("text/x-c++src.xml"), described("C++ source")).unwrap();
+    fs::write(dir.join("private.xml"), described("private")).unwrap();
+    let db = MimeDb::from_folders(vec![types]);
+    assert_eq!(
+        db.description("text/x-c++src").as_deref(),
+        Some("C++ source")
+    );
+    let private = dir.join("private").display().to_string();
+    for mime in [
+        "../private".to_string(),
+        "text/../../private".to_string(),
+        format!("text/{private}"),
+        format!("/{private}"),
+        "text/".to_string(),
+        "/x-c++src".to_string(),
+        "text/./x-c++src".to_string(),
+        "text/x-c++src; charset=utf-8".to_string(),
+    ] {
+        assert_eq!(db.description(&mime), None, "{mime}");
+    }
+    fs::remove_dir_all(&dir).unwrap();
 }

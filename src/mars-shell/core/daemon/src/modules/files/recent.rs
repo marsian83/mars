@@ -41,15 +41,6 @@ pub(super) struct Found {
     pub entry: Entry,
 }
 
-#[must_use]
-pub(crate) fn where_text(folder: &Path) -> String {
-    match folder.strip_prefix(xdg::home()) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => folder.to_string_lossy().into_owned(),
-    }
-}
-
 impl Found {
     #[must_use]
     pub(super) fn row(&self, filter: &RowFilter, mime: &MimeDb) -> Value {
@@ -57,7 +48,7 @@ impl Found {
             .entry
             .row(&self.folder, filter.matches(&self.entry, mime));
         row["id"] = row["path"].clone();
-        row["where"] = json!(where_text(&self.folder));
+        row["where"] = json!(xdg::tilde(&self.folder));
         row
     }
 }

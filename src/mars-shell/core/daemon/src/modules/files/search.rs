@@ -71,19 +71,18 @@ fn last_row(reach: Option<Reach>, left_out_some: bool) -> Option<Value> {
 }
 
 impl Search {
-    async fn run(self, names: &Arc<Names>, stop: &StopFlag) {
+    async fn run(self: Arc<Self>, names: &Arc<Names>, stop: &StopFlag) {
         let pattern = query_pattern(&self.query).filter(|_| !self.query.is_empty());
         let Some(pattern) = pattern else {
             self.hub.set_list(&self.topic, Vec::new());
             return;
         };
-        let search = Arc::new(self);
         let mut walk_end = names.reach();
         let mut reach = *walk_end.borrow();
         let mut best = Best::of(pattern);
         let mut waited = false;
         loop {
-            let (search, names, stop) = (Arc::clone(&search), Arc::clone(names), stop.clone());
+            let (search, names, stop) = (Arc::clone(&self), Arc::clone(names), stop.clone());
             let read = tokio::task::spawn_blocking(move || {
                 best.read_new(&names, &stop);
                 if waited || reach.is_some() || !best.is_empty() {
