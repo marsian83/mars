@@ -40,7 +40,10 @@
   beside a workspace's name reads as leaving it. Done answers them all at once.
 
 - The center's cards are kept by note id and its groups by group (`KeyedRows`), open or closed:
-  making them all again for one new note held up the toast sliding in.
+  making them all again for one new note held up the toast sliding in. After each change every group
+  is laid out before the list is: Qt lays out the last changed one first, so with the oldest card gone
+  from one group and the new one not yet counted in another, a list scrolled to its end was a card too
+  short for a moment and moved.
 - A replaced note keeps its card, so a swipe is for what the card said when it began (`Swipe.subject`:
   summary and body; a new time alone is nothing new to read): a replacement, or a failed `notify.dismiss`,
   brings the card back. A touchpad

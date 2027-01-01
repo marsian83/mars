@@ -59,6 +59,7 @@ private Q_SLOTS:
     void aCardComesBackWhenItsDismissFails();
     void aDismissThatFailsAfterItsCardIsGoneIsLeftAlone();
     void theOldestDroppingOutMakesOnlyTheNewCard();
+    void atTheEndOfTheListTheCardsInViewStayWhenOneArrives();
     void aBurstMakesOneCardEach();
     void clearingDuringABurstMakesOnlyWhatArrived();
     void clearingAllAndStartingAgain();
@@ -251,6 +252,34 @@ void NoteCardsCheck::theOldestDroppingOutMakesOnlyTheNewCard()
     QCOMPARE(made() - before, 1);
     QTRY_COMPARE(cards().size(), kKeptMost);
     QTRY_VERIFY(showsTheHistory());
+}
+
+void NoteCardsCheck::atTheEndOfTheListTheCardsInViewStayWhenOneArrives()
+{
+    QVariantList kept;
+    for (int id = kKeptMost; id > 1; --id)
+        kept.append(note(id, appOf(id)));
+    kept.append(note(1, appOf(kKeptMost)));
+    history(kept);
+    QTRY_VERIFY(showsTheHistory());
+    auto *scroller = m_scene->findChild<QQuickItem *>(u"scroller"_s);
+    QTRY_VERIFY(scroller->property("contentHeight").toReal() > scroller->height());
+    QQuickItem *last = cards().last();
+    for (int id = kKeptMost + 1; id < kKeptMost + 4; ++id) {
+        const double end = scroller->property("contentHeight").toReal() - scroller->height();
+        scroller->setProperty("contentY", end);
+        const QPointF seen = last->mapToScene({});
+        kept.prepend(note(id, appOf(kKeptMost - 1)));
+        kept.removeLast();
+        history(kept);
+        QTRY_VERIFY(showsTheHistory());
+        QTRY_COMPARE(scroller->property("contentHeight").toReal() - scroller->height(), end);
+        QCOMPARE(last->mapToScene({}), seen);
+        kept.removeLast();
+        kept.append(note(1000 + id, appOf(kKeptMost)));
+        history(kept);
+        QTRY_VERIFY(showsTheHistory());
+    }
 }
 
 void NoteCardsCheck::aBurstMakesOneCardEach()

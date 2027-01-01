@@ -31,6 +31,8 @@ Popover {
             by[r.group].notes.push(r)
         }
         groups = out
+        for (let i = 0; i < groupsShown.count; i++)
+            (groupsShown.itemAt(i) as Column)?.forceLayout()
     }
 
     function logged(what: string): var { return Core.logged(`notifications: ${what}`) }
@@ -167,6 +169,7 @@ Popover {
             maxHeight: center.listMax
             visible: center.groups.length > 0
             Repeater {
+                id: groupsShown
                 model: groupRows.rows
                 Column {
                     id: group
