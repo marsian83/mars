@@ -21,6 +21,7 @@ mod sent_position;
 mod shelf;
 #[cfg(test)]
 mod shelf_tests;
+mod silent_players;
 mod sponsor;
 mod streams;
 mod surfaces;

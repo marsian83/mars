@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use serde_json::{Map, Value, json};
 
-use super::lyrics::{self, FoundLyrics, Line, TimedLine, Timing, Word};
+use super::lyrics::{self, Line, Lyrics, TimedLine, Timing, Word};
 use super::players::{self, Arrival, Can, Files, Player, Players, Reading, Status};
 use super::sponsor::{Cut, to_song, to_video};
 use super::text::{self, Names, ShownNames, SongQuery, TitleParts};
@@ -345,6 +345,10 @@ fn scratch(tag: &str) -> Scratch {
     Scratch { dir }
 }
 
+fn rows(found: Option<Lyrics>) -> Value {
+    found.map_or(Value::Null, |lyrics| lyrics.rows)
+}
+
 #[test]
 fn lookups_replayed() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../daemon/tests/fixtures/http");
@@ -364,25 +368,19 @@ fn lookups_replayed() {
         let now = c["now"].as_f64().unwrap_or(1_794_600_000.0);
         if kind == "offline" {
             let found = lyrics::find_lyrics(&Offline, &cache, &t, now);
-            assert_eq!(
-                found,
-                FoundLyrics {
-                    lyrics: Some(c["lyrics"].clone()).filter(|l| !l.is_null()),
-                    cuts: cuts(&c["cuts"])
-                },
-                "{info}"
-            );
+            assert_eq!(rows(found.lyrics), c["lyrics"], "{info}");
+            assert_eq!(found.cuts, cuts(&c["cuts"]), "{info}");
             assert_eq!(json!(cache_files(&cache)), c["files"]);
         } else {
             let http = Logged::new(Replay(fixtures.clone()));
             let found = lyrics::find_lyrics(&http, &cache, &t, now);
-            assert_eq!(found.lyrics.unwrap_or(Value::Null), c["lyrics"], "{info}");
+            assert_eq!(rows(found.lyrics), c["lyrics"], "{info}");
             assert_eq!(found.cuts, cuts(&c["cuts"]), "{info}");
             assert_eq!(http.asked(), c["requests"], "{info}");
             assert_eq!(json!(cache_files(&cache)), c["files"], "{info}");
             http.asked.lock().unwrap().clear();
             let again = lyrics::find_lyrics(&http, &cache, &t, now);
-            assert_eq!(again.lyrics.unwrap_or(Value::Null), c["again"], "{info}");
+            assert_eq!(rows(again.lyrics), c["again"], "{info}");
             assert_eq!(http.asked(), c["again_requests"], "{info}");
             assert_eq!(
                 lyrics::lyrics_key(t.names.title, t.names.url, t.length),
@@ -418,7 +416,7 @@ fn lrclib_choices() {
             &t,
             c["now"].as_f64().unwrap(),
         );
-        assert_eq!(found.lyrics.unwrap_or(Value::Null), c["lyrics"], "{info}");
+        assert_eq!(rows(found.lyrics), c["lyrics"], "{info}");
         assert_eq!(http.asked(), c["requests"], "{info}");
         n += 1;
     }

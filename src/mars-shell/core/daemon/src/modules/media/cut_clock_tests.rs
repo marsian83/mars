@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::lyrics::{FoundLyrics, timed_to_video};
+use super::lyrics::{FoundLyrics, Lyrics, LyricsSource, timed_to_video};
 use super::sponsor::Cut;
 use super::view::{LyricsState, lyrics_topic};
 
@@ -54,7 +54,10 @@ fn lyrics_that_pause_over_the_skit_stay_on_the_video_clock() {
 #[test]
 fn words_after_the_skit_land_past_it_in_video_time() {
     let found = FoundLyrics {
-        lyrics: Some(lines_every_two_seconds(None)),
+        lyrics: Some(Lyrics {
+            rows: lines_every_two_seconds(None),
+            source: LyricsSource::NetEase,
+        }),
         cuts: video_cuts(),
     };
     let topic = lyrics_topic("key", LyricsState::Found(&found), 0.0);

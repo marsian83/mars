@@ -234,36 +234,26 @@ pub(super) fn lyrics_topic(key: &str, state: LyricsState, offset: f64) -> Value 
     let Some(lyrics) = &found.lyrics else {
         return lyrics_base(key, "missing", "Lyrics (L)", offset);
     };
-    if let Some(plain) = lyrics.get("plain").and_then(Value::as_array) {
-        let mut topic = lyrics_base(
-            key,
-            "plain",
-            "Lyrics (L) · from LRCLIB, not synced to this version",
-            offset,
-        );
-        topic["source"] = "LRCLIB".into();
+    let (rows, source) = (&lyrics.rows, lyrics.source.name());
+    if let Some(plain) = rows.get("plain").and_then(Value::as_array) {
+        let tooltip = format!("Lyrics (L) · from {source}, not synced to this version");
+        let mut topic = lyrics_base(key, "plain", &tooltip, offset);
+        topic["source"] = source.into();
         topic["plain"] = plain_lines(plain);
         return topic;
     }
-    let word_by_word = lyrics
+    let word_by_word = rows
         .get("words")
         .and_then(Value::as_array)
-        .is_some_and(|w| !w.is_empty());
-    let mut topic = if word_by_word {
-        let mut topic = lyrics_base(
-            key,
-            "words",
-            "Lyrics (L) · word by word, from NetEase",
-            offset,
-        );
-        topic["source"] = "NetEase".into();
-        topic
+        .is_some_and(|by_line| by_line.iter().any(|words| !words.is_null()));
+    let (state, tooltip) = if word_by_word {
+        ("words", format!("Lyrics (L) · word by word, from {source}"))
     } else {
-        let mut topic = lyrics_base(key, "synced", "Lyrics (L) · from LRCLIB", offset);
-        topic["source"] = "LRCLIB".into();
-        topic
+        ("synced", format!("Lyrics (L) · from {source}"))
     };
-    topic["lines"] = synced_lines(lyrics, found, offset);
+    let mut topic = lyrics_base(key, state, &tooltip, offset);
+    topic["source"] = source.into();
+    topic["lines"] = synced_lines(rows, found, offset);
     topic
 }
 

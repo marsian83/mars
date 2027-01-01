@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use regex::Regex;
@@ -18,6 +19,7 @@ const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 const ROOT: &str = "org.mpris.MediaPlayer2";
 const MICROS_PER_SECOND: f64 = 1e6;
 const SIGNAL_QUEUE: usize = 256;
+const ANSWERS_WITHIN: Duration = Duration::from_secs(3);
 
 #[derive(Debug)]
 pub(super) enum Event {
@@ -57,6 +59,13 @@ fn can_of(props: &HashMap<String, OwnedValue>, old: &Can) -> Can {
         previous: b("CanGoPrevious", old.previous),
         seek: b("CanSeek", old.seek),
     }
+}
+
+pub(super) async fn connected() -> zbus::Result<Connection> {
+    zbus::connection::Builder::session()?
+        .method_timeout(ANSWERS_WITHIN)
+        .build()
+        .await
 }
 
 async fn properties(
@@ -159,7 +168,7 @@ pub(super) async fn endpoint_pid(conn: &Connection, instance: &str) -> Option<u3
     reply.body().deserialize::<u32>().ok()
 }
 
-async fn own_identity(conn: &Connection, instance: &str) -> Option<String> {
+pub(super) async fn own_identity(conn: &Connection, instance: &str) -> Option<String> {
     let props = properties(conn, &format!("{PREFIX}{instance}"))
         .await
         .ok()?;
@@ -174,11 +183,9 @@ async fn own_identity(conn: &Connection, instance: &str) -> Option<String> {
     (!identity.is_empty()).then(|| identity.to_string())
 }
 
-pub(super) async fn identity(conn: &Connection, instance: &str) -> String {
-    let name = match own_identity(conn, instance).await {
-        Some(name) => name,
-        None => py_capitalize(instance.split('.').next().unwrap_or(instance)),
-    };
+#[must_use]
+pub(super) fn shown_identity(instance: &str, own: Option<String>) -> String {
+    let name = own.unwrap_or_else(|| py_capitalize(instance.split('.').next().unwrap_or(instance)));
     let name = vendor_prefix().replace(&name, "");
     let mut chars = name.chars();
     match chars.next() {
@@ -256,6 +263,10 @@ impl Forwarder {
             .entry(new.to_string())
             .or_default()
             .push(instance.to_string());
+        self.appeared(instance).await;
+    }
+
+    async fn appeared(&mut self, instance: &str) {
         if let Some(player) = fetch(&self.conn, instance).await {
             self.cans.insert(instance.to_string(), player.can.clone());
             self.send_if_listening(Event::Appeared(player));
@@ -269,8 +280,13 @@ impl Forwarder {
         values_sent: bool,
     ) {
         for instance in self.instances_of(owner) {
+            if !self.cans.contains_key(&instance) {
+                self.appeared(&instance).await;
+                continue;
+            }
             if !values_sent {
                 if let Some(player) = fetch(&self.conn, &instance).await {
+                    self.cans.insert(instance.clone(), player.can.clone());
                     self.send_if_listening(Event::Metadata(instance.clone(), player.meta));
                     self.send_if_listening(Event::Status(instance.clone(), player.status));
                     self.send_if_listening(Event::Can(instance, player.can));

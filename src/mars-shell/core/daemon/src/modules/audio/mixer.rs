@@ -40,21 +40,12 @@ async fn wpctl(args: &[String]) -> Result<(), tool::ToolError> {
 }
 
 const TARGET_OBJECT: &str = "target.object";
-const QUIETEST_SIDE_SHARE: f64 = 0.01;
 
 fn app_of(read: &Read, node: u32) -> Option<&Endpoint> {
     read.streams
         .iter()
         .chain(&read.recordings)
         .find(|e| e.id == node)
-}
-
-fn first_channel_share(balance: f64) -> f64 {
-    (1.0 - balance.max(0.0)).max(QUIETEST_SIDE_SHARE)
-}
-
-fn louder_side(app: &Endpoint) -> f64 {
-    app.volume / first_channel_share(app.balance)
 }
 
 fn channel_volumes(louder: f64, balance: f64) -> String {
@@ -285,7 +276,7 @@ impl Mixer {
             .and_then(Value::as_f64)
             .ok_or_else(|| CmdError::bad_request("balance: -1 (left) to 1 (right)".into()))?
             .clamp(-1.0, 1.0);
-        set_channels(node, louder_side(app), balance).await?;
+        set_channels(node, app.volume, balance).await?;
         Ok(json!({}))
     }
 
@@ -301,8 +292,7 @@ impl Mixer {
         }
         let panned = app_of(read, node).filter(|app| app.balance.abs() > SAME_VOLUME);
         if let (Some(app), Some(volume)) = (panned, volume) {
-            let louder = volume / first_channel_share(app.balance);
-            set_channels(node, louder, app.balance).await?;
+            set_channels(node, volume, app.balance).await?;
             if let Some(muted) = muted {
                 wpctl(&wpctl_mute(node, muted)).await?;
             }

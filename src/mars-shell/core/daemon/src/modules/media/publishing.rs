@@ -110,7 +110,7 @@ impl Watcher {
             .expect("a shown player has a track");
         let now = now_s();
         if self.players.would_ask(&player.instance, now) {
-            let asked = mpris::position(&self.conn, &player.instance).await;
+            let asked = self.asked_position(&player.instance).await;
             self.players
                 .position(&player.instance, Reading::Asked(asked), now);
         }
@@ -164,9 +164,14 @@ impl Watcher {
         if let Some(identity) = self.identities.get(instance) {
             return identity.clone();
         }
-        let identity = mpris::identity(&self.conn, instance).await;
-        self.identities
-            .insert(instance.to_string(), identity.clone());
+        let asked = mpris::own_identity(&self.conn, instance);
+        let answer = self.silent.answer(instance, asked).await;
+        let has_answered = answer.is_some();
+        let identity = mpris::shown_identity(instance, answer.flatten());
+        if has_answered {
+            self.identities
+                .insert(instance.to_string(), identity.clone());
+        }
         identity
     }
 }

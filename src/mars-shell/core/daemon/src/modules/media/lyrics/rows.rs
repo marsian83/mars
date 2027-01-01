@@ -7,7 +7,7 @@ use super::super::sponsor::{Cut, to_video};
 use super::super::unicode;
 use super::SUNG_PAST_END_SECS;
 use super::parse::{line_text, pattern, spread_evenly, sung, vocabulary};
-use super::types::{Line, TimedLine, Timing, Word};
+use super::types::{Line, Lyrics, TimedLine, Timing, Word};
 use crate::util::py;
 
 const LINES_AGREE_SECS: f64 = 0.75;
@@ -157,13 +157,16 @@ pub(super) fn mistimed(lyrics: &Value) -> bool {
 }
 
 #[must_use]
-pub(super) fn words_only(lyrics: &Value) -> Value {
-    let sung: Vec<String> = synced_of(lyrics)
+pub(super) fn words_only(lyrics: &Lyrics) -> Lyrics {
+    let sung: Vec<String> = synced_of(&lyrics.rows)
         .into_iter()
         .map(|line| line.text)
         .filter(|text| !text.is_empty())
         .collect();
-    json!({"plain": sung})
+    Lyrics {
+        rows: json!({"plain": sung}),
+        source: lyrics.source,
+    }
 }
 
 #[must_use]

@@ -21,16 +21,32 @@ pub(crate) struct Level {
     pub muted: bool,
 }
 
-fn level_in_props(props: &Pod) -> Option<Level> {
-    let Some(Pod::Bool(muted)) = props.field(PROP_MUTE) else {
-        return None;
-    };
-    let channels = props.field(PROP_CHANNEL_VOLUMES)?.floats()?;
-    let first_channel = channels.first().copied().unwrap_or(0.0);
-    Some(Level {
-        volume: cubic(first_channel),
-        muted: *muted,
-    })
+struct Channels {
+    linear_volumes: Vec<f64>,
+    muted: bool,
+}
+
+impl Channels {
+    fn in_props(props: &Pod) -> Option<Channels> {
+        let Some(Pod::Bool(muted)) = props.field(PROP_MUTE) else {
+            return None;
+        };
+        Some(Channels {
+            linear_volumes: props.field(PROP_CHANNEL_VOLUMES)?.floats()?,
+            muted: *muted,
+        })
+    }
+
+    fn of_node(model: &Model, node: u32) -> Option<Channels> {
+        volume_props(model, node).and_then(Channels::in_props)
+    }
+
+    fn level(&self, linear_volume: f64) -> Level {
+        Level {
+            volume: cubic(linear_volume),
+            muted: self.muted,
+        }
+    }
 }
 
 fn balance_in_props(props: &Pod) -> f64 {
@@ -65,18 +81,26 @@ fn volume_props(model: &Model, node: u32) -> Option<&Pod> {
             .iter()
             .filter(|r| r.field(ROUTE_DEVICE).and_then(Pod::int) == Some(want))
             .filter_map(|r| r.field(ROUTE_PROPS))
-            .find(|props| level_in_props(props).is_some());
+            .find(|props| Channels::in_props(props).is_some());
         if route_props.is_some() {
             return route_props;
         }
     }
     n.params
         .iter()
-        .find(|props| level_in_props(props).is_some())
+        .find(|props| Channels::in_props(props).is_some())
 }
 
 pub(super) fn mixer_level(model: &Model, node: u32) -> Option<Level> {
-    volume_props(model, node).and_then(level_in_props)
+    let channels = Channels::of_node(model, node)?;
+    let first = channels.linear_volumes.first().copied().unwrap_or(0.0);
+    Some(channels.level(first))
+}
+
+pub(super) fn app_level(model: &Model, node: u32) -> Option<Level> {
+    let channels = Channels::of_node(model, node)?;
+    let loudest = channels.linear_volumes.iter().copied().fold(0.0, f64::max);
+    Some(channels.level(loudest))
 }
 
 #[must_use]

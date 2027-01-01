@@ -11,7 +11,7 @@ mod naming;
 mod naming_tests;
 mod route;
 
-use level::mixer_level;
+use level::{app_level, mixer_level};
 use naming::{first_non_empty, icon_of, label_of};
 use route::{available, device_in, route_for};
 
@@ -271,8 +271,9 @@ pub(super) fn read(model: &Model) -> Read {
     let level = |id: u32| mixer_level(model, id).unwrap_or_default();
     let default_sink = default_id(model, Kind::Sink);
     let default_source = default_id(model, Kind::Source);
+    let level_of_app = |id: u32| app_level(model, id).unwrap_or_default();
     let with_routing = |kind: Kind| {
-        let mut apps = endpoints(kind, &nodes, &devices, None, &level);
+        let mut apps = endpoints(kind, &nodes, &devices, None, &level_of_app);
         for app in &mut apps {
             app.balance = balance(model, app.id);
             app.target = model.targets.get(&app.id).map(|t| target_name(model, t));

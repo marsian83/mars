@@ -172,6 +172,7 @@ impl Runner {
                 label,
                 group: event.group(),
                 cuts: self.with_applied_files(event, &theme, &cuts),
+                cuts_in_the_pack: cuts,
             };
             if let Some((file, reply)) = self.previews.ask_burst(burst, cmd.reply) {
                 self.previewed_now(&file, event, reply);

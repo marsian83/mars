@@ -13,6 +13,7 @@ use super::lyrics_lookup::{LyricsAnswer, LyricsLookup, Prefetch};
 use super::mpris::{self, Event};
 use super::players::{Arrival, Files, Players, Reading, Status};
 use super::sent_position::SentPosition;
+use super::silent_players::SilentPlayers;
 use super::streams::Streams;
 use super::surfaces::Surfaces;
 use super::view::LyricsState;
@@ -45,6 +46,7 @@ pub(super) struct Watcher {
     pub(super) players: Players,
     pub(super) events: mpsc::UnboundedReceiver<Event>,
     pub(super) identities: HashMap<String, String>,
+    pub(super) silent: SilentPlayers,
     pub(super) runtime: PathBuf,
     pub(super) cache: PathBuf,
     pub(super) http: Arc<dyn http::Http>,
@@ -71,7 +73,7 @@ impl Watcher {
         } else {
             ctx.opts.dir.clone()
         };
-        let conn = zbus::Connection::session().await?;
+        let conn = mpris::connected().await?;
         let (found, events) = mpris::watch(conn.clone()).await?;
         let mut players = Players::new(Files::in_dir(&runtime));
         players.start(found, mono());
@@ -86,6 +88,7 @@ impl Watcher {
             players,
             events,
             identities: HashMap::new(),
+            silent: SilentPlayers::default(),
             runtime,
             cache,
             http: Arc::from(http::from_env()),
@@ -202,6 +205,7 @@ impl Watcher {
             Event::Appeared(player) => self.players.manage(player, Arrival::WhileRunning, mono),
             Event::Vanished(instance) => {
                 self.identities.remove(&instance);
+                self.silent.forget(&instance);
                 self.pids.forget(&instance);
                 self.players.vanished(&instance);
             }
@@ -214,10 +218,15 @@ impl Watcher {
         }
     }
 
+    pub(super) async fn asked_position(&mut self, instance: &str) -> Option<f64> {
+        let asked = mpris::position(&self.conn, instance);
+        self.silent.answer(instance, asked).await.flatten()
+    }
+
     async fn settle(&mut self) {
         let touched = self.players.take_resample();
         for instance in &touched {
-            let asked = mpris::position(&self.conn, instance).await;
+            let asked = self.asked_position(instance).await;
             self.players
                 .position(instance, Reading::Asked(asked), now_s());
         }

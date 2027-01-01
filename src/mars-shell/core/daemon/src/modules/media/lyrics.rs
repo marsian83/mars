@@ -30,7 +30,7 @@ pub(super) use rows::synced_of;
 pub(super) use rows::{another_version, lines_agree, squash, word_rows};
 use rows::{mistimed, words_only};
 use types::Fail;
-pub(super) use types::{FoundLyrics, Track};
+pub(super) use types::{FoundLyrics, Lyrics, LyricsSource, Track};
 #[cfg(test)]
 pub(super) use types::{Line, TimedLine, Timing, Word};
 use wanted::Wanted;
@@ -61,9 +61,9 @@ fn fetch_lyrics(
     track: &Track,
     query: text::SongQuery,
     cached: &Path,
-) -> Option<Value> {
+) -> Option<Lyrics> {
     let mistimed_words = match read_cache(cached, lookup.now) {
-        Some(CacheHit(Some(lyrics))) if mistimed(&lyrics) => Some(words_only(&lyrics)),
+        Some(CacheHit(Some(lyrics))) if mistimed(&lyrics.rows) => Some(words_only(&lyrics)),
         Some(CacheHit(lyrics)) => return lyrics,
         None => None,
     };
@@ -85,14 +85,22 @@ fn fetch_lyrics(
             return mistimed_words;
         }
     };
-    let lyrics = lrclib_lyrics(&wanted, &results);
+    let lyrics = lrclib_lyrics(&wanted, &results).map(|rows| Lyrics {
+        rows,
+        source: LyricsSource::Lrclib,
+    });
     let mut netease = NetEase {
         http: lookup.http,
         wanted: &wanted,
         lines_by_song: HashMap::new(),
     };
-    let lyrics = match netease.better_lyrics(lyrics.as_ref(), lookup.cuts) {
-        Ok(better) => better,
+    let lrclib_rows = lyrics.as_ref().map(|l| &l.rows);
+    let lyrics = match netease.better_lyrics(lrclib_rows, lookup.cuts) {
+        Ok(Some(rows)) => Some(Lyrics {
+            rows,
+            source: LyricsSource::NetEase,
+        }),
+        Ok(None) => lyrics,
         Err(Fail(e)) => {
             log::info!("word timings lookup failed: {e}");
             return lyrics;
@@ -159,9 +167,9 @@ pub(super) fn find_lyrics(http: &dyn Http, cache: &Path, track: &Track, now: f64
         .chain(sponsor::cache_file(cache, track.names.url))
         .collect();
     shelf::played(cache, &played, track.length, now);
-    let timed_to_this_video = lyrics
-        .as_ref()
-        .is_none_or(|l| l.get("synced").is_none() || timed_to_video(l, track.length, &cuts));
+    let timed_to_this_video = lyrics.as_ref().is_none_or(|l| {
+        l.rows.get("synced").is_none() || timed_to_video(&l.rows, track.length, &cuts)
+    });
     if timed_to_this_video {
         cuts.clear();
     }

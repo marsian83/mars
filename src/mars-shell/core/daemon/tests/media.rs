@@ -38,6 +38,7 @@ fn despacito_playing() -> State {
         status: "Playing".into(),
         meta: meta("Despacito", "Luis Fonsi", DESPACITO_URL, DESPACITO_US),
         position: 10_000_000,
+        can_go_next: false,
         calls: Vec::new(),
     }
 }
@@ -52,10 +53,12 @@ fn hotel_california_playing() -> State {
             391_000_000,
         ),
         position: 0,
+        can_go_next: false,
         calls: Vec::new(),
     }
 }
 
+const PAST_A_HUNG_PLAYER: Duration = Duration::from_secs(15);
 const HUM_FILE_NAME: &str = "hum.f32";
 const HUM_RATE: u32 = 48_000;
 const HUM_HZ: f64 = 80.0;
@@ -399,6 +402,124 @@ fn playerctlds_copy_of_a_player_is_left_out() {
 }
 
 #[test]
+fn a_player_that_hangs_does_not_hold_up_the_others() {
+    let bus = Bus::start(BusKind::Session);
+    let (well_rt, hung_rt) = (runtime(), runtime());
+    let well = well_rt.block_on(Fake::start(
+        &bus.address,
+        "fakeplayer.instance1",
+        "Mozilla zen",
+        despacito_playing(),
+    ));
+    let bin = FakeBin::new();
+    let core = media_core(&bus, &bin);
+    playing_at_start_is_chosen(&core);
+    let spotify = hung_rt.block_on(Fake::start(
+        &bus.address,
+        "spotify",
+        "Spotify",
+        hotel_california_playing(),
+    ));
+    eventually(LONG_WAIT, || now(&core)["player"] == "spotify");
+
+    let hung = spotify.state.lock().unwrap();
+    let mut ui = panel_shown(&core, &["media"]);
+    let unanswered = ui
+        .call("media.control", json!({"cmd": "play-pause"}))
+        .unwrap();
+    assert_eq!(unanswered.unwrap_err().code, "failed");
+    act(
+        &mut ui,
+        "media.pick",
+        json!({"player": "fakeplayer.instance1"}),
+    );
+    assert_eq!(now(&core)["player"], "fakeplayer.instance1");
+    drop(hung);
+    drop(core);
+    drop((well, spotify));
+    drop((well_rt, hung_rt));
+}
+
+#[test]
+fn a_player_that_hung_as_the_core_started_is_listed_once_it_speaks() {
+    let bus = Bus::start(BusKind::Session);
+    let (well_rt, hung_rt) = (runtime(), runtime());
+    let well = well_rt.block_on(Fake::start(
+        &bus.address,
+        "fakeplayer.instance1",
+        "Mozilla zen",
+        despacito_playing(),
+    ));
+    let spotify = hung_rt.block_on(Fake::start(
+        &bus.address,
+        "spotify",
+        "Spotify",
+        hotel_california_playing(),
+    ));
+    let hung = spotify.state.lock().unwrap();
+    let bin = FakeBin::new();
+    let core = media_core(&bus, &bin);
+    eventually(PAST_A_HUNG_PLAYER, || {
+        now(&core)["player"] == "fakeplayer.instance1"
+    });
+    assert_eq!(tab_players(&core), ["fakeplayer.instance1"]);
+
+    drop(hung);
+    hung_rt.block_on(spotify.set_status("Playing"));
+    eventually(LONG_WAIT, || tab_players(&core).contains(&"spotify".into()));
+    drop(core);
+    drop((well, spotify));
+    drop((well_rt, hung_rt));
+}
+
+#[test]
+fn a_player_too_busy_to_say_its_name_is_called_by_it_once_it_answers() {
+    let bus = Bus::start(BusKind::Session);
+    let rt = runtime();
+    let player = rt.block_on(Fake::start(
+        &bus.address,
+        "fakeplayer.instance1",
+        "Mozilla zen",
+        despacito_playing(),
+    ));
+    let busy = player.identity.lock().unwrap();
+    let bin = FakeBin::new();
+    let core = media_core(&bus, &bin);
+    eventually(LONG_WAIT, || now(&core)["identity"] == "Fakeplayer");
+
+    drop(busy);
+    eventually(PAST_A_HUNG_PLAYER, || {
+        rt.block_on(player.set_status("Playing"));
+        now(&core)["identity"] == "Zen"
+    });
+    drop(core);
+    drop(player);
+    drop(rt);
+}
+
+#[test]
+fn what_a_player_can_do_follows_changes_sent_without_their_values() {
+    let bus = Bus::start(BusKind::Session);
+    let rt = runtime();
+    let player = rt.block_on(Fake::start(
+        &bus.address,
+        "fakeplayer.instance1",
+        "Mozilla zen",
+        despacito_playing(),
+    ));
+    let bin = FakeBin::new();
+    let core = media_core(&bus, &bin);
+    playing_at_start_is_chosen(&core);
+    rt.block_on(player.set_can_go_next_without_saying_it(true));
+    eventually(LONG_WAIT, || now(&core)["can"]["next"] == true);
+    rt.block_on(player.set_can_go_next(false));
+    eventually(LONG_WAIT, || now(&core)["can"]["next"] == false);
+    drop(core);
+    drop(player);
+    drop(rt);
+}
+
+#[test]
 fn missing_lyrics_are_asked_again_on_retry() {
     let bus = Bus::start(BusKind::Session);
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -467,6 +588,7 @@ fn playing(meta: HashMap<String, OwnedValue>) -> State {
         status: "Playing".into(),
         meta,
         position: 0,
+        can_go_next: false,
         calls: Vec::new(),
     }
 }

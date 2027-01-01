@@ -259,13 +259,15 @@ impl NetEase<'_> {
         if let Some(other) = self.other_version(lyrics, &versions, cuts)? {
             return Ok(Some(other));
         }
-        let found = self.word_timed(&versions)?;
-        let lyrics = with_words(lyrics.cloned(), found, cuts);
-        let synced = lyrics.as_ref().is_some_and(|l| l.get("synced").is_some());
-        if synced {
-            return Ok(lyrics);
+        if let Some(found) = self.word_timed(&versions)?
+            && let Some(with_words) = with_words(lyrics, &found, cuts)
+        {
+            return Ok(Some(with_words));
         }
-        Ok(self.line_timed(&versions)?.or(lyrics))
+        if lyrics.is_some_and(|l| l.get("synced").is_some()) {
+            return Ok(None);
+        }
+        self.line_timed(&versions)
     }
 }
 
@@ -284,18 +286,12 @@ fn lines_only(lrc: &str) -> Vec<TimedLine> {
         .collect()
 }
 
-fn with_words(lyrics: Option<Value>, found: Option<WordTimed>, cuts: &[Cut]) -> Option<Value> {
-    let Some(found) = found else {
-        return lyrics;
-    };
-    let lrc = lyrics.as_ref().map(synced_of).unwrap_or_default();
+fn with_words(lyrics: Option<&Value>, found: &WordTimed, cuts: &[Cut]) -> Option<Value> {
+    let lrc = lyrics.map(synced_of).unwrap_or_default();
     let trusted = if lrc.is_empty() {
         found.named
     } else {
         lines_agree(&lrc, &found.lines, cuts)
     };
-    if !trusted {
-        return lyrics;
-    }
-    Some(word_rows(&found.lines, found.duration, &lrc, Timing::Words))
+    trusted.then(|| word_rows(&found.lines, found.duration, &lrc, Timing::Words))
 }

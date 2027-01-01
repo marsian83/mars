@@ -87,7 +87,7 @@ impl Watcher {
             let saved_shift = found
                 .lyrics
                 .as_ref()
-                .and_then(|l| view::saved_shift(&cache, &key, l));
+                .and_then(|l| view::saved_shift(&cache, &key, &l.rows));
             let answer = LyricsAnswer {
                 job,
                 found,

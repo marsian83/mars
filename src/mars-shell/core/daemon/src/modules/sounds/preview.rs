@@ -43,6 +43,7 @@ pub(super) struct Burst {
     pub label: String,
     pub group: Group,
     pub cuts: Cuts<Source>,
+    pub cuts_in_the_pack: Cuts<Source>,
 }
 
 fn preview_dir() -> PathBuf {
@@ -62,7 +63,7 @@ fn source_key(source: &Source) -> String {
 
 fn burst_file(burst: &Burst) -> PathBuf {
     let mut described = format!("burst {:?}", burst.typing);
-    for (cut, source) in burst.cuts.entries() {
+    for (cut, source) in burst.cuts_in_the_pack.entries() {
         write!(described, " {cut}={}", source_key(source))
             .expect("writing to a String never fails");
     }
@@ -206,4 +207,31 @@ async fn burst_made(burst: Burst, cached: PathBuf, serial: u64) -> Result<PathBu
         .await
         .map_err(io_failure(&cached))?;
     Ok(cached)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn burst_of_the_pack_in_use(pack: &str) -> Burst {
+        let placed = PathBuf::from("/sounds/variants/x-mars-key/press-0.oga");
+        let remote = Remote {
+            url: format!("https://packs.example/{pack}/press.ogg"),
+            cut: None,
+        };
+        Burst {
+            typing: Typing::Keys,
+            label: pack.into(),
+            group: Group::System,
+            cuts: Cuts::single(Source::Installed(placed)),
+            cuts_in_the_pack: Cuts::single(Source::Remote(remote)),
+        }
+    }
+
+    #[test]
+    fn two_packs_put_in_the_same_place_have_bursts_of_their_own() {
+        let blue = burst_file(&burst_of_the_pack_in_use("blue"));
+        assert_ne!(blue, burst_file(&burst_of_the_pack_in_use("red")));
+        assert_eq!(blue, burst_file(&burst_of_the_pack_in_use("blue")));
+    }
 }

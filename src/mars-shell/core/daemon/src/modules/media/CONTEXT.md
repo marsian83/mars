@@ -175,6 +175,11 @@ Players come from zbus. Only this is read: PlaybackStatus, Metadata, CanPlay, Ca
 CanGoPrevious, CanSeek, Position (asked, as it isn't announced), and the root Identity.
 Methods are called only by the acting verbs.
 
+- A player can hang and keep its name (a stopped browser). zbus waits forever unless the connection
+  has a `method_timeout`, so this one does. Position and Identity are asked inside the module's own
+  loop, so they get 1 s, and a player that let it pass isn't asked again for 10 s: its position is
+  counted on and its name made from its bus name, until it answers.
+  One that hung as it appeared is read once it sends a change.
 - MPRIS values become JSON through `util::bus_json::json_of`, as every module's D-Bus
   values do.
 - The signal match rules are added before the names are listed, so nothing slips between.
@@ -230,7 +235,8 @@ player stopped, so the goldens' player runs differ there: goldens.rs names each 
 
 Lyrics are cached as JSON, and the goldens compare them:
 `{"synced": [[t, line]...], "words": [[[t, d, word]...] | null ...]?, "duration": n}` or
-`{"plain": [line...]}`. LRCLIB gives lines (sometimes timed); NetEase gives each word's
+`{"plain": [line...]}`. The cached file names their `source` beside them; where that is missing
+(an older file) or unknown it is told by `words`, which only NetEase's lines have. LRCLIB gives lines (sometimes timed); NetEase gives each word's
 timing where it has the song. A NetEase line whose words all last the same is spread evenly:
 a guess, not the singing; a song with more than a quarter of such lines is taken as lines only.
 

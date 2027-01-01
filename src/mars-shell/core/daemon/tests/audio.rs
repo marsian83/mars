@@ -42,6 +42,10 @@ context.objects = [
       media.class = Audio/Sink audio.position = [ FL FR ] node.link-group = fx } }
   { factory = adapter args = { factory.name = support.null-audio-sink node.name = t_mic node.description = "Desk Mic"
       media.class = Audio/Source audio.position = [ MONO ] } }
+  { factory = adapter args = { factory.name = support.null-audio-sink node.name = t_app application.name = "Song Player"
+      media.class = Stream/Output/Audio audio.position = [ FL FR ] node.always-process = true
+      node.param.PortConfig = { direction = Input mode = dsp
+        format = { mediaType = audio mediaSubtype = raw format = F32P rate = 48000 channels = 2 position = [ FL FR ] } } } }
 ]
 "#;
 
@@ -437,6 +441,50 @@ fn writes_go_through_wpctl_and_show_before_their_echo() {
     eventually(LONG_WAIT, || sink_level(&core) == (set_before, false));
     the_volume_key_steps_from_the_shown_level(&mut ui, &bin, sink, set_before);
     mute_default_and_per_node(&core, &mut ui, &bin, sink);
+    drop(core);
+    drop(pw);
+    fs::remove_dir_all(&base).ok();
+}
+
+#[test]
+fn an_app_balanced_fully_right_keeps_its_volume() {
+    if !(have("pipewire") && have("pw-cli")) {
+        eprintln!("skipped: pipewire or pw-cli isn't installed");
+        return;
+    }
+    let base = env::temp_dir().join(format!("mars-pw-pan-{}", std::process::id()));
+    let pw = PipeWire::start(&base.join("pw"));
+    let bin = base.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    common::logging_script(&bin, "pw-cli", "");
+    let core = Core::start_with(
+        &["--modules", "audio"],
+        &[
+            ("PIPEWIRE_RUNTIME_DIR", base.join("pw").to_str().unwrap()),
+            ("PIPEWIRE_REMOTE", ""),
+            ("PATH", bin.to_str().unwrap()),
+        ],
+    );
+    eventually(LONG_WAIT, || rows(&core, "audio.streams").len() == 1);
+    let app = rows(&core, "audio.streams")[0]["node"].as_u64().unwrap();
+    eventually(LONG_WAIT, || {
+        set_props(&pw, app, "{ channelVolumes: [ 0, 1 ] }");
+        rows(&core, "audio.streams")[0]["balance"] == json!(1.0)
+    });
+    assert_eq!(rows(&core, "audio.streams")[0]["volume"], json!(1.0));
+
+    let mut ui = core.client(Role::Ui);
+    let asked_for = |channels: &str| {
+        format!("pw-cli set-param {app} Props {{ channelVolumes: [ {channels} ] }}")
+    };
+    ui.call("audio.balance", json!({"node": app, "balance": 0}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(last_call(&bin), asked_for("1, 1"));
+    ui.call("audio.set", json!({"node": app, "volume": 0.5}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(last_call(&bin), asked_for("0, 0.125"));
     drop(core);
     drop(pw);
     fs::remove_dir_all(&base).ok();

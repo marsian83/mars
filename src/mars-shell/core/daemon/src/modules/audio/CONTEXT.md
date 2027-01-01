@@ -37,9 +37,10 @@ structural change, which dropped a click made right after a preset.
   or an `object.serial` (pavucontrol's); both read back as the node name.
 - `wpctl set-volume` sets every channel to one level, which would undo a balance. So an app's
   balance and every volume write to an app with one are `pw-cli set-param <node> Props
-  { channelVolumes }` (cubed, as the cubic scale is). The shown volume is still the first
-  channel's. An output's balance is not done this way: volume keys would undo it, so it's a gain
-  per side at the end of the effects chain (below).
+  { channelVolumes }` (cubed, as the cubic scale is). An app's shown volume is its loudest
+  channel's: the first one's is 0 for an app balanced fully right. An output's balance is not
+  done this way: volume keys would undo it, so it's a gain per side at the end of the effects
+  chain (below).
 
 ## Who uses a microphone (in_use/)
 
@@ -265,7 +266,8 @@ Pure functions over the reader's model, so the goldens can feed them recorded in
   playing app doesn't.
 - mixer-api's volume of a node: its card route's props when the node is a card's
   (`device.id` and `card.profile.device` name a route of a known device), else the node's own
-  Props. The first channel's volume, on the cubic scale (mixer-api's "scale" 1, wpctl's).
+  Props. The first channel's volume (an app's: the loudest's), on the cubic scale (mixer-api's
+  "scale" 1, wpctl's).
   Pinned with unequal channels on a private PipeWire (tests/audio.rs).
 - The cube root is glibc's `cbrt`, looked up once with dlsym (`cbrt.rs`): Rust's own is one ulp
   off for some values. Rust's is the fallback.

@@ -136,8 +136,9 @@ A preview of Keys or Clicks from a pack with variants plays a burst instead of o
 typed (`lets go`, the space and the final Enter on their own cuts) or four clicks (one of them
 right), each released, 110-170 ms apart for keys and 220-320 ms for clicks. The clicks module
 renders it (its own mapping, variation and mixer, `clicks::burst_wav`) into
-`<sha1 of the cuts>.wav` in the preview cache; the cuts come from the applied folder when that
-pack is the one in use, else they are fetched into the preview cache like any preview.
+`<sha1 of the pack's cuts>.wav` in the preview cache; the cuts come from the applied folder when
+that pack is the one in use (where every pack's files have the same names, so they aren't what is
+hashed), else they are fetched into the preview cache like any preview.
 
 ## The Mars theme
 

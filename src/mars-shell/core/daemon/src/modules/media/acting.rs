@@ -178,7 +178,11 @@ impl Watcher {
             .found
             .as_ref()
             .ok_or_else(|| CmdError::not_found("no lyrics are shown".into()))?;
-        let lines = found.lyrics.as_ref().map(synced_of).unwrap_or_default();
+        let lines = found
+            .lyrics
+            .as_ref()
+            .map(|l| synced_of(&l.rows))
+            .unwrap_or_default();
         let line = lines
             .get(index)
             .ok_or_else(|| CmdError::not_found(format!("no line {index}")))?;
