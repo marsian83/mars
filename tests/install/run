@@ -114,8 +114,7 @@ expect "data is not executable" test ! -x "$u/share/mars/features.toml"
 expect "xdph runs the share picker" grep -q 'custom_picker_binary = /usr/lib/mars/libexec/mars-share-picker$' "$u/share/mars/xdph/hypr/xdph.conf"
 
 dev_found=$(
-  for f in lib/mars/bin/mars-hypr-plugins \
-    lib/mars/libexec/mars-plugins-repair lib/mars/libexec/mars-calculator-rebuild; do
+  for f in lib/mars/bin/mars-hypr-plugins lib/mars/libexec/mars-calculator-rebuild; do
     [ -e "$u/$f" ] && echo "$f"
   done
   for f in $dev_only_units; do
@@ -223,7 +222,7 @@ expect "GTK's settings in the prefix's etc/xdg" links_to "$dev/etc/xdg/gtk-4.0/s
 expect "lib/mars/dictate links to the checkout" links_to "$dev/lib/mars/dictate" "$repo/src/mars-dictate"
 # the checkout's cargo is itself a link (to background): compare the link, not where it ends
 expect "the build shims are there" test "$(readlink "$dev/lib/mars/shims/cargo")" = "$repo/mars/.local/share/mars/shims/cargo"
-expect "dev-only helpers are there" test -L "$dev/lib/mars/libexec/mars-plugins-repair"
+expect "dev-only helpers are there" test -L "$dev/lib/mars/libexec/mars-calculator-rebuild"
 expect "a build in the prefix stays" test -f "$dev/bin/mars-ui" -a ! -L "$dev/bin/mars-ui"
 expect "the checkout is recorded" test "$(cat "$dev/share/mars/dev-checkout")" = "$repo"
 expect "the stale stow link became the rendered unit" test -f "$units/mars-core.service" -a ! -L "$units/mars-core.service"

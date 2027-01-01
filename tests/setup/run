@@ -1,0 +1,5 @@
+#!/bin/sh
+# tests/setup/run [unittest args]: parts of setup.sh and the session's env file, taken out of them
+# and run on their own in a temporary home. setup.sh itself is never run.
+# MARS_SETUP_REPO points it at another checkout.
+cd "$(dirname "$0")" && exec python3 -I -B -m unittest discover -s . -p 'test_*.py' "$@"

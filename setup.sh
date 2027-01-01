@@ -117,10 +117,10 @@ done
 # setup.sh used to copy FileManager1's activation file into home; mars-first-login links it now
 fm1=~/.local/share/dbus-1/services/org.freedesktop.FileManager1.service
 [ -f "$fm1" ] && [ ! -L "$fm1" ] && grep -qsx 'SystemdService=mars-core.service' "$fm1" && rm "$fm1"
-# A machine set up before mars-first-login has a monitors.lua (or the older monitors.conf):
-# looked at before it makes one (the pointer speed below)
+# Whether setup.sh ran here before: its stamps (made below) are there. An account that only logged
+# in to an installed Mars has none (the pointer speed below)
 set_up_before=0
-[ -e ~/.config/hypr/monitors.lua ] || [ -e ~/.config/hypr/monitors.conf ] && set_up_before=1
+[ -d "${XDG_CACHE_HOME:-$HOME/.cache}/mars/setup" ] && set_up_before=1
 # A machine set up before the prefix runs the copies setup.sh installed into home. The units, keys
 # and scripts name the prefix from now on, before the builds below install there (and whether or
 # not they succeed): each copy goes into the prefix where it has none yet, and a build overwrites
@@ -323,7 +323,7 @@ fi
 uwsm_env() (
   . <(sed "s|@MARS_PREFIX@|$MARS_PREFIX|g" uwsm/.config/uwsm/env.in)
   for v in $(grep -oP '^export \K\w+' uwsm/.config/uwsm/env.in | grep -vx PATH); do
-    printf '%s=%q\n' "$v" "${!v}"
+    [ ! -v "$v" ] || printf '%s=%q\n' "$v" "${!v}"
   done
 )
 # Only a login has loaded them, and the builds' ones (sccache, mold, ccache) are among them:
@@ -456,15 +456,18 @@ export -f feature_off
 # first time, build trees in ~/.cache/mars; the shell starts at the end of the run, once
 # it's built. A failed build is tried again next run.
 shell_src=(src/mars-shell/Makefile src/mars-shell/core/Cargo.toml src/mars-shell/core/Cargo.lock
-  src/mars-shell/core/proto src/mars-shell/core/daemon/src src/mars-shell/core/ctl
-  src/mars-shell/core/kit src/mars-shell/core/modules
+  src/mars-shell/core/proto src/mars-shell/core/daemon/Cargo.toml src/mars-shell/core/daemon/src
+  src/mars-shell/core/ctl src/mars-shell/core/kit src/mars-shell/core/modules
+  src/mars-shell/core/prefix src/mars-shell/core/mars-ext src/mars-shell/core/power-state
+  src/mars-shell/core/pacman src/mars-shell/core/hwids src/mars-shell/core/redaction
   src/mars-shell/core/picture src/mars-shell/core/recolour src/mars-shell/core/depth
   src/mars-shell/core/cleanup src/mars-shell/core/pinentry src/mars-shell/core/sharepick
   src/mars-shell/core/store
   src/mars-shell/core/storecat src/mars-shell/core/drivercat src/mars-shell/core/fetch src/mars-shell/core/textmatch
   src/mars-shell/core/collections src/mars-shell/core/places
   src/mars-shell/ui/CMakeLists.txt src/mars-shell/ui/feels.json src/mars-shell/ui/src src/mars-shell/ui/calculator
-  src/mars-shell/ui/qml src/mars-shell/ui/shaders)
+  src/mars-shell/ui/qml src/mars-shell/ui/shaders src/mars-shell/ui/fonts theme/corners.toml
+  src/hypr/plugins/shared/mars_hypr)
 shell_built=1
 for name in mars-ui mars-core mars-recolour mars-depth mars-cleanup mars-pinentry mars-store; do
   [ -x "$MARS_PREFIX/bin/$name" ] || shell_built=0

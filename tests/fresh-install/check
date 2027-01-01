@@ -39,7 +39,7 @@ poll() { # SECONDS COMMAND...: true once the command succeeds within SECONDS, tr
 
 # The session's environment, as its user manager holds it (for a run over SSH)
 eval "$(systemctl --user show-environment |
-  grep -E '^(XDG_RUNTIME_DIR|WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE)=' | sed 's/^/export /')"
+  grep -E '^(XDG_RUNTIME_DIR|WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE|MARS_PREFIX)=' | sed 's/^/export /')"
 mars=$HOME/.local/share/mars/bin
 before=$shots/session.before
 
@@ -53,7 +53,7 @@ has_window() { # CLASS
   hyprctl clients -j | jq -e --arg c "$1" 'any(.[]; .class == $c)'
 }
 is_locked() { # true|false: as mars-core and the compositor both see it
-  ~/.local/bin/mars-core-ctl snap session |
+  "${MARS_PREFIX:-/usr}/bin/mars-core-ctl" snap session |
     jq -e --argjson l "$1" '.locked == $l and .compositor_locked == $l'
 }
 session_ids() { # Hyprland and the session's own running services, as the processes they are

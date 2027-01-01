@@ -209,9 +209,8 @@ gtk-update-icon-cache
 # (src/mars-nightlight) replaced it. ferdium-bin: the Inbox (src/mars-inbox, SUPER+C) replaced it.
 # nautilus: mars-shell's file explorer (SUPER+F) and file picker replaced it. nwg-displays:
 # Settings > Arrangement replaced it. nwg-look: Settings (theme, fonts) and mars-theme did.
-# gamescope: GE-Proton's FSR upscales games instead (a game in a nested gamescope never goes
-# straight to the display). hyprlock: mars-shell draws the lock screen.
-gone: anyrun waybar swayosd polkit-kde-agent dunst wofi hyprsunset nautilus nwg-displays nwg-look gamescope hyprlock
+# hyprlock: mars-shell draws the lock screen.
+gone: anyrun waybar swayosd polkit-kde-agent dunst wofi hyprsunset nautilus nwg-displays nwg-look hyprlock
 # ghostty-git: built from source on every update (Zig, plus ~240 Haskell packages for
 # pandoc), where the repo's ghostty is a download. It provides "ghostty", so it goes first.
 gone: ghostty-git ghostty-shell-integration-git ghostty-terminfo-git
