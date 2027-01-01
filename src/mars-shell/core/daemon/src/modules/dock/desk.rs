@@ -113,14 +113,23 @@ pub(super) fn windows_on(clients: &Value, workspace: &Workspace) -> Vec<DeskWind
 }
 
 #[must_use]
-pub(super) fn classes_anywhere(clients: &Value) -> Vec<String> {
+pub(super) fn windows_anywhere(clients: &Value) -> Vec<DeskWindow> {
     clients
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(DeskWindow::of_client)
-        .map(|window| window.class)
         .collect()
+}
+
+#[must_use]
+pub(super) fn last_used<'windows>(
+    windows: impl IntoIterator<Item = &'windows DeskWindow>,
+) -> Option<String> {
+    windows
+        .into_iter()
+        .min_by_key(|window| window.focus_order)
+        .map(|window| window.address.clone())
 }
 
 fn in_a_group(client: &Value) -> bool {

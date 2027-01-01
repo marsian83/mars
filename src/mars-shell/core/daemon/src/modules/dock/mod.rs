@@ -10,6 +10,7 @@ mod named;
 mod pace;
 mod pins;
 mod published;
+mod pulled_out;
 mod steam_games;
 
 use std::collections::HashSet;
@@ -44,6 +45,8 @@ use published::Published;
 pub(crate) use steam_games::SteamGames;
 
 const TOPIC: &str = "dock";
+const EVENTS: &str = "dock.events";
+const DRAG_CALLED_OFF: &str = "dock.drag_called_off";
 const MINIMIZED_LIST: &str = "local float = hl.plugin and hl.plugin.mars_float \
     if float then return float.minimized() end \
     return ''";
@@ -56,7 +59,7 @@ impl Module for Dock {
     }
 
     fn topics(&self) -> Vec<(String, Kind)> {
-        vec![(TOPIC.into(), Kind::State)]
+        vec![(TOPIC.into(), Kind::State), (EVENTS.into(), Kind::Events)]
     }
 
     fn latest_key(&self, _verb: &str, _args: &Value) -> Option<String> {
@@ -78,7 +81,11 @@ impl Module for Dock {
                     .then(|| pace.next_read(Instant::now()));
                 tokio::select! {
                     biased;
-                    Some(event) = events.recv() => pending = pending.and(row.hear(event)),
+                    Some(event) = events.recv() => if event == DockEvent::DragCalledOff {
+                        ctx.event(EVENTS, DRAG_CALLED_OFF, Value::Null);
+                    } else {
+                        pending = pending.and(row.hear(event));
+                    },
                     _ = choices.changed_topics() => pending = pending.and(Changes::PLUGIN),
                     () = reached(due) => {
                         pace.read_at(Instant::now());
@@ -190,6 +197,7 @@ impl Row {
             DockEvent::Connected | DockEvent::Reloaded => Changes::PLUGIN,
             DockEvent::PlaceChanged => Changes::PLACE,
             DockEvent::WindowsChanged => Changes::WINDOWS,
+            DockEvent::DragCalledOff => Changes::NONE,
             DockEvent::Titled { address, title } => self.retitled(&address, title),
             DockEvent::Closed(address) => {
                 self.minimized.set(&address, false);

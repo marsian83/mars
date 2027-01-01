@@ -52,6 +52,10 @@ The dock's half in core (INTERFACE 3.1y2). The plugin's side: `src/hypr/plugins/
 - A launch from the dock carries the icon's rect as `spawn.app`'s `from`, so the launch card
   grows out of the icon; it reaches launch through the unit's `app_scope::UnitLaunch`, or
   `ActivationLaunch` for a bus activation.
+- `dock.aim` is answered inline, not in a task of its own: an icon dragged out, back and out again sends
+  on, off, on, and they must reach the plugin in that order. `dock.open_where_let_go` never sends `aim`
+  off: asking `aimed()` ends it.
+- `place` is text only the plugins read. Core passes it through, as it does not know a half from a point.
 - `dock.minimize`/`dock.activate`'s minimize waits for the plugin's answer and notes the window
   as minimized at once, and a click counts a window in the minimized list as minimized even
   while `j/clients` still shows it: the plugin hides it only when its shrink ends, so a second

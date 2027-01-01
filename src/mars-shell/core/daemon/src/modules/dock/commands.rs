@@ -8,6 +8,7 @@ use super::desk::{self, DeskWindow};
 use super::minimize_targets::IconSlots;
 use super::named::desktop_file;
 use super::pins::Pins;
+use super::pulled_out::{LetGo, aimed};
 use crate::hub::Hub;
 use crate::mailbox::{Cmd, CmdError};
 use crate::module::Ctx;
@@ -19,12 +20,12 @@ use crate::util::desktop::{self, AppIndex};
 use crate::util::icon_rect::IconRect;
 
 const DONE: &str = "ok";
-const MINIMIZED: &str = "true";
+pub(super) const LUA_TRUE: &str = "true";
 
-struct Starting {
-    app: String,
-    token: Option<String>,
-    from: Option<IconRect>,
+pub(super) struct Starting {
+    pub(super) app: String,
+    pub(super) token: Option<String>,
+    pub(super) from: Option<IconRect>,
 }
 
 enum Request {
@@ -49,6 +50,14 @@ impl Row {
                 let done = self.repinned(ctx, &cmd.verb, &cmd.args).await;
                 cmd.reply.send(done);
             }
+            "dock.aim" => cmd.reply.send(aimed(&cmd.args).await),
+            "dock.open_where_let_go" => match self.let_go(&cmd.args) {
+                Ok(let_go) => {
+                    let hub = ctx.hub.clone();
+                    ctx.spawn(async move { let_go.opened(&hub, cmd.reply).await });
+                }
+                Err(refused) => cmd.reply.err(refused),
+            },
             verb => match self.request_for(verb, &cmd.args) {
                 Ok(Request::Minimize(address)) => {
                     let done = minimized(&address).await;
@@ -70,12 +79,7 @@ impl Row {
         match verb {
             "dock.activate" => {
                 let app = app_arg(args)?;
-                let windows = self
-                    .apps
-                    .iter()
-                    .find(|listed| listed.id == app)
-                    .map_or(&[][..], |listed| listed.windows.as_slice());
-                Ok(match activation(windows, &self.minimized) {
+                Ok(match activation(self.windows_of(app), &self.minimized) {
                     Activation::Launch => Request::Launch(self.starting(app, args)),
                     Activation::Focus(address) => Request::Focus(address),
                     Activation::Minimize(address) => Request::Minimize(address),
@@ -100,6 +104,25 @@ impl Row {
             }
             other => Err(CmdError::unknown(format!("no command {other}"))),
         }
+    }
+
+    fn let_go(&self, args: &Value) -> Result<LetGo, CmdError> {
+        let app = app_arg(args)?;
+        Ok(LetGo {
+            starting: Starting {
+                app: app.to_string(),
+                token: token_arg(args),
+                from: icon_arg(args)?,
+            },
+            shown_window: desk::last_used(self.windows_of(app)),
+        })
+    }
+
+    fn windows_of(&self, app: &str) -> &[DeskWindow] {
+        self.apps
+            .iter()
+            .find(|listed| listed.id == app)
+            .map_or(&[], |listed| listed.windows.as_slice())
     }
 
     fn starting(&self, app: &str, args: &Value) -> Starting {
@@ -169,21 +192,21 @@ impl Request {
             Request::Launch(starting) => {
                 let apps = installed_apps().await?;
                 let entry = installed(&apps, &starting.app)?;
-                let action = if has_windows(&apps, entry).await? {
-                    spawn::new_window_action(entry)
-                } else {
+                let action = if windows_of_entry(&apps, entry).await?.is_empty() {
                     None
+                } else {
+                    spawn::new_window_action(entry)
                 };
                 if action.is_some() && launch::bring_back_minimized(hub, &entry.id).await {
                     return Ok(json!({}));
                 }
-                asked(hub, "spawn.app", started(&entry.id, action, starting)).await
+                asked(hub, "spawn.app", started(&entry.id, action, starting, None)).await
             }
             Request::NewWindow(starting) => {
                 let apps = installed_apps().await?;
                 let entry = installed(&apps, &starting.app)?;
                 let action = spawn::new_window_action(entry);
-                asked(hub, "spawn.app", started(&entry.id, action, starting)).await
+                asked(hub, "spawn.app", started(&entry.id, action, starting, None)).await
             }
             Request::Focus(address) => {
                 asked(hub, "hypr.focus_window", json!({"address": address})).await
@@ -212,6 +235,15 @@ fn token_arg(args: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
+fn icon_arg(args: &Value) -> Result<Option<IconRect>, CmdError> {
+    match args.get("from") {
+        None | Some(Value::Null) => Ok(None),
+        Some(rect) => IconRect::of_json(rect)
+            .map(Some)
+            .ok_or_else(|| CmdError::bad_request("from: [x, y, w, h] in logical pixels".into())),
+    }
+}
+
 fn slots_arg(args: &Value) -> Result<IconSlots, CmdError> {
     let rects = args.get("rects").cloned().unwrap_or_default();
     serde_json::from_value(rects).map_err(|_| {
@@ -232,28 +264,41 @@ fn index_arg(args: &Value) -> Result<Option<usize>, CmdError> {
         })
 }
 
-async fn installed_apps() -> Result<Arc<AppIndex>, CmdError> {
+pub(super) async fn installed_apps() -> Result<Arc<AppIndex>, CmdError> {
     tokio::task::spawn_blocking(desktop::installed_apps)
         .await
         .map_err(|error| CmdError::new("internal", error.to_string()))
 }
 
-fn installed<'apps>(apps: &'apps AppIndex, app: &str) -> Result<&'apps desktop::Entry, CmdError> {
+pub(super) fn installed<'apps>(
+    apps: &'apps AppIndex,
+    app: &str,
+) -> Result<&'apps desktop::Entry, CmdError> {
     apps.entry(&desktop_file(app))
         .ok_or_else(|| CmdError::not_found(format!("no app {app} is installed")))
 }
 
-async fn has_windows(apps: &AppIndex, entry: &desktop::Entry) -> Result<bool, CmdError> {
+pub(super) async fn windows_of_entry(
+    apps: &AppIndex,
+    entry: &desktop::Entry,
+) -> Result<Vec<DeskWindow>, CmdError> {
     let clients = socket::query("clients")
         .await
         .map_err(|error| CmdError::new("failed", format!("Hyprland: {error}")))?;
-    Ok(desk::classes_anywhere(&clients).iter().any(|class| {
-        apps.entry_for(class)
+    let mut windows = desk::windows_anywhere(&clients);
+    windows.retain(|window| {
+        apps.entry_for(&window.class)
             .is_some_and(|owner| owner.id == entry.id)
-    }))
+    });
+    Ok(windows)
 }
 
-fn started(desktop_id: &str, action: Option<&str>, starting: Starting) -> Value {
+pub(super) fn started(
+    desktop_id: &str,
+    action: Option<&str>,
+    starting: Starting,
+    place: Option<String>,
+) -> Value {
     let mut args = json!({"desktop_id": desktop_id});
     if let Some(action) = action {
         args["action"] = Value::from(action);
@@ -264,25 +309,32 @@ fn started(desktop_id: &str, action: Option<&str>, starting: Starting) -> Value 
     if let Some(icon) = starting.from {
         args["from"] = json!(icon);
     }
+    if let Some(place) = place {
+        args["place"] = Value::String(place);
+    }
     args
 }
 
-async fn asked(hub: &Hub, verb: &str, args: Value) -> Result<Value, CmdError> {
+pub(super) async fn asked(hub: &Hub, verb: &str, args: Value) -> Result<Value, CmdError> {
     hub.ask(verb, args)
         .await
         .map_err(|_| CmdError::unavailable(format!("{verb} gave no answer")))?
 }
 
+pub(super) async fn plugin_says(code: &str) -> Result<String, CmdError> {
+    socket::lua_returned(code)
+        .await
+        .map_err(|error| CmdError::new("failed", format!("Hyprland: {error}")))
+}
+
 async fn minimized(address: &str) -> Result<Value, CmdError> {
-    let code = format!(
+    let answer = plugin_says(&format!(
         "local float = hl.plugin and hl.plugin.mars_float \
          if float then return float.minimize('{address}') end \
          return false"
-    );
-    let answer = socket::lua_returned(&code)
-        .await
-        .map_err(|error| CmdError::new("failed", format!("Hyprland: {error}")))?;
-    if answer == MINIMIZED {
+    ))
+    .await?;
+    if answer == LUA_TRUE {
         Ok(json!({}))
     } else {
         Err(CmdError::new(

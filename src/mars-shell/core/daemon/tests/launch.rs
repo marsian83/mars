@@ -20,9 +20,9 @@ use std::thread;
 
 use common::application::{AppCall, Called, FakeApplication};
 use common::user_manager::{FakeUserManager, ScopeStop};
-use common::{Core, LONG_WAIT, eventually, snap};
-use mars_core_proto::Role;
+use common::{Core, LONG_WAIT, SHORT_WAIT, eventually, snap};
 use mars_core_proto::client::Client;
+use mars_core_proto::{FromCore, Role};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
@@ -74,6 +74,8 @@ Exec=slow-app %u
 DBusActivatable=true
 ";
 const LINK: &str = "mars-test://example/a?b=c";
+const WINDOW: &str = "0x5e1f";
+const RIGHT_HALF: &str = "right 963,9,947,1062 2";
 const NO_DISPLAY: &str = "mars-test-no-display";
 
 type Lines = Arc<Mutex<Vec<String>>>;
@@ -84,6 +86,8 @@ struct FakeHyprland {
     event_readers: Listeners,
     clients: Arc<Mutex<String>>,
     card_is_minimized: Arc<AtomicBool>,
+    let_go_over: Arc<Mutex<String>>,
+    refuses_to_put: Arc<AtomicBool>,
 }
 
 impl FakeHyprland {
@@ -99,6 +103,10 @@ impl FakeHyprland {
         let open_clients = Arc::clone(&clients);
         let card_is_minimized = Arc::new(AtomicBool::new(false));
         let minimized = Arc::clone(&card_is_minimized);
+        let let_go_over = Arc::new(Mutex::new(String::new()));
+        let place = Arc::clone(&let_go_over);
+        let refuses_to_put = Arc::new(AtomicBool::new(false));
+        let refused = Arc::clone(&refuses_to_put);
         thread::spawn(move || {
             for mut stream in queries.incoming().flatten() {
                 let mut buffer = [0u8; 4096];
@@ -108,6 +116,10 @@ impl FakeHyprland {
                     open_clients.lock().unwrap().clone()
                 } else if request.starts_with("j/") {
                     "[]".to_string()
+                } else if request.contains("float.aimed()") {
+                    place.lock().unwrap().clone()
+                } else if request.contains("mars_float.put(") {
+                    (!refused.load(Ordering::SeqCst)).to_string()
                 } else if request.contains("bring_back(")
                     && !minimized.swap(false, Ordering::SeqCst)
                 {
@@ -130,12 +142,15 @@ impl FakeHyprland {
             event_readers,
             clients,
             card_is_minimized,
+            let_go_over,
+            refuses_to_put,
         }
     }
 
     fn open_window_of(&self, class: &str) {
         *self.clients.lock().unwrap() =
-            json!([{"class": class, "initialClass": class, "mapped": true, "pid": 1}]).to_string();
+            json!([{"address": WINDOW, "class": class, "initialClass": class, "mapped": true, "pid": 1}])
+                .to_string();
     }
 
     fn send_events(&self, lines: &[String]) {
@@ -145,6 +160,14 @@ impl FakeHyprland {
                 writeln!(reader, "{line}").unwrap();
             }
         }
+    }
+
+    fn was_asked(&self, code: &str) -> bool {
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|request| request.contains(code))
     }
 
     fn evals(&self) -> Vec<String> {
@@ -318,7 +341,7 @@ fn stop(pid: u32) {
 
 fn reserve_tail(unit: &str) -> String {
     format!(
-        "\"Slow App\", false, \"slow-app\", \"{}\", 150, nil)",
+        "\"Slow App\", false, \"slow-app\", \"{}\", 150, nil, nil)",
         unit.replace('\\', "\\\\")
     )
 }
@@ -451,7 +474,7 @@ fn a_settings_window_core_starts_gets_its_entrys_scope_and_a_card() {
     eventually(LONG_WAIT, || !desk.reservations().is_empty());
     assert!(
         desk.reservations()[0].contains(&format!(
-            "\"Settings\", true, \"com.marslinux.settings\", \"{}\", 150, nil)",
+            "\"Settings\", true, \"com.marslinux.settings\", \"{}\", 150, nil, nil)",
             scope.unit
         )),
         "{:?}",
@@ -712,7 +735,8 @@ fn an_app_on_the_bus_opens_its_new_window_through_the_bus_with_one_card_and_no_s
     assert_eq!(reservations.len(), 1, "{reservations:?}");
     assert!(
         reservations[0].contains(&format!("p.reserve(\"{}\"", row["id"].as_str().unwrap()))
-            && reservations[0].contains("\"Term\", false, \"org.example.term\", nil, 150, nil)"),
+            && reservations[0]
+                .contains("\"Term\", false, \"org.example.term\", nil, 150, nil, nil)"),
         "claimed by class only: {reservations:?}"
     );
     assert!(
@@ -779,6 +803,78 @@ fn the_dock_icon_brings_back_a_minimized_card_even_with_another_window_open_else
     assert_eq!(desk.manager.scopes().len(), 2);
     stop(desk.manager.scopes()[1].pid);
     stop(pid);
+}
+
+#[test]
+fn an_icon_let_go_over_the_desktop_opens_the_app_there() {
+    let desk = Desk::new();
+    let mut ui = desk.core.client(Role::Ui);
+    let dragged = json!({"app": "slow-app", "from": [900, 500, 48, 48]});
+
+    let opened = ui.call("dock.open_where_let_go", dragged.clone());
+    assert_eq!(opened.unwrap().unwrap(), json!({"opened": false}));
+    assert_eq!(desk.manager.scopes().len(), 0);
+
+    *desk.hyprland.let_go_over.lock().unwrap() = RIGHT_HALF.to_string();
+    let opened = ui.call("dock.open_where_let_go", dragged);
+    assert_eq!(opened.unwrap().unwrap(), json!({"opened": true}));
+    eventually(LONG_WAIT, || !desk.reservations().is_empty());
+    let reservation = &desk.reservations()[0];
+    assert!(reservation.contains(RIGHT_HALF), "{reservation}");
+    assert!(reservation.contains("900"), "{reservation}");
+    assert_eq!(desk.manager.scopes().len(), 1);
+    stop(desk.manager.scopes()[0].pid);
+}
+
+#[test]
+fn an_open_app_with_no_new_window_action_has_its_window_put_where_the_icon_was_let_go() {
+    let desk = Desk::new();
+    let mut ui = desk.core.client(Role::Ui);
+    desk.hyprland.open_window_of("com.marslinux.settings");
+    *desk.hyprland.let_go_over.lock().unwrap() = RIGHT_HALF.to_string();
+
+    let opened = ui.call(
+        "dock.open_where_let_go",
+        json!({"app": "com.marslinux.settings"}),
+    );
+    assert_eq!(opened.unwrap().unwrap(), json!({"opened": true}));
+    let put = format!("mars_float.put(\"{WINDOW}\", \"{RIGHT_HALF}\")");
+    assert!(desk.hyprland.was_asked(&put));
+    assert_eq!(desk.manager.scopes().len(), 0);
+}
+
+#[test]
+fn an_icon_whose_window_cannot_be_put_there_opens_nothing() {
+    let desk = Desk::new();
+    let mut ui = desk.core.client(Role::Ui);
+    desk.hyprland.open_window_of("com.marslinux.settings");
+    *desk.hyprland.let_go_over.lock().unwrap() = RIGHT_HALF.to_string();
+    desk.hyprland.refuses_to_put.store(true, Ordering::SeqCst);
+
+    let opened = ui.call(
+        "dock.open_where_let_go",
+        json!({"app": "com.marslinux.settings"}),
+    );
+    assert_eq!(opened.unwrap().unwrap_err().code, "failed");
+}
+
+#[test]
+fn an_icon_is_aimed_and_the_dock_hears_when_that_is_called_off() {
+    let desk = Desk::new();
+    let mut ui = desk.core.client(Role::Ui);
+    ui.sub(&["dock.events"]).unwrap().unwrap();
+
+    ui.call("dock.aim", json!({"on": true})).unwrap().unwrap();
+    assert!(desk.hyprland.was_asked("float.aim(true)"));
+    assert!(ui.call("dock.aim", json!({})).unwrap().is_err());
+
+    desk.hyprland.send_events(&["marsfloat>>aim,off".into()]);
+    eventually(LONG_WAIT, || {
+        matches!(
+            ui.recv_timeout(SHORT_WAIT).unwrap(),
+            Some(FromCore::Ev { ev, .. }) if ev == "dock.drag_called_off"
+        )
+    });
 }
 
 #[test]
@@ -856,7 +952,7 @@ fn an_app_the_bus_cant_start_runs_its_exec_line_and_its_bus_card_goes() {
     let reservations = desk.reservations();
     assert_eq!(reservations.len(), 2, "{reservations:?}");
     assert!(
-        reservations[0].contains(", nil, 150, nil)"),
+        reservations[0].contains(", nil, 150, nil, nil)"),
         "{reservations:?}"
     );
     let bus_token = reservations[0]

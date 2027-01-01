@@ -12,6 +12,7 @@ const RECONNECT_AFTER: Duration = Duration::from_secs(2);
 const EVENT_SEPARATOR: &str = ">>";
 const PLUGIN_EVENT: &str = "marsfloat";
 const MINIMIZED: &str = "minimized,";
+const AIM_CALLED_OFF: &str = "aim,off";
 const FIELDS_APART: char = ',';
 const NOW_MINIMIZED: &str = "1";
 const NOW_BACK: &str = "0";
@@ -41,12 +42,14 @@ pub(super) enum DockEvent {
     Waiting(String),
     Titled { address: String, title: String },
     Minimized { address: String, minimized: bool },
+    DragCalledOff,
 }
 
 #[must_use]
 pub(super) fn event_of(line: &str) -> Option<DockEvent> {
     let (name, data) = line.split_once(EVENT_SEPARATOR)?;
     match name {
+        PLUGIN_EVENT if data == AIM_CALLED_OFF => Some(DockEvent::DragCalledOff),
         PLUGIN_EVENT => minimized_event(data),
         CLOSED => address_of_hex(data).map(DockEvent::Closed),
         FOCUSED => Some(address_of_hex(data).map_or(DockEvent::WindowsChanged, DockEvent::Focused)),
@@ -128,6 +131,10 @@ mod tests {
         assert_eq!(event_of("marsfloat>>minimized,55d0c1a0,2"), None);
         assert_eq!(event_of("marsfloat>>minimized,zz,1"), None);
         assert_eq!(event_of("marsfloat>>something,else"), None);
+        assert_eq!(
+            event_of("marsfloat>>aim,off"),
+            Some(DockEvent::DragCalledOff)
+        );
     }
 
     #[test]

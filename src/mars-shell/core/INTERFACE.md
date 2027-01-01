@@ -466,13 +466,14 @@ Glyphs are sent as Nerd Font code points.
   its own folder when the core is down, answers `not_found`, or the arguments aren't one link or
   path; a core refusal other than `not_found` is exit 4 with the reason, as xdg-open's "action
   failed".
-  `spawn.app {desktop_id, action?, files?, token?, from?}` runs the entry's (or the action's) Exec line
+  `spawn.app {desktop_id, action?, files?, token?, from?, place?}` runs the entry's (or the action's) Exec line
   with its field codes expanded (one start per file for `%f`/`%u`), inside `xdg-terminal-exec -e` for a
   Terminal=true entry, in its `Path`, in a scope `app-DESKTOP-ID-HEX8.scope` described as
   "Name - GenericName" with `SourcePath` the entry file, as `uwsm-app -- ID[:ACTION] FILE...` did.
   `not_found` for no such entry or action; `failed` for an Exec line that can't take the files.
   `from` ([x, y, w, h] in global logical px, `bad_request` otherwise) is the icon the launch
-  came from (the dock's): its launch card grows out of it (`reserve`'s `from`).
+  came from (the dock's): its launch card grows out of it (`reserve`'s `from`). `place` (mars-float's
+  `aimed()` as it is, for `reserve`'s `place`) is where on the screen the app is to open.
   Every scope is in `app-graphical.slice`, made over D-Bus (StartTransientUnit) while the program
   is held before exec, so it never runs outside it; a refused scope is `failed` and nothing runs.
   Every start: setsid, stdio on /dev/null, cwd `cwd` or $HOME, no `LD_PRELOAD`/`PYTHONPATH`, no
@@ -3546,6 +3547,15 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   from 0, with the app itself left out, and no `index` or one past the last puts it last), `dock.unpin {app}`. An address not in the dock is
   `not_found`; a missing `app` or `address`, or an `index` that isn't a whole number from 0, is
   `bad_request`.
+- An icon dragged out of the dock: `dock.aim {on}` -> `{}` when it leaves the dock and when it comes
+  back (`hl.plugin.mars_float.aim`, which shows the halves); these run in the order sent.
+  `dock.open_where_let_go {app, token?, from?}` -> `{opened: b}` once it is let go: false when there
+  was no place to open it (the plugin's `aimed()` is empty). An app with no window, or with a
+  `new-…-window` action, is started there (`spawn.app` with `place`; `from` is where the icon was let
+  go); any other open app has its last used window moved there and focused. A launch is answered
+  before it is over, so one that fails later is only logged.
+- Events `dock.events`: `dock.drag_called_off` (no data): Escape ended the aiming (`marsfloat>>aim,off`),
+  so the icon goes home.
 - `dock.slots {rects: {APP_ID: [x, y, w, h]}}` -> `{}`: where each dock icon is, in global
   logical px, sent by the ui when they change (`bad_request` unless every rect is four numbers
   with a positive size; the same `[x, y, w, h]` as `spawn.app`'s `from`, and written `x,y,w,h`
