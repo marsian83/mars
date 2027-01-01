@@ -22,7 +22,8 @@ in. Goldens in `goldens/claude.jsonl`.
 - Followed core topics (`Event::Topic`, sent whole on connecting and on each change, `null` while
   unpublished, kept in `CoreTopics`): `hypr.clients` (rows `{id: address, class, title, pid,
   focus_history, ...}`), `hypr.active` (`{window, class, title, fullscreen, pid}`),
-  `arrangement.lid`, `internet`, `session` (`{locked, ...}`).
+  `arrangement.lid`, `internet`, `region` (`hours24`, for when a limit resets), `session`
+  (`{locked, ...}`).
 - Core commands it calls: `hypr.focus_window {address}` (jump), `spawn.cmd` (a terminal, desk),
   `power.inhibit`, `power.release` (awake). The hold belongs to the connection: core drops it when the connection ends, so a
   crash or an exit ends the hold, and while connected it lasts until released (so nothing
@@ -48,7 +49,9 @@ in. Goldens in `goldens/claude.jsonl`.
 ## How it follows them (no polling)
 
 - inotify on Claude's `sessions/` (made when missing: Claude Code never run yet); a burst is
-  read once, 40 ms after it starts.
+  read once, 40 ms after it starts. The watch on `~/.claude` beside it tells the desk (below) when
+  `.credentials.json` changes. When `sessions/` or `~/.claude` is deleted or moved away, its successor is
+  watched, at once or within 30 s. It isn't made before that: `rm -r ~/.claude` may still be running.
 - A pidfd per session's process, readable the moment it exits: a crashed session's file stays
   behind, and the session still leaves the list at once.
 - The seen times (`claude-seen.json`: session id -> the status time you saw, 0 for a session
@@ -204,10 +207,12 @@ seconds, and the session list never waits for them.
 - Usage is asked of Claude Code (`get_usage`, a control request marked experimental), never of Anthropic's
   own address, so no login token is read here. It costs one short `claude -p` run and no
   tokens: when the panel opens (at most once a minute), when a session finishes (at most every 5
-  min, for the bar's percentage) and when a limit resets. `five_hour` may be null: that limit is then left out.
+  min, for the bar's percentage), when a limit resets, and when the internet returns before any
+  answer came. `five_hour` may be null: that limit is then left out.
 - `week_gone` counts from the limit's own reset, 7 days back. The warning and critical levels come
   with the answer (75 and 90 when they don't).
-- Sign-in is asked of `claude auth status` at start, when `.credentials.json` changes and when the panel opens.
+- Sign-in is asked of `claude auth status` at start, when `.credentials.json` changes, when `~/.claude`
+  was replaced and when the panel opens.
   An answer that doesn't come counts as signed in: the server finds out itself.
 
 ## Looked at (`looking.rs`)

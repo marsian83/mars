@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fs;
 use std::future;
+use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -10,7 +11,9 @@ use mars_ext::Core;
 use mars_ext::Event;
 use mars_ext::Events;
 use mars_ext::util::inotify;
+use mars_ext::util::inotify::Happened;
 use mars_ext::util::inotify::Inotify;
+use mars_ext::util::inotify::Watch;
 use mars_ext::util::inotify::dir_changes;
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -54,14 +57,23 @@ const VSCODE_FALLBACK_ICON: &str = "com.visualstudio.code";
 const PANEL: &str = "ext.claude.panel";
 const TOOLTIP: &str = "ext.claude.tooltip";
 const INTERNET_TOPIC: &str = "internet";
+const REGION_TOPIC: &str = "region";
 const NOTIFY_INCOMING: &str = "notify.incoming";
+const CREDENTIALS_FILE: &str = ".credentials.json";
+
+#[derive(Clone, Copy)]
+struct SessionsWatch {
+    config: i32,
+    sessions: i32,
+}
 
 pub(super) struct Watcher {
     pub(super) core: Core,
     pub(super) paths: Paths,
     pub(super) core_topics: CoreTopics,
     pub(super) dir_watches: Inotify,
-    pub(super) sessions_watch: Option<i32>,
+    sessions_watch: Option<SessionsWatch>,
+    watch_retry: Interval,
     pub(super) awake: Awake,
     pub(super) claude_code: ClaudeCode,
     pub(super) transcript_watches: Inotify,
@@ -106,8 +118,9 @@ impl Watcher {
             core_topics: CoreTopics::default(),
             dir_watches: Inotify::new()?,
             sessions_watch: None,
+            watch_retry: time::interval_at(Instant::now() + WATCH_RETRY, WATCH_RETRY),
             awake: Awake::new(places.state.clone(), core.clone()),
-            claude_code: ClaudeCode::start(core.clone(), places)?,
+            claude_code: ClaudeCode::start(core.clone(), places),
             transcript_watches: Inotify::new()?,
             followed: HashMap::new(),
             exits_tx,
@@ -143,7 +156,6 @@ impl Watcher {
             answering_hooks_at_once(events, self.core.clone(), self.popup.known_kinds());
         self.front = Some(front);
         self.first_scan().await;
-        let mut watch_retry = time::interval_at(Instant::now() + WATCH_RETRY, WATCH_RETRY);
         loop {
             let watching = self.sessions_watch.is_some();
             tokio::select! {
@@ -174,9 +186,10 @@ impl Watcher {
                     self.looked_long_enough().await;
                 }
                 _ = self.times.tick(), if self.shown => self.publish().await,
-                _ = watch_retry.tick(), if !watching => {
+                _ = self.watch_retry.tick(), if !watching => {
                     self.watch_dirs();
                     if self.sessions_watch.is_some() {
+                        self.claude_code.tell(Heard::LoginChanged);
                         self.rescan().await;
                     }
                 }
@@ -220,6 +233,10 @@ impl Watcher {
         if topic == INTERNET_TOPIC {
             self.claude_code
                 .tell(Heard::Online(value["online"] != false));
+        }
+        if topic == REGION_TOPIC {
+            self.claude_code
+                .tell(Heard::Hours24(value["hours24"] != false));
         }
         self.core_topics.set(topic, value);
         if windows {
@@ -280,25 +297,48 @@ impl Watcher {
         }
     }
 
-    pub(super) fn dirs_changed(&mut self, changes: &[inotify::Event]) {
-        if changes
-            .iter()
-            .any(|change| Some(change.wd) == self.sessions_watch)
-        {
+    fn dirs_changed(&mut self, changes: &[inotify::Event]) {
+        let Some(watch) = self.sessions_watch else {
+            return;
+        };
+        let gone = changes.iter().any(|change| {
+            (change.wd == watch.config || change.wd == watch.sessions)
+                && change
+                    .flags
+                    .intersects(Happened::MOVE_SELF | Happened::IGNORED)
+        });
+        if gone {
+            self.dir_watches.remove(watch.config);
+            self.dir_watches.remove(watch.sessions);
+            self.sessions_watch = self.watch_sessions().ok();
+            self.watch_retry.reset();
+        }
+        if gone || changes.iter().any(|change| change.wd == watch.sessions) {
             self.rescan_soon();
+        }
+        let login_changed = changes.iter().any(|change| {
+            change.wd == watch.config && change.name_text() == Some(CREDENTIALS_FILE)
+        });
+        if gone || login_changed {
+            self.claude_code.tell(Heard::LoginChanged);
         }
     }
 
-    pub(super) fn watch_dirs(&mut self) {
+    fn watch_dirs(&mut self) {
         if self.sessions_watch.is_none() {
             if !self.paths.sessions.exists() {
                 fs::create_dir_all(&self.paths.sessions).ok();
             }
-            self.sessions_watch = self
-                .dir_watches
-                .add(&self.paths.sessions, dir_changes())
-                .ok();
+            self.sessions_watch = self.watch_sessions().ok();
         }
+    }
+
+    fn watch_sessions(&self) -> io::Result<SessionsWatch> {
+        let followed = dir_changes() | Watch::MOVE_SELF;
+        Ok(SessionsWatch {
+            config: self.dir_watches.add(&self.paths.config, followed)?,
+            sessions: self.dir_watches.add(&self.paths.sessions, followed)?,
+        })
     }
 }
 

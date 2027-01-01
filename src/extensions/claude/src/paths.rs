@@ -5,6 +5,7 @@ use crate::places::Places;
 pub(super) const SEEN_FILE_NAME: &str = "claude-seen.json";
 
 pub(super) struct Paths {
+    pub(super) config: PathBuf,
     pub(super) sessions: PathBuf,
     pub(super) projects: PathBuf,
     pub(super) seen: PathBuf,
@@ -18,6 +19,7 @@ impl Paths {
     #[must_use]
     pub(super) fn of(places: &Places) -> Paths {
         Paths {
+            config: places.claude_config.clone(),
             sessions: places.claude_config.join("sessions"),
             projects: places.claude_config.join("projects"),
             seen: places.state.join(SEEN_FILE_NAME),

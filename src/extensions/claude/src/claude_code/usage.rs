@@ -6,6 +6,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mars_ext::util::age;
+use mars_ext::util::date_words;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
@@ -34,6 +35,11 @@ pub(super) struct Usage {
     limits: Vec<Limit>,
     warning: f64,
     critical: f64,
+}
+
+pub(super) struct Clock {
+    pub(super) zone: TimeZone,
+    pub(super) hours24: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -144,7 +150,7 @@ impl Usage {
     }
 
     #[must_use]
-    pub(super) fn topic(&self, now: f64, age_s: f64, online: bool, zone: &TimeZone) -> Value {
+    pub(super) fn topic(&self, now: f64, age_s: f64, online: bool, clock: &Clock) -> Value {
         let current: Vec<&Limit> = self
             .limits
             .iter()
@@ -163,7 +169,7 @@ impl Usage {
                     "share": limit.percent / FULL_PERCENT,
                     "used": used(limit.percent),
                     "level": self.level(limit.percent).name(),
-                    "resets": limit.resets_at.map(|at| resets(at, now, zone)),
+                    "resets": limit.resets_at.map(|at| resets(at, now, clock)),
                     "week_gone": week_gone(limit, now),
                 })
             })
@@ -196,16 +202,15 @@ fn week_gone(limit: &Limit, now: f64) -> Option<f64> {
     clippy::cast_possible_truncation,
     reason = "a moment in this century in whole seconds fits an i64"
 )]
-fn resets(at: f64, now: f64, zone: &TimeZone) -> String {
+fn resets(at: f64, now: f64, clock: &Clock) -> String {
     let left = at - now;
     if left < DAY_S {
         return format!("Resets in {}", age::duration(left));
     }
     let moment = Timestamp::from_second(at.round() as i64).unwrap_or_default();
-    format!(
-        "Resets {}",
-        moment.to_zoned(zone.clone()).strftime("%a %H:%M")
-    )
+    let moment = moment.to_zoned(clock.zone.clone());
+    let time = moment.strftime(date_words::time_in(clock.hours24));
+    format!("Resets {} {time}", moment.strftime("%a"))
 }
 
 fn note(limits: &[&Limit], age_s: f64, online: bool) -> String {
@@ -241,6 +246,13 @@ mod tests {
             "meter": {"show_from": 70, "warning": 75, "critical": 90}}})
     }
 
+    fn utc(hours24: bool) -> Clock {
+        Clock {
+            zone: TimeZone::UTC,
+            hours24,
+        }
+    }
+
     fn at(moment: &str) -> f64 {
         seconds(&moment.into()).unwrap()
     }
@@ -249,7 +261,7 @@ mod tests {
     fn the_line_follows_the_week_from_its_own_reset() {
         let usage = Usage::read(&answer()).unwrap();
         let gone = |moment: &str| {
-            let topic = usage.topic(at(moment), 0.0, true, &TimeZone::UTC);
+            let topic = usage.topic(at(moment), 0.0, true, &utc(true));
             topic["limits"][0]["week_gone"].as_f64().unwrap()
         };
         assert!(gone("2026-12-24T13:00:00Z") < 0.001);
@@ -260,7 +272,7 @@ mod tests {
     #[test]
     fn the_highest_limit_is_named_and_reaches_the_bar() {
         let usage = Usage::read(&answer()).unwrap();
-        let topic = usage.topic(at("2026-12-28T13:00:00Z"), 5.0, true, &TimeZone::UTC);
+        let topic = usage.topic(at("2026-12-28T13:00:00Z"), 5.0, true, &utc(true));
         assert_eq!(topic["sub"], "Weekly Fable limit, 92% used");
         assert_eq!(topic["bar"], "92%");
         assert_eq!(topic["level"], "critical");
@@ -270,10 +282,17 @@ mod tests {
     }
 
     #[test]
+    fn the_reset_is_told_in_the_clock_people_chose() {
+        let usage = Usage::read(&answer()).unwrap();
+        let topic = usage.topic(at("2026-12-28T13:00:00Z"), 5.0, true, &utc(false));
+        assert_eq!(topic["limits"][0]["resets"], "Resets Thu 1:00 PM");
+    }
+
+    #[test]
     fn a_limit_past_its_reset_says_nothing() {
         let usage = Usage::read(&answer()).unwrap();
         let after = at("2026-12-31T13:00:01Z");
-        let topic = usage.topic(after, 0.0, true, &TimeZone::UTC);
+        let topic = usage.topic(after, 0.0, true, &utc(true));
         assert_eq!(topic["limits"], json!([]));
         assert_eq!(topic["bar"], Value::Null);
         assert_eq!(usage.next_reset(after), None);
@@ -286,7 +305,7 @@ mod tests {
             json!({"utilization": 24, "resets_at": "2026-12-28T16:05:00+00:00"});
         let usage = Usage::read(&answer).unwrap();
         let now = at("2026-12-28T13:00:00Z");
-        let topic = usage.topic(now, 0.0, true, &TimeZone::UTC);
+        let topic = usage.topic(now, 0.0, true, &utc(true));
         assert_eq!(topic["limits"][0]["name"], "5-hour limit");
         assert_eq!(topic["limits"][0]["resets"], "Resets in 3 h 5 min");
         assert_eq!(topic["limits"][0]["week_gone"], Value::Null);
@@ -296,7 +315,7 @@ mod tests {
     #[test]
     fn an_account_without_a_plan_has_no_limits() {
         let usage = Usage::read(&json!({"rate_limits_available": false, "rate_limits": null}));
-        let topic = usage.unwrap().topic(0.0, 0.0, true, &TimeZone::UTC);
+        let topic = usage.unwrap().topic(0.0, 0.0, true, &utc(true));
         assert_eq!(topic["sub"], "No limits to show");
         assert_eq!(topic["note"], "Updated just now.");
     }

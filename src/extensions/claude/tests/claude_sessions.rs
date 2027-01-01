@@ -479,3 +479,43 @@ async fn a_chat_open_in_two_processes_is_one_row_and_one_ask() {
     .await;
     ended(&places, &mut [first, second]);
 }
+
+async fn new_sessions_are_followed_after(name: &str, taken_away: fn(&Path)) {
+    let places = places(name);
+    let child = sleeper();
+    let session = ClaudeSession::of(&places, "s-1", &child);
+    served(&places, async |mut core| {
+        core.connected(json!([])).await;
+        core.until("the empty folder is read", |core| {
+            core.published("sessions") == Some(&json!([]))
+        })
+        .await;
+        taken_away(&places.claude_config);
+        fs::create_dir_all(&session.sessions).unwrap();
+        session.write("busy", now_ms());
+        core.until("a session in the new folder is listed", |core| {
+            status(core, "s-1") == Some("busy")
+        })
+        .await;
+        session.write("idle", now_ms());
+        core.until("its next status is noticed", |core| {
+            status(core, "s-1") == Some("idle")
+        })
+        .await;
+    })
+    .await;
+    ended(&places, &mut [child]);
+}
+
+#[tokio::test]
+async fn sessions_are_followed_after_claudes_folder_was_deleted() {
+    new_sessions_are_followed_after("deleted", |config| fs::remove_dir_all(config).unwrap()).await;
+}
+
+#[tokio::test]
+async fn sessions_are_followed_after_claudes_folder_was_moved_away() {
+    new_sessions_are_followed_after("moved", |config| {
+        fs::rename(config, config.with_extension("old")).unwrap();
+    })
+    .await;
+}

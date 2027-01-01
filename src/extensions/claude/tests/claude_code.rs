@@ -25,6 +25,7 @@ use serde_json::Value;
 use serde_json::json;
 
 const SETTLED: Duration = Duration::from_millis(600);
+const LOGIN_ASKED_AGAIN: Duration = Duration::from_secs(1);
 const USAGE: &str = r#"{"type":"control_response","response":{"response":{"rate_limits":{"limits":[{"group":"weekly","percent":80,"resets_at":"2126-12-31T13:00:00+00:00","scope":null}]}}}}"#;
 
 struct Machine {
@@ -340,6 +341,115 @@ async fn signed_out_pauses_folders_until_the_sign_in_returns() {
     .await;
     session.kill().unwrap();
     session.wait().unwrap();
+}
+
+#[tokio::test]
+async fn a_sign_in_is_noticed_after_claudes_folder_was_deleted_and_made_again() {
+    let machine = Machine::new("signin-new-folder");
+    machine.signed_in(false);
+    let config = &machine.places.claude_config;
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.until("it is signed out", |core| {
+            usage_says(core, "Sign in to see it")
+        })
+        .await;
+        fs::remove_dir_all(config).unwrap();
+        fs::create_dir_all(config.join("sessions")).unwrap();
+        core.heard_for(LOGIN_ASKED_AGAIN).await;
+        assert!(usage_says(&core, "Sign in to see it"));
+
+        machine.signed_in(true);
+        fs::write(config.join(".credentials.json"), "{}").unwrap();
+        core.until("the usage is known", |core| {
+            usage_says(core, "Weekly limit, 80% used")
+        })
+        .await;
+    })
+    .await;
+}
+
+fn usage_says(core: &FakeCore, sub: &str) -> bool {
+    core.published("usage")
+        .is_some_and(|usage| usage["sub"] == sub)
+}
+
+#[tokio::test]
+async fn a_sign_in_that_gives_no_answer_counts_as_signed_in() {
+    let machine = Machine::new("no-sign-in-answer");
+    fs::write(machine.root.join("login"), "").unwrap();
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.until("the usage is known", |core| {
+            usage_says(core, "Weekly limit, 80% used")
+        })
+        .await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_usage_question_that_failed_says_so_until_the_panel_asks_again() {
+    let machine = Machine::new("no-usage");
+    fs::write(machine.root.join("usage"), "").unwrap();
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.until("it says so", |core| usage_says(core, "Couldn't check"))
+            .await;
+        fs::write(machine.root.join("usage"), USAGE).unwrap();
+        core.shown(&["ext.claude.panel"]).await;
+        core.until("the usage is known", |core| {
+            usage_says(core, "Weekly limit, 80% used")
+        })
+        .await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_usage_is_asked_for_once_the_internet_is_back() {
+    let machine = Machine::new("back-online");
+    fs::write(machine.root.join("usage"), "").unwrap();
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.until("it couldn't check", |core| {
+            usage_says(core, "Couldn't check")
+        })
+        .await;
+        core.topic("internet", json!({"online": false})).await;
+        core.until("it waits", |core| usage_says(core, "Waiting for internet"))
+            .await;
+        fs::write(machine.root.join("usage"), USAGE).unwrap();
+        core.topic("internet", json!({"online": true})).await;
+        core.until("the usage is known", |core| {
+            usage_says(core, "Weekly limit, 80% used")
+        })
+        .await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_limits_reset_is_told_in_the_clock_people_chose() {
+    let machine = Machine::new("hours");
+    let reset_has_a_half_of_day = |core: &FakeCore| {
+        core.published("usage")?["limits"][0]["resets"]
+            .as_str()
+            .map(|resets| resets.ends_with('M'))
+    };
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        core.until("it counts to 24", |core| {
+            reset_has_a_half_of_day(core) == Some(false)
+        })
+        .await;
+        core.topic("region", json!({"hours24": false})).await;
+        core.until("it counts to 12", |core| {
+            reset_has_a_half_of_day(core) == Some(true)
+        })
+        .await;
+    })
+    .await;
 }
 
 #[tokio::test]

@@ -8,8 +8,6 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use mars_ext::Core;
 use mars_ext::Failure;
-use mars_ext::util::inotify;
-use mars_ext::util::inotify::Inotify;
 use mars_ext::util::now_s;
 use mars_ext::util::process_exit;
 use mars_ext::util::send_if_listening;
@@ -37,6 +35,7 @@ use super::units;
 use super::units::Unit;
 use super::units::Units;
 use super::usage;
+use super::usage::Clock;
 use super::usage::Usage;
 use super::words;
 use super::words::Row;
@@ -50,7 +49,6 @@ const SYSTEMD_RUN: &str = "systemd-run";
 const REMOTE_TOPIC: &str = "remote_control";
 const USAGE_TOPIC: &str = "usage";
 const OPEN_TERMINAL: &str = "spawn.cmd";
-const CREDENTIALS_FILE: &str = ".credentials.json";
 const READ_CHATS: &str = "remote_chats";
 const CALLS: [&str; 6] = [
     "remote_switch",
@@ -69,6 +67,8 @@ pub(crate) enum Heard {
     InUse(Vec<InUse>),
     Shown(bool),
     Online(bool),
+    Hours24(bool),
+    LoginChanged,
     TurnEnded,
     Call { id: u64, op: String, args: Value },
 }
@@ -79,11 +79,11 @@ pub(crate) struct ClaudeCode {
 }
 
 impl ClaudeCode {
-    pub(crate) fn start(core: Core, places: &Places) -> io::Result<ClaudeCode> {
+    #[must_use]
+    pub(crate) fn start(core: Core, places: &Places) -> ClaudeCode {
         let (desk, heard) = mpsc::unbounded_channel();
-        let at_work = Desk::new(core, places)?;
-        let task = tokio::spawn(at_work.run(heard));
-        Ok(ClaudeCode { desk, task })
+        let task = tokio::spawn(Desk::new(core, places).run(heard));
+        ClaudeCode { desk, task }
     }
 
     #[must_use]
@@ -136,6 +136,7 @@ struct Desk {
     permissions: Permissions,
     signed_in: Option<bool>,
     online: bool,
+    hours24: bool,
     shown: bool,
     from_afar: HashMap<PathBuf, usize>,
     run_by_hand: HashMap<u32, PathBuf>,
@@ -143,7 +144,6 @@ struct Desk {
     usage: Option<Answered>,
     open_questions: HashSet<Question>,
     asked: JoinSet<Told>,
-    login_watch: Inotify,
     exits_tx: UnboundedSender<u32>,
     exits: UnboundedReceiver<u32>,
     exit_waits: HashMap<u32, JoinHandle<()>>,
@@ -152,13 +152,9 @@ struct Desk {
 }
 
 impl Desk {
-    fn new(core: Core, places: &Places) -> io::Result<Desk> {
+    fn new(core: Core, places: &Places) -> Desk {
         let (exits_tx, exits) = mpsc::unbounded_channel();
-        let login_watch = Inotify::new()?;
-        if let Err(error) = login_watch.add(&places.claude_config, inotify::dir_changes()) {
-            log::warn!("{}: {error}", places.claude_config.display());
-        }
-        Ok(Desk {
+        Desk {
             core,
             program_dirs: places.program_dirs.clone(),
             home: places.home.clone(),
@@ -173,6 +169,7 @@ impl Desk {
             permissions: Permissions::default(),
             signed_in: None,
             online: true,
+            hours24: true,
             shown: false,
             from_afar: HashMap::new(),
             run_by_hand: HashMap::new(),
@@ -180,18 +177,17 @@ impl Desk {
             usage: None,
             open_questions: HashSet::new(),
             asked: JoinSet::new(),
-            login_watch,
             exits_tx,
             exits,
             exit_waits: HashMap::new(),
             look_at: None,
             login_at: None,
-        })
+        }
     }
 
     async fn run(mut self, mut heard: UnboundedReceiver<Heard>) {
-        self.publish_usage();
         self.ask_login();
+        self.publish_usage();
         loop {
             let usage_reset = self.usage_reset();
             tokio::select! {
@@ -204,13 +200,6 @@ impl Desk {
                         self.told(answer).await;
                     }
                 }
-                changes = self.login_watch.events() => match changes {
-                    Ok(changes) => self.config_changed(&changes),
-                    Err(error) => {
-                        log::error!("following Claude's sign-in: {error}");
-                        return;
-                    }
-                },
                 Some(pid) = self.exits.recv() => {
                     self.exit_waits.remove(&pid);
                     self.run_by_hand.remove(&pid);
@@ -236,16 +225,19 @@ impl Desk {
                 let opened = shown && !self.shown;
                 self.shown = shown;
                 if opened {
-                    self.publish_usage();
-                    self.look(Waiting::TriesNow).await;
                     self.ask_login();
                     self.ask_usage(USAGE_FRESH_FOR_S);
+                    self.publish_usage();
+                    self.look(Waiting::TriesNow).await;
                 }
             }
             Heard::Online(online) => {
                 let came_back = online && !self.online;
                 let changed = online != self.online;
                 self.online = online;
+                if came_back && self.usage.is_none() {
+                    self.ask_usage(0.0);
+                }
                 if changed {
                     self.publish_usage();
                     let waiting = if came_back {
@@ -255,6 +247,17 @@ impl Desk {
                     };
                     self.look(waiting).await;
                 }
+            }
+            Heard::Hours24(hours24) => {
+                let changed = hours24 != self.hours24;
+                self.hours24 = hours24;
+                if changed {
+                    self.publish_usage();
+                }
+            }
+            Heard::LoginChanged => {
+                self.login_at
+                    .get_or_insert(Instant::now() + LOGIN_SETTLES_IN);
             }
             Heard::TurnEnded => self.ask_usage(USAGE_FRESH_FOR_THE_BAR_S),
             Heard::Call { id, op, args } if op == READ_CHATS => self.read_chats(id, &args),
@@ -276,11 +279,11 @@ impl Desk {
                 } else {
                     Waiting::KeepsItsPace
                 };
-                self.publish_usage();
-                self.look(waiting).await;
                 if signed_in_again || self.usage.is_none() {
                     self.ask_usage(0.0);
                 }
+                self.publish_usage();
+                self.look(waiting).await;
             }
             Told::Usage(usage) => {
                 self.open_questions.remove(&Question::Usage);
@@ -337,16 +340,6 @@ impl Desk {
         }
     }
 
-    fn config_changed(&mut self, changes: &[inotify::Event]) {
-        let login_changed = changes
-            .iter()
-            .any(|change| change.name_text() == Some(CREDENTIALS_FILE));
-        if login_changed {
-            self.login_at
-                .get_or_insert(Instant::now() + LOGIN_SETTLES_IN);
-        }
-    }
-
     fn program(&self, name: &str) -> Option<PathBuf> {
         self.program_dirs
             .iter()
@@ -370,7 +363,7 @@ impl Desk {
     fn ask_usage(&mut self, fresh_for_s: f64) {
         let fresh = (self.usage.as_ref()).is_some_and(|known| now_s() - known.at < fresh_for_s);
         let asked = self.open_questions.contains(&Question::Usage);
-        if fresh || asked || !self.online || self.signed_in != Some(true) {
+        if fresh || asked || !self.online || self.signed_in == Some(false) {
             return;
         }
         let Some(claude) = self.program(CLAUDE) else {
@@ -399,15 +392,22 @@ impl Desk {
             json!({"signed_out": true, "sub": "Sign in to see it", "tone": "attention",
                 "limits": [], "note": ""})
         } else if let Some(known) = &self.usage {
-            let (now, zone) = (now_s(), TimeZone::system());
-            known.usage.topic(now, now - known.at, self.online, &zone)
-        } else {
-            let sub = if self.online {
-                "Checking"
-            } else {
-                "Waiting for internet"
+            let now = now_s();
+            let clock = Clock {
+                zone: TimeZone::system(),
+                hours24: self.hours24,
             };
-            json!({"sub": sub, "tone": "", "limits": [], "note": sub})
+            known.usage.topic(now, now - known.at, self.online, &clock)
+        } else {
+            let (sub, note) = if self.online && self.open_questions.is_empty() {
+                let note = "Couldn't check. Open this panel again to retry.";
+                ("Couldn't check", note)
+            } else if self.online {
+                ("Checking", "Checking")
+            } else {
+                ("Waiting for internet", "Waiting for internet")
+            };
+            json!({"sub": sub, "tone": "", "limits": [], "note": note})
         };
         self.core.publish(USAGE_TOPIC, topic);
     }
