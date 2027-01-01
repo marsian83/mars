@@ -79,6 +79,7 @@ set_source_files_properties(
     qml/design/base/KeyboardWords.qml
     qml/design/base/StorePlanning.qml
     qml/design/base/StoreShots.qml
+    qml/design/drag/SwipeHold.qml
     qml/design/motion/DepthHandoff.qml
     qml/design/pages/PickLists.qml
     qml/design/parts/iconswaps/IconSwaps.qml

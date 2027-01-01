@@ -28,7 +28,6 @@ Item {
     property int going: 0
     property bool gone: false
     property bool dropped: false
-    property real begunAtY: 0
 
     implicitWidth: holder.childrenRect.width
     implicitHeight: Math.round(holder.childrenRect.height * fold.value)
@@ -102,10 +101,9 @@ Item {
         fold.target = 1
     }
 
-    function sceneY(): real { return mapToItem(null, 0, 0).y }
-
     function settle(): void {
         silence.stop()
+        dropped = dropped && drag.active
         axis = ""
         raw = 0
         samples = []
@@ -153,15 +151,7 @@ Item {
 
     property CardFollows follows: CardFollows { item: swipe; moving: fold.running }
 
-    Timer {
-        id: silence
-        interval: swipe.letGoMs
-        onTriggered: {
-            if (Math.abs(swipe.sceneY() - swipe.begunAtY) >= 1)
-                swipe.back()
-            swipe.letGo()
-        }
-    }
+    Timer { id: silence; interval: swipe.letGoMs; onTriggered: swipe.letGo() }
 
     onSubjectChanged: back()
 
@@ -172,21 +162,39 @@ Item {
         }
         if (going || phase === Qt.NoScrollPhase || pickAxis(-pixels.x, -pixels.y) !== "x")
             return false
+        SwipeHold.take(swipe)
         if (dropped) {
             silence.restart()
             return true
         }
-        if (!silence.running)
-            begunAtY = sceneY()
         follow(raw + pixels.x)
         silence.restart()
+        return true
+    }
+
+    function wheeledUnderPointer(pixels: point, phase: int): bool {
+        if (phase === Qt.NoScrollPhase)
+            return false
+        const held = SwipeHold.swipe as Swipe
+        const begins = phase === Qt.ScrollBegin || !SwipeHold.taken
+        const strayed = !begins && phase !== Qt.ScrollEnd && !SwipeHold.keep(pixels, axisPx)
+        if (strayed && held !== swipe)
+            axis = "y"
+        if (begins || strayed) {
+            SwipeHold.end()
+            return wheeled(pixels, phase)
+        }
+        if (phase === Qt.ScrollEnd)
+            SwipeHold.end()
+        if (held)
+            held.wheeled(pixels, phase)
         return true
     }
 
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.NoButton
-        onWheel: event => event.accepted = swipe.wheeled(event.pixelDelta, event.phase)
+        onWheel: event => event.accepted = swipe.wheeledUnderPointer(event.pixelDelta, event.phase)
     }
 
     DragHandler {

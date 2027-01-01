@@ -9,7 +9,7 @@ qt_standard_project_setup(REQUIRES 6.12)
 
 set(ui ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 set(motion ${ui}/src/motion)
-foreach(path notifications/NoteCard design/drag/Swipe design/motion/CardFollows)
+foreach(path notifications/NoteCard design/drag/Swipe design/drag/SwipeHold design/motion/CardFollows)
     set(file ${ui}/qml/${path}.qml)
     get_filename_component(name ${file} NAME)
     set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${name})
@@ -17,7 +17,7 @@ foreach(path notifications/NoteCard design/drag/Swipe design/motion/CardFollows)
 endforeach()
 set(stand_ins AppIcon.qml Button.qml Clock.qml Format.qml Glass.qml Glyph.qml IconTheme.qml Launch.qml NoteActions.qml
     ReplyDrafts.qml RoundImage.qml Scene.qml ThemeIcon.qml Theme.qml Tint.qml Tokens.qml Txt.qml)
-set_source_files_properties(Clock.qml Format.qml IconTheme.qml Launch.qml Theme.qml Tokens.qml
+set_source_files_properties(${ui}/qml/design/drag/SwipeHold.qml Clock.qml Format.qml IconTheme.qml Launch.qml Theme.qml Tokens.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_executable(mars-noteswipe-check noteswipecheck.cpp

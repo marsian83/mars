@@ -6,6 +6,8 @@ Item {
     height: 600
 
     property int dismissed: 0
+    property int dismissedBeside: 0
+    property bool besideShown: false
     property var note: null
 
     Column {
@@ -14,6 +16,15 @@ Item {
             objectName: "above"
             width: parent.width
             height: 0
+        }
+        Loader {
+            active: scene.besideShown
+            visible: active
+            width: parent.width
+            sourceComponent: NoteCard {
+                note: scene.note
+                onDismiss: scene.dismissedBeside += 1
+            }
         }
         NoteCard {
             objectName: "card"

@@ -45,10 +45,14 @@
   from one group and the new one not yet counted in another, a list scrolled to its end was a card too
   short for a moment and moved.
 - A replaced note keeps its card, so a swipe is for what the card said when it began (`Swipe.subject`:
-  summary and body; a new time alone is nothing new to read): a replacement, or a failed `notify.dismiss`,
-  brings the card back. A touchpad
-  swipe that falls silent after the card moved (a note arrived above it) is given up, since the lift
-  of the fingers went to whatever is now under the pointer.
+  summary and body; a new time, or a number in them that counts on, is nothing new to read, else a
+  download's card could never be swiped away): a replacement, or a failed `notify.dismiss`,
+  brings the card back.
+- A touchpad's scrolling goes to whatever is under the pointer at that moment, and cards move when a
+  note arrives, is replaced or closes. So the first card swiped holds the swipe (`SwipeHold`): what the
+  other cards get of it goes to that one, or nowhere once it is gone, until the fingers lift. Where the
+  lift went to something that isn't a card, 1 s without a word from them ends it, or, once that card
+  has stopped following, moving up or down, which is the next scroll. A mouse wheel has no part in this.
 - A card's dots open its app's choices (`NoteChoices`: quiet for 1 hour, 8 hours or always, off, the
   settings page), shown on hover beside the close button. Mars's own notes have no `key`, so no dots.
   In the center it is the panel's one `Menu`; a toast's layer has no room and no keyboard for a menu, so
