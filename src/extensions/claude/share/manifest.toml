@@ -2,7 +2,7 @@ name = "Claude"
 summary = "Your Claude Code sessions in the bar: what each is doing, and a jump to its window."
 line = "Your Claude Code sessions, in the bar"
 wake = "while-on"
-commands = ["jump", "mark_seen", "later", "lid_awake", "remote_switch", "remote_trust", "remote_allow", "sign_in"]
+commands = ["jump", "mark_seen", "later", "lid_awake", "remote_switch", "remote_trust", "remote_allow", "remote_chats", "remote_resume", "sign_in"]
 
 [topics]
 sessions = "list"

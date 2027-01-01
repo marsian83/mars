@@ -15,7 +15,8 @@ in. Goldens in `goldens/claude.jsonl`.
 - Published (core names them `ext.claude.NAME`): `sessions` (list), `summary`, `popup`,
   `remote_control` and `usage` (states).
 - Its verbs (`Event::Call`, op without prefix): `jump`, `mark_seen`, `later`, `lid_awake`, and those
-  the desk answers (below): `remote_switch`, `remote_trust`, `remote_allow`, `sign_in`; codes
+  the desk answers (below): `remote_switch`, `remote_trust`, `remote_allow`, `remote_chats`,
+  `remote_resume`, `sign_in`; codes
   `bad_request`, `failed`, `unknown`. A running extension always acts: a dev core never starts
   one.
 - Followed core topics (`Event::Topic`, sent whole on connecting and on each change, `null` while
@@ -190,6 +191,16 @@ seconds, and the session list never waits for them.
 - Asking for the usage runs Claude Code in this extension's own folder, which leaves a session file for
   that moment: sessions there are left out of the list (`rescan`).
 - A session started from the Claude app has the entrypoint `sdk-cli` (`from_afar`).
+- `remote_chats {folder}` -> `{chats: [{id, title, sub}]}`: the 10 latest saved chats started there from the
+  Claude app, by their last message. Read when a folder is opened in the panel, never kept. The running
+  ones are the `sessions` rows with that `folder`, which the panel puts first.
+  - A saved chat came from the app when its first `entrypoint` is `sdk-cli` and a message has the origin
+    `human`: `claude -p` writes `sdk-cli` too, but no origin. A long chat's first lines may lack the entrypoint.
+  - The file's own time is not the last message's: a server that stops writes to all its chats.
+  - Claude Code names a project's folder after the path Claude ran in, so chats from before a move lie under
+    the old path; they count while that path still leads to the folder (a link).
+  - Nothing in a transcript names its claude.ai page or says it was archived there, so `remote_resume {folder,
+    id}` opens a saved chat in a terminal (`claude --resume ID`, which finds a chat of any folder).
 - Usage is asked of Claude Code (`get_usage`, a control request marked experimental), never of Anthropic's
   own address, so no login token is read here. It costs one short `claude -p` run and no
   tokens: when the panel opens (at most once a minute), when a session finishes (at most every 5

@@ -95,6 +95,7 @@ fn row(shown: &Shown, now: f64, folder_in_header: bool, vscode_icons: &[String])
         "pid": session.pid,
         "title": shown.title,
         "project": project,
+        "folder": session.cwd,
         "status": session.status.name(),
         "permission": session.wants_permission(),
         "vscode": session.in_vscode(),

@@ -24,6 +24,8 @@ use tokio::time::Instant;
 
 use super::account;
 use super::account::Permissions;
+use super::app_chats;
+use super::app_chats::AppChat;
 use super::by_hand;
 use super::folders::Folders;
 use super::folders::InUse;
@@ -38,6 +40,7 @@ use super::usage;
 use super::usage::Usage;
 use super::words;
 use super::words::Row;
+use crate::paths::Paths;
 use crate::places::Places;
 use crate::watcher::sleep_until;
 
@@ -48,7 +51,15 @@ const REMOTE_TOPIC: &str = "remote_control";
 const USAGE_TOPIC: &str = "usage";
 const OPEN_TERMINAL: &str = "spawn.cmd";
 const CREDENTIALS_FILE: &str = ".credentials.json";
-const CALLS: [&str; 4] = ["remote_switch", "remote_trust", "remote_allow", "sign_in"];
+const READ_CHATS: &str = "remote_chats";
+const CALLS: [&str; 6] = [
+    "remote_switch",
+    "remote_trust",
+    "remote_allow",
+    READ_CHATS,
+    "remote_resume",
+    "sign_in",
+];
 const SETTLES_IN: Duration = Duration::from_secs(2);
 const LOGIN_SETTLES_IN: Duration = Duration::from_millis(500);
 const USAGE_FRESH_FOR_S: f64 = 60.0;
@@ -94,6 +105,7 @@ impl Drop for ClaudeCode {
 enum Told {
     SignedIn(Option<bool>),
     Usage(io::Result<Usage>),
+    Chats { call: u64, chats: Vec<AppChat> },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -118,6 +130,7 @@ struct Desk {
     program_dirs: Vec<PathBuf>,
     home: PathBuf,
     state: PathBuf,
+    projects: PathBuf,
     claude_json: PathBuf,
     folders: Folders,
     permissions: Permissions,
@@ -150,6 +163,7 @@ impl Desk {
             program_dirs: places.program_dirs.clone(),
             home: places.home.clone(),
             state: places.state.clone(),
+            projects: Paths::of(places).projects,
             claude_json: places.claude_json.clone(),
             folders: Folders::read(
                 places.remote_folders.clone(),
@@ -243,6 +257,7 @@ impl Desk {
                 }
             }
             Heard::TurnEnded => self.ask_usage(USAGE_FRESH_FOR_THE_BAR_S),
+            Heard::Call { id, op, args } if op == READ_CHATS => self.read_chats(id, &args),
             Heard::Call { id, op, args } => {
                 let reply = self.command(&op, &args).await;
                 self.core.reply(id, reply);
@@ -278,6 +293,23 @@ impl Desk {
                 }
                 self.publish_usage();
             }
+            Told::Chats { call, chats } => {
+                let rows = app_chats::rows(&chats, now_s());
+                self.core.reply(call, Ok(json!({ "chats": rows })));
+            }
+        }
+    }
+
+    fn read_chats(&mut self, call: u64, args: &Value) {
+        match self.folder_in(args) {
+            Ok(folder) => {
+                let projects = self.projects.clone();
+                self.asked.spawn_blocking(move || Told::Chats {
+                    call,
+                    chats: app_chats::latest_in(&folder, &projects),
+                });
+            }
+            Err(failure) => self.core.reply(call, Err(failure)),
         }
     }
 
@@ -546,6 +578,14 @@ impl Desk {
                 self.in_a_terminal(&[CLAUDE, "remote-control"], &folder)
                     .await
             }
+            "remote_resume" => {
+                let folder = self.folder_in(args)?;
+                let id = args["id"]
+                    .as_str()
+                    .filter(|id| is_chat_id(id))
+                    .ok_or_else(|| Failure::new("bad_request", "id: a saved chat's id"))?;
+                self.in_a_terminal(&[CLAUDE, "--resume", id], &folder).await
+            }
             "sign_in" => {
                 let home = self.home.clone();
                 self.in_a_terminal(&[CLAUDE, "auth", "login"], &home).await
@@ -575,6 +615,11 @@ impl Desk {
         let args = json!({"argv": argv, "terminal": true, "folder": folder.to_string_lossy()});
         self.core.call(OPEN_TERMINAL, args).await
     }
+}
+
+fn is_chat_id(id: &str) -> bool {
+    id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 fn server_named(name: &str, listed: &[Unit]) -> Server {

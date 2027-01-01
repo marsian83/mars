@@ -8,6 +8,7 @@ pub mod common;
 use std::env;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::symlink;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::path::PathBuf;
@@ -132,6 +133,16 @@ echo "start $*" >>ROOT/log"#,
         child
     }
 
+    fn saved_chat(&self, id: &str, cwd: &Path, lines: &[Value]) {
+        let named: String = (cwd.to_str().unwrap().chars())
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let project = self.places.claude_config.join("projects").join(named);
+        fs::create_dir_all(&project).unwrap();
+        let lines: Vec<String> = lines.iter().map(Value::to_string).collect();
+        fs::write(project.join(format!("{id}.jsonl")), lines.join("\n")).unwrap();
+    }
+
     fn log(&self) -> String {
         fs::read_to_string(self.root.join("log")).unwrap_or_default()
     }
@@ -158,11 +169,31 @@ fn server_by_hand_in(folder: &Path) -> Child {
         .unwrap()
 }
 
+async fn chats_told(core: &mut FakeCore, folder: &Path) -> Vec<(String, String)> {
+    let title = folder.file_name().unwrap().to_str().unwrap();
+    core.until("the folder is listed", |core| {
+        !folder_row(core, title).is_null()
+    })
+    .await;
+    let asked = json!({"folder": folder});
+    let answer = core.call("remote_chats", asked).await.unwrap();
+    let words = |chat: &Value, key: &str| chat[key].as_str().unwrap().to_string();
+    (answer["chats"].as_array().unwrap().iter())
+        .map(|chat| (words(chat, "id"), words(chat, "title")))
+        .collect()
+}
+
 fn folder_row<'core>(core: &'core FakeCore, title: &str) -> &'core Value {
     core.published("remote_control")
         .and_then(|topic| topic["folders"].as_array())
         .and_then(|folders| folders.iter().find(|row| row["title"] == title))
         .unwrap_or(&Value::Null)
+}
+
+fn said(cwd: &Path, entrypoint: &str, origin: &Value, day: u32, words: &str) -> Value {
+    json!({"type": "user", "cwd": cwd, "entrypoint": entrypoint, "origin": origin,
+        "timestamp": format!("2025-03-{day:02}T12:00:00.000Z"),
+        "message": {"role": "user", "content": [{"type": "text", "text": words}]}})
 }
 
 fn says(core: &FakeCore, title: &str, sub: &str) -> bool {
@@ -350,4 +381,101 @@ async fn without_claude_code_nothing_is_offered() {
         .await;
     })
     .await;
+}
+
+#[tokio::test]
+async fn a_folder_tells_its_chats_from_the_app_latest_first() {
+    let machine = Machine::new("chats");
+    let site = machine.folder("site");
+    let garden = machine.folder("garden");
+    let old_way_in = machine.root.join("home/old-site");
+    symlink(&site, &old_way_in).unwrap();
+    let person = json!({"kind": "human"});
+    let by_app = |cwd: &Path, day, words: &str| said(cwd, "sdk-cli", &person, day, words);
+
+    let title = json!({"type": "ai-title", "aiTitle": "Plant the beds"});
+    let first = by_app(&site, 3, "What grows here?");
+    machine.saved_chat(
+        "titled",
+        &site,
+        &[first, by_app(&site, 9, "And now?"), title],
+    );
+    machine.saved_chat(
+        "untitled",
+        &site,
+        &[by_app(&site, 5, "Paint it red\nplease")],
+    );
+    machine.saved_chat(
+        "moved",
+        &old_way_in,
+        &[by_app(&old_way_in, 7, "Before the move")],
+    );
+    machine.saved_chat("elsewhere", &garden, &[by_app(&garden, 8, "Not here")]);
+    let scripted = said(&site, "sdk-cli", &Value::Null, 8, "A script's run");
+    machine.saved_chat("scripted", &site, &[scripted]);
+    let in_editor = said(&site, "claude-vscode", &person, 8, "In the editor");
+    machine.saved_chat("editor", &site, &[in_editor]);
+    machine.saved_chat("empty", &site, &[]);
+
+    let mut session = machine.session_in(&site);
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        let latest_first = [
+            ("titled", "Plant the beds"),
+            ("moved", "Before the move"),
+            ("untitled", "Paint it red"),
+        ];
+        let latest_first = latest_first.map(|(id, title)| (id.to_string(), title.to_string()));
+        assert_eq!(chats_told(&mut core, &site).await, latest_first);
+    })
+    .await;
+    session.kill().unwrap();
+    session.wait().unwrap();
+}
+
+#[tokio::test]
+async fn a_saved_chat_goes_on_in_a_terminal() {
+    let machine = Machine::new("resumed");
+    let site = machine.folder("site");
+    let mut session = machine.session_in(&site);
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        chats_told(&mut core, &site).await;
+        let resumed = json!({"folder": site, "id": "titled"});
+        core.call("remote_resume", resumed).await.unwrap();
+        let opened = core.asked_for("spawn.cmd");
+        assert_eq!(opened[0]["argv"], json!(["claude", "--resume", "titled"]));
+        assert_eq!(opened[0]["folder"], json!(site));
+
+        let an_option = json!({"folder": site, "id": "--help"});
+        let refused = core.call("remote_resume", an_option).await;
+        assert_eq!(refused.unwrap_err(), "bad_request");
+        let unlisted = core.call("remote_chats", json!({"folder": "/etc"})).await;
+        assert_eq!(unlisted.unwrap_err(), "bad_request");
+    })
+    .await;
+    session.kill().unwrap();
+    session.wait().unwrap();
+}
+
+#[tokio::test]
+async fn only_the_ten_latest_chats_are_told() {
+    let machine = Machine::new("many");
+    let site = machine.folder("site");
+    let person = json!({"kind": "human"});
+    for day in 1..=14 {
+        let line = said(&site, "sdk-cli", &person, day, &format!("Day {day}"));
+        machine.saved_chat(&format!("day-{day}"), &site, &[line]);
+    }
+    let mut session = machine.session_in(&site);
+    served(&machine.places, async |mut core| {
+        core.connected(json!([])).await;
+        let told = chats_told(&mut core, &site).await;
+        let titles: Vec<String> = told.into_iter().map(|(_, title)| title).collect();
+        let latest: Vec<String> = (5..=14).rev().map(|day| format!("Day {day}")).collect();
+        assert_eq!(titles, latest);
+    })
+    .await;
+    session.kill().unwrap();
+    session.wait().unwrap();
 }

@@ -5,7 +5,7 @@ use serde_json::Value;
 
 const FRESH_WITHIN_S: f64 = 2.0;
 const MS_PER_S: f64 = 1000.0;
-const REMOTE_CONTROL_ENTRYPOINT: &str = "sdk-cli";
+pub(super) const STARTED_FROM_AFAR: &str = "sdk-cli";
 const WEB_PAGE: &str = "https://claude.ai/code/session_";
 const WEB_ID_PREFIXES: [&str; 2] = ["session_", "cse_"];
 const PERMISSION_PROMPT: &str = "permission prompt";
@@ -117,7 +117,7 @@ impl Session {
 
     #[must_use]
     pub(super) fn started_from_afar(&self) -> bool {
-        self.entrypoint == REMOTE_CONTROL_ENTRYPOINT
+        self.entrypoint == STARTED_FROM_AFAR
     }
 
     #[must_use]

@@ -76,17 +76,19 @@ fn still_running(session: &Session) -> bool {
 }
 
 #[must_use]
+pub(super) fn project_name(cwd: &str) -> String {
+    cwd.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+#[must_use]
 pub(super) fn transcript(projects: &Path, session: &Session) -> Option<PathBuf> {
     if session.id.is_empty() {
         return None;
     }
-    let folder: String = session
-        .cwd
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
     let file = format!("{}.jsonl", session.id);
-    let path = projects.join(folder).join(&file);
+    let path = projects.join(project_name(&session.cwd)).join(&file);
     if path.exists() {
         return Some(path);
     }
@@ -105,7 +107,7 @@ pub(super) struct Tail {
     pub doing: String,
 }
 
-fn read_last_bytes(path: &Path) -> io::Result<Vec<u8>> {
+pub(super) fn read_last_bytes(path: &Path) -> io::Result<Vec<u8>> {
     let mut file = File::open(path)?;
     let size = file.seek(SeekFrom::End(0))?;
     file.seek(SeekFrom::Start(

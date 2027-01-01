@@ -1,4 +1,5 @@
 mod account;
+mod app_chats;
 mod by_hand;
 mod desk;
 mod folders;
