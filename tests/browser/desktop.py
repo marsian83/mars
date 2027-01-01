@@ -339,6 +339,14 @@ class Desktop:
             finally:
                 touchpad.stdin.write("f 0 1 1 1\n")
 
+    def ask_hook(self, request: str) -> dict:
+        """What Mars's part in the browser answers on its own socket, as to mars-core."""
+        with socket.socket(socket.AF_UNIX) as asked:
+            asked.settimeout(60)
+            asked.connect(str(next((self.runtime / "mars-browser/zen").iterdir())))
+            asked.sendall(f"{request}\n".encode())
+            return json.loads(asked.makefile().readline())
+
     def windows(self) -> list[dict]:
         return json.loads(self.rig("h", "-j", "clients"))
 

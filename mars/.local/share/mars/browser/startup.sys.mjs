@@ -43,6 +43,11 @@
 //   stop-screen <id> -> {"ok": true} once the tab's screen or window share is told to stop, the
 //                  way the browser's own Stop Sharing does it; {"ok": false} for a tab that
 //                  shares none
+//   long-page <title> [<x,y>] -> {"page": a number for the page the window of that title (its start,
+//                  as in a URL) shows at that point of it, null when all of it is on the screen, or
+//                  it is no web page}
+//   whole-page <number> <file URL> -> {"ok": true, "isCut": whether it is longer than a picture can
+//                  be} once a picture of that page is in the file, or {"ok": false, "why": a sentence}
 //   log         -> {"said": [the last errors of Mars's own code here and of picture-in-picture]}:
 //                  a browser started from the desktop writes them nowhere
 
@@ -58,7 +63,9 @@ const { AddonManager } = ChromeUtils.importESModule(
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   applyFeatureChoices: "resource://mars/features.sys.mjs",
+  drawPage: "resource://mars/features/whole-page.sys.mjs",
   letPagesReadMars: "resource://mars/pages.sys.mjs",
+  longPageIn: "resource://mars/features/whole-page.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   askForSystemLanguage: "resource://mars/language.sys.mjs",
   followSystemLanguage: "resource://mars/language.sys.mjs",
@@ -471,7 +478,7 @@ function stopWatchingSharing(watcher) {
 }
 
 async function answerTo(request) {
-  const [verb, argument] = request.trim().split(" ");
+  const [verb, argument, another] = request.trim().split(" ");
   if (verb === "restyle") {
     restyle();
     if (IS_ZEN) {
@@ -486,6 +493,12 @@ async function answerTo(request) {
   }
   if (verb === "focus") {
     return focusTab(argument);
+  }
+  if (verb === "long-page") {
+    return { page: await lazy.longPageIn(decodeURIComponent(argument ?? ""), another) };
+  }
+  if (verb === "whole-page") {
+    return lazy.drawPage(Number(argument), another);
   }
   if (verb === "log") {
     return { said: saidLately() };

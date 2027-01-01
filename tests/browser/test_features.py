@@ -1147,6 +1147,168 @@ class WebAppsAlone(unittest.TestCase):
         self.assertEqual(classes(), ["zen", launcher.stem], "and there is still one")
 
 
+class WholePage(unittest.TestCase):
+    # red at the top, green in the middle, blue at the end, under a bar that stays
+    LONG = """<body style='margin:0'><div style='position:fixed;top:0;left:0;right:0;height:50px;background:#000'></div>
+        <div style='height:2000px;background:#f00'></div><div style='height:2000px;background:#0f0'></div><div style='height:2000px;background:#00f'></div>"""
+
+    def open(self, body, name="long.html"):
+        browser.open(desktop.page(name, body))
+        time.sleep(0.5)
+
+    @staticmethod
+    def ask():
+        title = browser.browser("return encodeURIComponent(document.title);")
+        return desktop.ask_hook(f"long-page {title}")["page"]
+
+    def draw(self, number, is_cut=False):
+        picture = desktop.folder / "whole page.png"
+        picture.unlink(missing_ok=True)
+        answer = desktop.ask_hook(f"whole-page {number} {picture.as_uri()}")
+        self.assertEqual(answer, {"ok": True, "isCut": is_cut})
+        pixels = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", picture, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                check=True, capture_output=True).stdout  # fmt: skip
+        size = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", picture],
+                              check=True, capture_output=True, text=True).stdout  # fmt: skip
+        width, height = map(int, size.strip().split(","))
+        return height, lambda y: tuple(pixels[(y * width + width // 3) * 3 :][:3])
+
+    def test_all_of_it_from_the_top_wherever_it_is_scrolled_to(self):
+        self.open(self.LONG)
+        browser.page(SCROLL, 3000)
+        height, at = self.draw(self.ask())
+        self.assertEqual(height, 6000)
+        self.assertEqual([at(y) for y in (20, 60, 1990, 2010, 3990, 4010, 5990)],
+                         [(0, 0, 0), (255, 0, 0), (255, 0, 0), (0, 255, 0), (0, 255, 0), (0, 0, 255), (0, 0, 255)],
+                         "the bar is there once, at the top")  # fmt: skip
+        self.assertEqual(browser.page("return window.scrollY;"), 3000, "and the page stayed where it was")
+
+    def test_no_lines_where_the_pieces_meet_at_any_zoom(self):
+        self.open("<body style='margin:0;background:#000'><div style='height:5000px;background:#000'></div>", "dark.html")
+        self.addCleanup(browser.browser, "ZoomManager.zoom = 1;")
+        for zoom in (0.8, 1.1, 1.33):
+            with self.subTest(zoom):
+                browser.browser("ZoomManager.zoom = arguments[0];", zoom)
+                time.sleep(0.5)
+                height, at = self.draw(self.ask())
+                self.assertEqual([y for y in range(height - 2) if at(y) != (0, 0, 0)], [])
+
+    def test_a_point_says_which_page_of_the_window(self):
+        self.open(self.LONG)
+        title = browser.browser("return encodeURIComponent(document.title);")
+        for point in ("400,400", "-5,99999"):
+            self.assertIsNotNone(desktop.ask_hook(f"long-page {title} {point}")["page"], point)
+
+    def test_a_scrolling_part_inside_a_component(self):
+        self.open("""<body style='margin:0;height:100vh;overflow:hidden'><main></main><script>
+            document.querySelector("main").attachShadow({ mode: "closed" }).innerHTML =
+                "<div style='height:100vh;overflow-y:auto'><div style='height:3000px;background:#f00'></div></div>";</script>""", "component.html")
+        height, at = self.draw(self.ask())
+        self.assertEqual((height, at(2990)), (3000, (255, 0, 0)))
+
+    def test_a_chat_in_a_tab_behind_is_drawn_too(self):
+        self.open("""<body style='margin:0;height:100vh;overflow:hidden'><div id=list style='height:100%;overflow-y:auto'>
+            <div style='height:4000px;background:#f00'></div><div style='height:4000px;background:#00f'></div></div>""", "chat.html")
+        number = self.ask()
+        browser.open(desktop.page("front.html", "<p>in front</p>"))
+        started = time.monotonic()
+        height, at = self.draw(number)
+        self.assertLess(time.monotonic() - started, 15)
+        self.assertEqual((height, at(3990), at(4010)), (8000, (255, 0, 0), (0, 0, 255)))
+
+    def test_a_page_that_changes_under_it_is_said_so(self):
+        self.open("""<body style='margin:0;height:100vh;overflow:hidden'><div id=list style='height:100%;overflow-y:auto'>
+            <div style='height:6000px;background:#f00'></div></div><script>
+            list.addEventListener("scroll", () => { if (list.scrollTop > 1500) list.scrollTop += 900; });</script>""", "older.html")
+        picture = desktop.folder / "none.png"
+        self.assertEqual(desktop.ask_hook(f"whole-page {self.ask()} {picture.as_uri()}"),
+                         {"ok": False, "why": "The page changed while it was drawn"})  # fmt: skip
+        self.assertFalse(picture.exists())
+
+    def test_none_when_the_screen_has_all_of_it(self):
+        self.open("<p>short</p>", "short.html")
+        self.assertIsNone(self.ask())
+        browser.browser("gBrowser.selectedTab = gBrowser.addTrustedTab('about:support');")
+        time.sleep(1)
+        self.assertIsNone(self.ask())
+        self.assertIsNone(desktop.ask_hook("long-page No%20such%20window")["page"])
+
+    def test_a_page_that_keeps_still_while_a_part_scrolls(self):
+        self.open("""<body style='margin:0;height:100vh;overflow:hidden;display:flex'><div style='width:200px;background:#000'></div>
+            <div id=list style='flex:1;overflow-y:auto'><div style='height:1500px;background:#f00'></div><div style='height:1500px;background:#00f'></div></div>""", "mail.html")
+        browser.page("document.querySelector('#list').scrollTop = 700;")
+        height, at = self.draw(self.ask())
+        self.assertEqual(height, 3000)
+        self.assertEqual([at(y) for y in (5, 1490, 1510, 2990)], [(255, 0, 0), (255, 0, 0), (0, 0, 255), (0, 0, 255)])
+        eventually(lambda: browser.page("return document.querySelector('#list').scrollTop;") == 700, "it was put back")
+
+    def test_pictures_that_load_as_they_come_near(self):
+        # an address of its own: a picture another tab still shows is there at once, however far down
+        self.open("<body style='margin:0'><div style='height:20000px;background:#fff'></div><img loading=lazy src=green.png?far style='display:block;width:100%;height:500px'>", "late.html")
+        self.assertFalse(browser.page("return document.images[0].complete && document.images[0].naturalWidth > 0;"))
+        height, at = self.draw(self.ask())
+        self.assertEqual(height, 20500)
+        red, green, blue = at(20250)
+        self.assertTrue(red < 5 and 120 < green < 135 and blue < 5, (red, green, blue))
+        eventually(lambda: browser.page("return document.images[0].loading;") == "lazy", "the page is as it was")
+
+    def test_one_too_long_for_a_picture_is_cut_at_its_end(self):
+        self.open("<body style='margin:0'><div style='height:90000px;background:#f00'></div>", "endless.html")
+        height, at = self.draw(self.ask(), is_cut=True)
+        self.assertLessEqual(height, 32766)
+        self.assertGreater(height, 15000)
+        self.assertEqual(at(height - 5), (255, 0, 0))
+
+    def test_it_is_the_page_of_then_and_gone_with_it(self):
+        self.open(self.LONG)
+        number = self.ask()
+        browser.browser("globalThis.marsLong = gBrowser.selectedTab;")
+        browser.open(desktop.page("front.html", "<p>in front</p>"))
+        self.assertEqual(self.draw(number)[1](1000), (255, 0, 0), "not the tab in front")
+        browser.browser("gBrowser.removeTab(marsLong);")
+        time.sleep(0.5)
+        self.assertEqual(desktop.ask_hook(f"whole-page {number} file:///tmp/none.png"), {"ok": False, "why": "The page was closed"})
+
+    def test_both_menus_ask_mars_for_it(self):
+        desktop.core.sent.clear()
+        desktop.core.refusal = None
+        self.open("<body style='margin:0'><p>words</p><div style='height:5000px'></div>")
+        browser.press("mouse", 2, (600, 500))
+        label = browser.browser("""
+            const popup = document.getElementById("contentAreaContextMenu");
+            for (let tries = 0; popup.state !== "open" && tries < 100; tries++) await new Promise(next => setTimeout(next, 50));
+            const item = popup.querySelector(".mars-whole-page");
+            const label = !item.hidden && item.getAttribute("label");
+            item.doCommand();
+            popup.hidePopup();
+            return label;
+        """)
+        self.assertEqual(label, "Screenshot Full Page \u00b7 Mars")
+        (asked,) = eventually(lambda: desktop.core.sent, "mars-core was asked")
+        self.assertEqual(asked["browser"], browser.browser("return Services.appinfo.processID;"))
+        self.assertEqual(self.draw(asked["page"])[0], browser.page("return document.documentElement.scrollHeight;"))
+
+        desktop.core.sent.clear()
+        browser.browser("""
+            await PanelUI.show();
+            await new Promise(next => setTimeout(next, 800));
+        """)
+        desktop.shot("whole-page-menu")
+        self.assertEqual(browser.browser("const item = document.getElementById('mars-whole-page'); return [item.disabled, item.getAttribute('label')];"),
+                         [False, "Screenshot Full Page \u00b7 Mars"])  # fmt: skip
+        browser.browser("document.getElementById('mars-whole-page').doCommand();")
+        eventually(lambda: desktop.core.sent, "mars-core was asked")
+
+    def test_its_switch_works(self):
+        choices = desktop.home / "whole.json"
+        self.open(self.LONG)
+        for choice, there in (({"whole_page": False}, False), ({}, True)):
+            choices.write_text(json.dumps(choice))
+            browser.browser(APPLY_CHOICES, str(choices))
+            self.assertEqual(bool(self.ask()), there)
+            self.assertEqual(browser.browser("return document.querySelectorAll('#contentAreaContextMenu .mars-whole-page').length;"), int(there))
+
+
 class AutomaticPictureInPicture(unittest.TestCase):
     def setUp(self):
         # a film left playing opens a player of its own as soon as its tab is left
