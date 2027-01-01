@@ -306,6 +306,12 @@ fn a_dropped_tunnel_waits_while_an_app_vpn_is_up() {
     fake.pass(40.0);
     run_soon(&mut keeper, &mut fake, Job::Check);
     assert_eq!(fake.effects(), Vec::<String>::new());
+    let wait = keeper.next_due().unwrap() - fake.mono;
+    assert!(wait >= 60.0, "looks again after {wait} s");
+
+    fake.app_tunnel = false;
+    run_soon(&mut keeper, &mut fake, Job::Check);
+    assert!(fake.effects().contains(&format!("restart {HOME}")));
 }
 
 #[test]

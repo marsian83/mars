@@ -106,8 +106,10 @@ pub(super) fn profile_name(stem: &str, taken: &BTreeSet<String>) -> String {
     let mut name = base.clone();
     let mut number = 2;
     while taken.contains(&name) {
-        let stem: String = base.chars().take(NAME_STEM_LENGTH_WHEN_TAKEN).collect();
-        name = format!("{}-{number}", stem.trim_end_matches(['-', '.']));
+        let suffix = format!("-{number}");
+        let stem_length = NAME_STEM_LENGTH_WHEN_TAKEN.min(NAME_LENGTH - suffix.len());
+        let stem: String = base.chars().take(stem_length).collect();
+        name = format!("{}{suffix}", stem.trim_end_matches(['-', '.']));
         number += 1;
     }
     name
@@ -282,5 +284,18 @@ mod tests {
             named("averyveryverylongname", &["averyveryverylo"]),
             "averyveryver-2"
         );
+    }
+
+    #[test]
+    fn a_thousand_files_with_the_same_name_all_get_one_that_an_interface_can_have() {
+        let mut taken = BTreeSet::new();
+        for _ in 0..1000 {
+            let name = profile_name("averyveryverylongname", &taken);
+            assert!(name.len() <= NAME_LENGTH, "{name}");
+            assert!(taken.insert(name));
+        }
+        assert!(taken.contains("averyveryver-99"));
+        assert!(taken.contains("averyveryve-100"));
+        assert!(taken.contains("averyveryv-1000"));
     }
 }

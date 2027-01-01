@@ -30,7 +30,6 @@ const CALL_LIMIT: Duration = Duration::from_secs(10);
 const QUEUED_SIGNALS: usize = 16;
 const NO_DEVICE: &str = "NoSuchDevice";
 const NO_PRINTS: &str = "NoEnrolledPrints";
-const NOT_INSTALLED: [&str; 2] = ["ServiceUnknown", "NameHasNoOwner"];
 const IN_USE: &str = "AlreadyInUse";
 const SCAN_TYPE: &str = "scan-type";
 const ENROLL_STAGES: &str = "num-enroll-stages";
@@ -86,7 +85,7 @@ pub(super) async fn device(connection: &Connection) -> Result<Presence, CallErro
             if error.short_name() == NO_DEVICE {
                 return Ok(Presence::NoDriver);
             }
-            if NOT_INSTALLED.contains(&error.short_name()) {
+            if error.is_not_running() {
                 return Ok(Presence::NotInstalled);
             }
             return Err(error);

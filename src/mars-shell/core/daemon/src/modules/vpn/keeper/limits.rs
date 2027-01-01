@@ -3,6 +3,7 @@ use std::time::Duration;
 pub(super) const GRACE: Duration = Duration::from_secs(25);
 pub(super) const TICK_ON: Duration = Duration::from_secs(10);
 pub(super) const TICK_VERIFY: Duration = Duration::from_secs(3);
+pub(super) const TICK_WHILE_AN_APP_IS_ON: Duration = Duration::from_mins(5);
 pub(super) const RETRY_MIN: Duration = Duration::from_secs(10);
 pub(super) const RETRY_MAX: Duration = Duration::from_mins(5);
 pub(super) const STALL_AFTER: Duration = Duration::from_secs(75);

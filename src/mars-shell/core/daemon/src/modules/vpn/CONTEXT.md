@@ -92,6 +92,8 @@ kill switch (`blocked`), an app VPN (`app`), `wait`, `off`. While ours is up too
   `/run/mars-vpn`. Directories that don't exist yet are tried again every 30 s.
 - A tunnel that is up but hasn't received anything: its counters every 3 s, and the 12 s edge (after `up_since`) where "connecting" becomes
   "silent".
+- Our server dropped while an app VPN is up: every 5 min, for an app whose going is not a link or
+  rule change.
 - While the panel shows: every second, for the hero's "Connected · 5:02" clock.
 
 ## Topics and commands
@@ -118,7 +120,8 @@ wg-quick@NAME` and `reload-or-restart|stop mars-vpn-killswitch@NAME` (the polkit
 wheel at the seat do these without a password; another seat user only connects without one;
 anyone off the seat is asked), `journalctl` for wg-quick's last words, `ping` for the
 fastest of a place's servers (6 at most, in parallel), vpn.json written
-(indent 1, an unreadable file moved aside to `vpn.json.unreadable-SECONDS`). A finished verb
+(indent 1, a file that can't be read or parsed moved aside to `vpn.json.unreadable-SECONDS` once
+the new one is written). A finished verb
 asks the keeper to look again at once (the keeper wakes). up/down/toggle/pick hold `busy` (one at a
 time; another answers `busy`), killswitch `killswitch_busy`; a failure answers `failed` with
 the failure's words (`cancelled` for a dismissed password) and stands as `error` in `vpn` for 8 s. A refused kill switch is disarmed

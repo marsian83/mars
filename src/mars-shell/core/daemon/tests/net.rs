@@ -668,8 +668,8 @@ async fn serve_bluez(address: &str, log: &Log) -> Connection {
 struct HotspotState(PathBuf);
 
 impl HotspotState {
-    fn on_with_one_waiting() -> HotspotState {
-        let path = env::temp_dir().join(format!("mars-core-hs-{}.json", process::id()));
+    fn on_with_one_waiting(name: &str) -> HotspotState {
+        let path = env::temp_dir().join(format!("mars-core-hs-{}-{name}.json", process::id()));
         fs::write(&path, r#"{"state": "on", "pending": [{"mac": "aa"}]}"#).unwrap();
         HotspotState(path)
     }
@@ -829,7 +829,7 @@ fn acted_on_nothing(ui: &mut Client, log: &Log) {
 fn an_observing_core_only_reads_wifi_and_bluetooth() {
     let bus = Bus::start(BusKind::System);
     let fakes = Fakes::start(&bus);
-    let hotspot = HotspotState::on_with_one_waiting();
+    let hotspot = HotspotState::on_with_one_waiting("observe");
     let core = Core::start_with(
         &["--modules", "wifi,bluetooth", "--observe"],
         &[
@@ -1219,7 +1219,7 @@ fn bluetooth_rows_and_switch_reach_bluez(ui: &mut Client, fakes: &Fakes) {
 fn wifi_and_bluetooth_act_through_their_fakes() {
     let bus = Bus::start(BusKind::System);
     let fakes = Fakes::start(&bus);
-    let hotspot = HotspotState::on_with_one_waiting();
+    let hotspot = HotspotState::on_with_one_waiting("act");
     let session = Bus::start(BusKind::Session);
     let core = Core::start_with(
         &["--modules", "wifi,bluetooth"],

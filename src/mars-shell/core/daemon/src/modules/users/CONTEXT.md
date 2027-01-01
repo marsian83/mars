@@ -32,7 +32,8 @@ Settings > Users (INTERFACE 3.25c). Facts the code can't show:
   EXIF orientation, so a larger or turned one is decoded with `mars-picture`,
   shrunk to 480 px on its longest side, turned upright and saved in the runtime dir under a name of its own per
   call (PNG if it has alpha, else JPEG), then deleted. After it took the file, the file given
-  to it is also copied to `~/.face`, which login screens and some apps read. The lock screen
+  to it is also copied to `~/.face`, which login screens and some apps read. Where that is a link
+  to a picture of the person's, the copy takes the link's place and their picture stays. The lock screen
   shows pictures and names only with two or more people.
 - Your own password is changed by running `passwd` (no arguments: the caller's account) with
   its stdin piped and stdout and stderr on one pipe, in the C locale, so PAM checks the current

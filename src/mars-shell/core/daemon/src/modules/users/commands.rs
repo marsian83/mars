@@ -105,12 +105,15 @@ async fn picture_set(accounts: &Accounts, me: &Person, picture: &Path) -> Result
         .set_picture(me, file)
         .await
         .map_err(|error| CmdError::from(&error))?;
-    tokio::fs::copy(picture, xdg::home().join(FACE_FILE))
-        .await
-        .map_err(|error| {
-            CmdError::new(FAILED, format!("copying the picture to ~/.face: {error}"))
-        })?;
-    Ok(())
+    let picture = picture.to_path_buf();
+    let failed =
+        |error: String| CmdError::new(FAILED, format!("copying the picture to ~/.face: {error}"));
+    tokio::task::spawn_blocking(move || {
+        picture::placed_as_face(&picture, &xdg::home().join(FACE_FILE))
+    })
+    .await
+    .map_err(|error| failed(error.to_string()))?
+    .map_err(|error| failed(error.to_string()))
 }
 
 async fn copy_to_give(chosen: &Path) -> Result<Option<PathBuf>, CmdError> {

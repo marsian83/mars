@@ -117,17 +117,18 @@ impl Joining {
             Ok(asked) => asked,
             Err(error) => return log::warn!("firewall: {error}"),
         };
-        let Some(question) = question(state, listeners, |network| asked.contains(network)) else {
+        let was_asked =
+            |network: &str| asked.contains(network) || self.shown_for.as_deref() == Some(network);
+        let Some(question) = question(state, listeners, was_asked) else {
             return;
         };
-        if let Err(error) = self
-            .asked
-            .remember(&asked, &[question.network.clone()].into())
-        {
-            return log::warn!("firewall: {}: {error}", self.asked.path().display());
+        if !hub.tell("notify", "notify.post", note(&question)) {
+            return log::info!("firewall: no notifications here to ask about a new network");
         }
-        hub.tell("notify", "notify.post", note(&question));
-        self.shown_for = Some(question.network);
+        self.shown_for = Some(question.network.clone());
+        if let Err(error) = self.asked.remember(&asked, &[question.network].into()) {
+            log::warn!("firewall: {}: {error}", self.asked.path().display());
+        }
     }
 }
 
@@ -217,7 +218,10 @@ fn note(question: &Question) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs, process};
+
     use super::*;
+    use crate::hub::hub_declaring;
 
     const CAFE: &str = "wifi:psk:43616665";
 
@@ -302,6 +306,45 @@ mod tests {
         ] {
             assert!(!asks(&changes, &[53317], false), "{changes}");
         }
+    }
+
+    fn never_asked(test: &str) -> Joining {
+        let folder = env::temp_dir().join(format!("mars-core-joining-{}-{test}", process::id()));
+        if folder.exists() {
+            fs::remove_dir_all(&folder).unwrap();
+        }
+        Joining {
+            links: None,
+            due: None,
+            asked: OfferedRecord::at(folder.join("asked")),
+            shown_for: None,
+        }
+    }
+
+    #[test]
+    fn a_network_joined_before_notify_runs_is_asked_about_once() {
+        let (hub, notify) = hub_declaring("notify");
+        let mut joining = never_asked("early");
+        joining.ask_if_new(&hub, &state(&json!({})), &waiting_on(&[53317]));
+        joining.ask_if_new(&hub, &state(&json!({})), &waiting_on(&[53317]));
+
+        let told = notify.drain();
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].args["key"], KEY);
+        assert!(joining.asked.read().unwrap().contains(CAFE));
+    }
+
+    #[test]
+    fn a_question_notify_did_not_take_is_asked_again() {
+        let (hub, notify) = hub_declaring("notify");
+        let mut joining = never_asked("away");
+        notify.close();
+        joining.ask_if_new(&hub, &state(&json!({})), &waiting_on(&[53317]));
+        assert!(joining.asked.read().unwrap().is_empty());
+
+        notify.open();
+        joining.ask_if_new(&hub, &state(&json!({})), &waiting_on(&[53317]));
+        assert_eq!(notify.drain().len(), 1);
     }
 
     #[test]

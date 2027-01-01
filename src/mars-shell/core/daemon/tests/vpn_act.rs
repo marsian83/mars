@@ -7,8 +7,9 @@ pub mod common;
 
 use std::collections::VecDeque;
 use std::env;
-use std::fs;
+use std::fs::{self, Permissions};
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
@@ -714,6 +715,26 @@ fn unreadable_state_is_kept_aside() {
         fs::read_to_string(world.state(&aside[0])).unwrap(),
         "{not json"
     );
+}
+
+#[test]
+fn state_that_can_not_be_opened_is_kept_aside_too() {
+    let world = World::made_up("aside-closed");
+    let settings = r#"{"killswitch": true, "trusted": ["Attic"]}"#;
+    fs::write(world.state("vpn.json"), settings).unwrap();
+    fs::set_permissions(world.state("vpn.json"), Permissions::from_mode(0o000)).unwrap();
+    let core = world.start_core();
+    let mut c = core.client(Role::Ctl);
+    act(&mut c, "vpn.auto", json!({"on": true})).unwrap();
+    assert_eq!(world.vpn_json(), json!({"auto": true}));
+    let aside = fs::read_dir(world.root.join("state/mars"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.to_string_lossy().contains("vpn.json.unreadable-"))
+        .expect("the file is still there");
+    fs::set_permissions(&aside, Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read_to_string(&aside).unwrap(), settings);
 }
 
 #[derive(Default)]

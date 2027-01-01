@@ -123,7 +123,6 @@ impl Requests {
                 .get_or_insert_with(|| Instant::now() + NO_UI_FOR);
             return;
         }
-        self.give_up_at = None;
         while self.talk.is_none() && self.offering.is_none() {
             let Some(front) = self.queue.front() else {
                 return;
@@ -367,6 +366,9 @@ impl Requests {
         }
         if was.here && !now.here {
             self.ui_went();
+        }
+        if now.here {
+            self.give_up_at = None;
         }
         self.go_on().await;
     }

@@ -16,6 +16,7 @@ use super::limits::RETRY_MIN;
 use super::limits::SETTLED_MARGIN;
 use super::limits::TICK_ON;
 use super::limits::TICK_VERIFY;
+use super::limits::TICK_WHILE_AN_APP_IS_ON;
 use super::seen::intention;
 use super::seen::restarted;
 use super::seen::text;
@@ -130,6 +131,9 @@ impl Keeper {
                 let wait = Duration::from_secs_f64(settled_in.max(0.0)) + SETTLED_MARGIN;
                 self.later(Job::Check, mono, wait);
             }
+            (Some(_), None) if self.app_up.is_some() => {
+                self.later(Job::Check, mono, TICK_WHILE_AN_APP_IS_ON);
+            }
             (Some(intended), None) => {
                 self.on_dropped(w, intended, &seen);
                 let wait = (self.retry_at - seen.now).max(RETRY_AT_LEAST.as_secs_f64());
@@ -177,9 +181,6 @@ impl Keeper {
     }
 
     pub(super) fn on_dropped(&mut self, w: &mut dyn Network, intended: &str, seen: &Seen) {
-        if w.files().app_tunnel().is_some() {
-            return;
-        }
         let now = seen.now;
         let killswitch = py::truthy_opt(seen.state.get("killswitch"));
         let place = model::describe(seen.profiles, Some(intended));

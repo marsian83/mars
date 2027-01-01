@@ -48,6 +48,7 @@ const OFFER: &str = "offer-touch";
 const NOT_AT_THE_SEAT: &str = "refused: no unlocked session of yours at the seat";
 const AN_OFFER_MAY_BE_TAKEN: Duration = Duration::from_secs(10);
 const OFFER_STALE_WAIT: Duration = Duration::from_secs(20);
+const UI_CHANGE_SEEN: Duration = Duration::from_millis(300);
 const LOCK_SEEN: Duration = Duration::from_millis(300);
 const ABANDONED_ENDED: &str = "the helper of an abandoned fingerprint step ended";
 
@@ -577,6 +578,32 @@ fn with_no_ui_it_dismisses_before_pam_starts() {
     assert_eq!(verdict, Err(CANCELLED.into()));
     assert!(world.calls().is_empty());
     assert!(world.prompts().is_empty());
+}
+
+#[test]
+fn a_ui_that_comes_back_keeps_the_conversation() {
+    let world = World::start("ui-back", &[]);
+    let heard = world.switch_on_after("ok", Some("offer-answers"));
+    let ui_is = |here: bool| {
+        eventually(LONG_WAIT, || {
+            snap(&world.core.socket(), "ui.shown")["ui"] == here
+        });
+        thread::sleep(UI_CHANGE_SEEN);
+    };
+    let ui = world.core.client(Role::Ui);
+    world.script(1, &[]);
+    let begun = world.begin("cookie-ui-back");
+    eventually(LONG_WAIT, || heard.lock().unwrap().len() == 1);
+    drop(ui);
+    ui_is(false);
+    let mut ui = world.core.client(Role::Ui);
+    ui_is(true);
+    world.go("offer-answers");
+    let asking = world.asking();
+    thread::sleep(NO_UI_GRACE);
+    assert_eq!(world.prompts(), std::slice::from_ref(&asking));
+    answer(&mut ui, &asking, RIGHT_PASSWORD);
+    assert_eq!(world.verdict(begun), Ok(()));
 }
 
 #[test]
