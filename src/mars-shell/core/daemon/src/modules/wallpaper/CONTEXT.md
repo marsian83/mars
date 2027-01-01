@@ -60,7 +60,9 @@ scheme, and takes it out once it isn't recoloured (`following::shipped_followed`
 picture shown: clearing the keys would delete the file on screen.
 The rule is asked again on every apply, never stored: once a picture made for the scheme stops
 being recoloured (the accent is cleared, or follow turned off) its original is shown, and
-choosing an accent later recolours it. When it can't be asked (no `origin`, set before core kept
+choosing an accent later recolours it. An apply saves its picture only while `original` is
+the same and the rule still gives the answer it began with, so follow turned off during a
+recolour ends with the original. When it can't be asked (no `origin`, set before core kept
 one; no theme folder; a scheme `theme.schemes` doesn't list) the picture stays as it is.
 The topic's `recolour` is what is shown (`made_for` is kept exactly while the file is a
 recolour), not the rule: with follow off, a picture placed as made for one scheme stays its

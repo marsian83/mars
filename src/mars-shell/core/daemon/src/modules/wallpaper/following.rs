@@ -45,12 +45,17 @@ pub async fn recoloured_to_scheme(
         return Ok(None);
     };
     let recoloured = fit.recoloured(&now.settings);
+    let decided = Decided {
+        files,
+        fit,
+        recoloured,
+    };
     let before = now.settings.wallpaper;
-    let Some(original) = before.original.clone() else {
+    let Some(original) = &before.original else {
         return Ok(None);
     };
     if !recoloured {
-        return original_shown(files, &original, before).await;
+        return decided.original_shown(original, &before).await;
     }
     let made_before = before.made_for.as_deref().and_then(Recipe::from_made_for);
     let palette = if before.follow {
@@ -68,12 +73,12 @@ pub async fn recoloured_to_scheme(
         return Ok(None);
     }
     let into = wallpaper_dir().join(format!("{}.jpg", now_ms()));
-    let file = recolouring::recoloured(&original, into, &recipe).await?;
+    let file = recolouring::recoloured(original, into, &recipe).await?;
     let entries = vec![
         ("file", text_entry(&file)),
         ("made_for", Entry::Text(recipe.made_for())),
     ];
-    if written_over(files, Some(&original), entries).await? {
+    if decided.written_over(&before, entries).await? {
         return Ok(before.file);
     }
     removed(&file).await;
@@ -89,14 +94,19 @@ async fn shipped_followed(
         return Ok(None);
     };
     let recoloured = Fit::MadeForScheme.recoloured(&now.settings);
+    let decided = Decided {
+        files,
+        fit: Fit::MadeForScheme,
+        recoloured,
+    };
     let Settings {
         theme,
         wallpaper: before,
         ..
     } = now.settings;
     let Some(shipped) = shipped_of(source, scheme).await? else {
-        return match before.original.clone() {
-            Some(original) if !recoloured => original_shown(files, &original, before).await,
+        return match &before.original {
+            Some(original) if !recoloured => decided.original_shown(original, &before).await,
             _ => Ok(None),
         };
     };
@@ -104,7 +114,7 @@ async fn shipped_followed(
         if before.file.is_none() {
             return Ok(None);
         }
-        let shown = written_over(files, before.original.as_deref(), picture_cleared()).await?;
+        let shown = decided.written_over(&before, picture_cleared()).await?;
         return Ok(before.file.filter(|_| shown));
     }
     let same_picture = before
@@ -123,7 +133,7 @@ async fn shipped_followed(
         return Ok(None);
     }
     let (file, entries) = shipped_recoloured(&shipped, &recipe).await?;
-    if written_over(files, before.original.as_deref(), entries).await? {
+    if decided.written_over(&before, entries).await? {
         return Ok(Some(before.file.unwrap_or(shipped.picture)));
     }
     removed(&file).await;
@@ -158,36 +168,45 @@ pub(super) async fn shipped_of(source: &Path, scheme: String) -> Result<Option<S
         .map_err(|error| CmdError::new("internal", error.to_string()))
 }
 
-async fn original_shown(
-    files: &SettingsFiles,
-    original: &Path,
-    before: WallpaperSetting,
-) -> Result<Option<PathBuf>, CmdError> {
-    if before.made_for.is_none() {
-        return Ok(None);
-    }
-    let entries = vec![("file", text_entry(original)), ("made_for", Entry::Absent)];
-    let shown = written_over(files, Some(original), entries).await?;
-    Ok(before.file.filter(|_| shown))
+struct Decided<'files> {
+    files: &'files SettingsFiles,
+    fit: Fit,
+    recoloured: bool,
 }
 
-async fn written_over(
-    files: &SettingsFiles,
-    original: Option<&Path>,
-    entries: Vec<(&'static str, Entry)>,
-) -> Result<bool, CmdError> {
-    let kept_original = original.map(Path::to_path_buf);
-    let files = files.clone();
-    let entries = retired_keys_dropped(entries);
-    let written = tokio::task::spawn_blocking(move || {
-        files.written_in_effect_if(WALLPAPER_TABLE, &entries, |now| {
-            now.wallpaper.original == kept_original
+impl Decided<'_> {
+    async fn original_shown(
+        &self,
+        original: &Path,
+        before: &WallpaperSetting,
+    ) -> Result<Option<PathBuf>, CmdError> {
+        if before.made_for.is_none() {
+            return Ok(None);
+        }
+        let entries = vec![("file", text_entry(original)), ("made_for", Entry::Absent)];
+        let shown = self.written_over(before, entries).await?;
+        Ok(before.file.clone().filter(|_| shown))
+    }
+
+    async fn written_over(
+        &self,
+        before: &WallpaperSetting,
+        entries: Vec<(&'static str, Entry)>,
+    ) -> Result<bool, CmdError> {
+        let (fit, recoloured) = (self.fit, self.recoloured);
+        let original = before.original.clone();
+        let files = self.files.clone();
+        let entries = retired_keys_dropped(entries);
+        let written = tokio::task::spawn_blocking(move || {
+            files.written_in_effect_if(WALLPAPER_TABLE, &entries, |now| {
+                now.wallpaper.original == original && fit.recoloured(now) == recoloured
+            })
         })
-    })
-    .await
-    .map_err(|error| CmdError::new("internal", error.to_string()))?
-    .map_err(|error| CmdError::new("failed", error.to_string()))?;
-    Ok(matches!(written, Update::Written(_)))
+        .await
+        .map_err(|error| CmdError::new("internal", error.to_string()))?
+        .map_err(|error| CmdError::new("failed", error.to_string()))?;
+        Ok(matches!(written, Update::Written(_)))
+    }
 }
 
 pub async fn removed_if_unused(files: &SettingsFiles, file: &Path) {

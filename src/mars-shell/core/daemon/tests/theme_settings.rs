@@ -1016,6 +1016,33 @@ fn a_picture_made_for_the_scheme_is_recoloured_only_while_it_follows_a_chosen_ac
     assert_eq!(home.calls_of("mars-recolour"), 2);
 }
 
+#[test]
+fn follow_turned_off_while_the_picture_is_being_recoloured_keeps_the_original() {
+    let home = Home::new("follow-off-midway");
+    recorded(&home, NORDIC_TREES_URL, TREES);
+    logging_script(
+        &home.path("bin"),
+        "mars-recolour",
+        "for _ in $(seq 500); do [ -e \"${0%/*}/go\" ] && break; sleep 0.02; done\ncp \"$1\" \"$2\"",
+    );
+    let core = home.core("theme,wallpaper");
+    let mut client = core.client(Role::Ctl);
+    let mut call = |verb: &str, args: Value| client.call(verb, args).unwrap().unwrap();
+    call("theme.set", json!({"scheme": "arctic", "wallpaper": true}));
+    eventually(LONG_WAIT, || home.calls_of("mars-theme") == 1);
+    let original = wallpaper_files(&core);
+
+    call("theme.set", json!({"accent": "green"}));
+    eventually(LONG_WAIT, || home.calls_of("mars-recolour") == 1);
+    call("wallpaper.follow", json!({"on": false}));
+    fs::write(home.path("bin/go"), "").unwrap();
+    eventually(LONG_WAIT, || home.calls_of("mars-theme") == 2);
+    eventually(SHORT_WAIT, || wallpaper_files(&core) == original);
+    let settings = home.settings();
+    assert!(!settings.contains("made_for"), "{settings}");
+    assert_eq!(snap(&core.socket(), "wallpaper")["recolour"], false);
+}
+
 fn plain_scheme_added(home: &Home) {
     let plain = MARS
         .replace("\"Mars\"", "\"Plain\"")
@@ -2786,8 +2813,10 @@ fn a_browser_switch_during_a_trial_is_applied_and_outlives_it() {
         "mars-theme",
         BROWSER_RECORDING_MARS_THEME,
     );
+    let _hold = held_settings_window(&home);
     let core = home.core("theme,settings,apps");
     let mut client = core.client(Role::Ctl);
+    settings_opened(&mut client, &core.socket());
     client
         .call("theme.try", json!({"scheme": "arctic"}))
         .unwrap()
@@ -2924,6 +2953,35 @@ fn a_text_size_preview_ends_with_a_failed_save_or_the_settings_window() {
         text_size(&socket) == (json!(1.15), json!(1.15))
     });
     assert_eq!(home.calls_of("mars-theme"), 0);
+}
+
+#[test]
+fn a_font_picked_before_fonts_were_kept_has_its_file_at_every_start() {
+    let home = Home::new("old-font-pick");
+    let folder = home.path("data/fonts/mars/text");
+    let own_name = folder.join("MyFont.otf");
+    fs::create_dir_all(&folder).unwrap();
+    fs::copy("/usr/share/fonts/OTF/Geist-Regular.otf", &own_name).unwrap();
+    fs::write(
+        home.path(".config/mars/settings.toml"),
+        "[fonts.text]\nid = \"file\"\nfamily = \"Geist\"\n",
+    )
+    .unwrap();
+    let applied_at_start = || {
+        let core = home.core("fonts");
+        let text = || snap(&core.socket(), "fonts")["text"].clone();
+        eventually(LONG_WAIT, || text()["file"].is_string());
+        text()
+    };
+    let adopted = applied_at_start();
+    let file = PathBuf::from(adopted["file"].as_str().unwrap());
+    let sha = file.file_stem().unwrap().to_str().unwrap();
+    assert_eq!(adopted["id"], format!("file:{sha}"));
+    assert_eq!(applied_at_start(), adopted);
+
+    fs::rename(&file, &own_name).unwrap();
+    assert_eq!(applied_at_start(), adopted);
+    assert!(file.exists());
 }
 
 #[test]
