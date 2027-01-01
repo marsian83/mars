@@ -4,6 +4,7 @@ use std::mem;
 use serde_json::Value;
 
 use crate::hub::{Follower, Hub};
+use crate::util::shown_text::visible_words;
 
 const AUDIO_STREAMS: &str = "audio.streams";
 
@@ -22,7 +23,7 @@ fn stream_of(row: &Value) -> Option<Stream> {
     Some(Stream {
         serial: row["serial"].as_i64().unwrap_or_default(),
         pid,
-        name: row["detail"].as_str().unwrap_or_default().to_string(),
+        name: visible_words(row["detail"].as_str().unwrap_or_default()),
     })
 }
 
@@ -191,6 +192,12 @@ mod tests {
 
         streams.follow(false);
         assert!(streams.items.is_empty(), "nothing is kept while hidden");
+    }
+
+    #[test]
+    fn a_stream_named_over_several_lines_gets_a_one_line_name() {
+        let rows = json!([tab(5, "First line\n\nSecond line — Zen")]);
+        assert_eq!(playing(Some(&rows))[0].name, "First line Second line — Zen");
     }
 
     #[test]

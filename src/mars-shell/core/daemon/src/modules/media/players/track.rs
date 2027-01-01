@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 use super::super::text;
 use super::MICROS_PER_SECOND;
 use crate::util::py;
+use crate::util::shown_text::visible_words;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Track {
@@ -83,16 +84,40 @@ pub(crate) fn track(meta: &Map<String, Value>) -> Track {
         }
     };
     let url = or_empty("xesam:url");
-    let mut title = or_empty("xesam:title");
+    let mut title = visible_words(&or_empty("xesam:title"));
     if title.is_empty() && !url.is_empty() {
         title = text::url_file_name(&url);
     }
     Track {
         title,
-        artist,
-        album: or_empty("xesam:album"),
+        artist: visible_words(&artist),
+        album: visible_words(&or_empty("xesam:album")),
         length: length_secs(meta.get("mpris:length")),
         art: or_empty("mpris:artUrl"),
         url,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_with_line_breaks_become_one_line() {
+        let meta = json!({
+            "xesam:title": "First line\n\nSecond line\n\n https://example.com/a",
+            "xesam:artist": ["Alice\nBob", "Charlie"],
+            "xesam:album": "\nAn\r\nalbum\n",
+        });
+        let named = track(meta.as_object().unwrap());
+        assert_eq!(named.title, "First line Second line https://example.com/a");
+        assert_eq!(named.artist, "Alice Bob, Charlie");
+        assert_eq!(named.album, "An album");
+    }
+
+    #[test]
+    fn a_title_of_only_line_breaks_falls_back_to_the_file_name() {
+        let meta = json!({"xesam:title": "\n\n", "xesam:url": "file:///music/Song.flac"});
+        assert_eq!(track(meta.as_object().unwrap()).title, "Song.flac");
     }
 }

@@ -285,6 +285,10 @@ non-Latin. NFKD is applied character by character, without the
 canonical reordering of combining marks: its one caller (`vocabulary`) keeps only alphanumeric
 characters afterwards, and no mark is alphanumeric, so the order never shows.
 
+A browser's `xesam:title` is the page's own text and can hold line breaks (a post on X is its
+whole text). A track's names and an audio stream's name are both made one line where they are
+read: each is compared with the other to tell which player a stream belongs to (hidden.rs).
+
 ## Topic values (view.rs)
 
 `tooltip` is the upload's own title when it was cleaned for display;

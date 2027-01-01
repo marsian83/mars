@@ -9,7 +9,8 @@ pub fn paragraphs(text: &str, longest: usize) -> Option<String> {
     cut(lines.join("\n").trim(), longest)
 }
 
-fn visible_words(text: &str) -> String {
+#[must_use]
+pub fn visible_words(text: &str) -> String {
     let visible: String = text
         .chars()
         .filter(|letter| letter.is_whitespace() || !hides(*letter))
