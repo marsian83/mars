@@ -15,10 +15,13 @@
 DIR="$HOME/Videos/Recordings"
 mkdir -p "$DIR"
 
-PIDFILE="/tmp/wf-recorder.pid"
-STARTFILE="/tmp/wf-recorder.start" # when it started, for the bar's timer
-FILEFILE="/tmp/wf-recorder.file"   # the file being recorded
-CLIPBOARD_FLAG="/tmp/wf-recorder.clipboard"
+# In the user's own folder: another account may be recording too
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$UID}"
+PIDFILE="$RUNTIME/wf-recorder.pid"     # its pid; a line more once it was asked to stop
+STARTFILE="$RUNTIME/wf-recorder.start" # when it started, for the bar's timer
+FILEFILE="$RUNTIME/wf-recorder.file"   # the file being recorded
+CLIPBOARD_FLAG="$RUNTIME/wf-recorder.clipboard"
+LOG="$RUNTIME/wf-recorder.log"
 
 # The bar's recording pill is mars-shell's (panels/bar): pill() tells it when a recording
 # starts or stops.
@@ -34,10 +37,11 @@ failed() {
 }
 
 if [[ -f "$PIDFILE" ]]; then
-    OLD_PID="$(<"$PIDFILE")"
+    read -r OLD_PID <"$PIDFILE"
     # A recorder that died on its own (the bar already hid its pill) leaves its pidfile:
     # then this press starts a new recording instead of "saving" an old file.
     if [[ $(cat "/proc/$OLD_PID/comm" 2>/dev/null) == wf-recorder ]]; then
+        echo stopping >>"$PIDFILE"
         kill -INT "$OLD_PID"
         while kill -0 "$OLD_PID" 2>/dev/null; do
             sleep 0.1
@@ -47,7 +51,9 @@ if [[ -f "$PIDFILE" ]]; then
         [[ -f "$FILE" ]] || FILE=$(ls -t "$DIR"/*.mp4 | head -n1)
 
         [[ -f "$CLIPBOARD_FLAG" ]] && COPY=1 || COPY=
-        rm -f "$PIDFILE" "$STARTFILE" "$FILEFILE" "$CLIPBOARD_FLAG"
+        # Pressed again while the recorder was ending: whichever takes this file away says it is saved
+        rm "$PIDFILE" 2>/dev/null || exit 0
+        rm -f "$STARTFILE" "$FILEFILE" "$CLIPBOARD_FLAG"
         pill
 
         if [[ -n "$COPY" ]]; then
@@ -63,7 +69,7 @@ fi
 
 # Only one pick at a time: a second press while picking cancels it. Children close fd 9,
 # so the recorder can't keep the lock for the whole recording.
-exec 9>"${XDG_RUNTIME_DIR:-/tmp}/mars-screen-record.lock"
+exec 9>"$RUNTIME/mars-screen-record.lock"
 if ! flock -n 9; then
     pkill -x slurp
     exit 0
@@ -78,7 +84,7 @@ FILE="$DIR/recording-$(date +%F-%H%M%S).mp4"
 
 # Core's first answer takes a trial encode, so it is asked for while the region is picked.
 # A cancelled pick leaves the question to end on its own; its answer file goes with this script.
-ANSWER_FILE=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/mars-screen-record.XXXXXX")
+ANSWER_FILE=$(mktemp "$RUNTIME/mars-screen-record.XXXXXX")
 trap 'rm -f "$ANSWER_FILE"' EXIT
 "$CTL" call video_encoder.pick family=ffmpeg >"$ANSWER_FILE" 2>/dev/null 9>&- &
 PICK_PID=$!
@@ -111,7 +117,7 @@ wf-recorder \
     "${ENCODER_ARGS[@]}" \
     -g "$REGION" \
     -f "$FILE" \
-    >/tmp/wf-recorder.log 2>&1 9>&- &
+    >"$LOG" 2>&1 9>&- &
 
 WF_PID=$!
 echo "$WF_PID" > "$PIDFILE"
@@ -127,12 +133,13 @@ else
 fi
 
 sleep 0.5
-if ! kill -0 "$WF_PID" 2>/dev/null; then
+# A recorder that ends on its own can say it went well, so the pidfile tells whether it was stopped
+if ! kill -0 "$WF_PID" 2>/dev/null && [[ $(cat "$PIDFILE" 2>/dev/null) == "$WF_PID" ]]; then
     rm -f "$PIDFILE" "$STARTFILE" "$FILEFILE" "$CLIPBOARD_FLAG"
     pill
     # The encoder may be what failed: core tries them again before the next recording.
     "$CTL" call video_encoder.forget family=ffmpeg >/dev/null 2>&1
-    failed "Check /tmp/wf-recorder.log"
+    failed "Check $LOG"
 fi
 # No "started" notification: the pill in the bar shows it (and a popup would be in the video).
 wait "$WF_PID"

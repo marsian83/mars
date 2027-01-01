@@ -9,7 +9,7 @@ import support
 from fakes_store_vpn import BASH, STUB, TempRoot
 
 SCRIPT = support.REPO / "mars/.local/share/mars/bin/mars-toggle-screen-record"
-TOOLS = ("cat", "date", "flock", "jq", "mkdir", "mktemp", "rm", "touch")
+TOOLS = ("cat", "date", "flock", "jq", "mkdir", "mktemp", "rm", "touch", "grep")
 REAL_SLEEP = shutil.which("sleep", path="/usr/bin:/bin")
 REGION = "10,20 300x200"
 PICK = "mars-core-ctl call video_encoder.pick family=ffmpeg"
@@ -32,6 +32,27 @@ import json, os, sys, time
 with open(os.environ["STUB_LOG"], "a") as log:
     log.write(json.dumps({{"argv": ["wf-recorder", *sys.argv[1:]]}}) + "\\n")
 time.sleep({seconds})
+"""
+RECORDER_UNTIL_STOPPED = """#!/usr/bin/python3 -IB
+import json, os, signal, sys, time
+def ran(*argv):
+    with open(os.environ["STUB_LOG"], "a") as log:
+        log.write(json.dumps({{"argv": argv}}) + "\\n")
+stops = []
+signal.signal(signal.SIGINT, lambda *_: (stops.append(1), ran("asked to stop")))
+open(sys.argv[-1], "w").close()
+ran("wf-recorder", *sys.argv[1:])
+for _ in range(2000):
+    if stops and os.path.exists("{may_end}"):
+        break
+    time.sleep(0.01)
+"""
+STOPPED_WHILE_IT_STARTS = """#!{bash}
+[[ $1 == 0.5 ]] || exec {sleep} "$1"
+pid=$(<"{pidfile}")
+until grep -q '"wf-recorder"' "{log}"; do {sleep} 0.01; done
+{bash} "{script}" &
+while [[ -d /proc/$pid ]]; do {sleep} 0.01; done
 """
 ANSWER_ONCE_LET_GO = """#!{bash}
 : > "{asked}"
@@ -57,7 +78,7 @@ class RecordRig:
         self.bin = base / "prefix/bin"
         self.home = base / "home"
         self.runtime = base / "run"
-        self.files = base / "wf-recorder"
+        self.files = self.runtime / "wf-recorder"
         for d in (self.stubs, self.tools, self.bin, self.home, self.runtime):
             d.mkdir(parents=True)
         for name in (*TOOLS, "seq"):
@@ -67,11 +88,8 @@ class RecordRig:
             self.fake(stub, STUB)
         self.fake(self.stubs / "sleep", UNTIL_THE_RECORDER_IS_REAPED.format(
             bash=BASH, pidfile=f"{self.files}.pid", sleep=REAL_SLEEP))
-        self.script = base / "mars-toggle-screen-record"
-        text = SCRIPT.read_text()
-        if "/tmp/" in text.replace("/tmp/wf-recorder", ""):
-            raise AssertionError("mars-toggle-screen-record: a /tmp/ path the rig doesn't relocate")
-        self.script.write_text(text.replace("/tmp/wf-recorder", str(self.files)))
+        if "/tmp" in SCRIPT.read_text():
+            raise AssertionError("mars-toggle-screen-record: a path in /tmp, which every account shares")
         self.log = base / "stub.log"
         self.responses_file = base / "responses.json"
         self.responses = {"slurp": {"out": REGION + "\n"}}
@@ -89,13 +107,21 @@ class RecordRig:
     def core_answers(self, encoder: dict):
         self.reply(PICK, json.dumps(encoder) + "\n")
 
-    def run(self):
+    def start(self) -> subprocess.Popen:
         self.responses_file.write_text(json.dumps(self.responses))
         env = {"PATH": f"{self.stubs}:{self.tools}", "HOME": str(self.home),
                "XDG_RUNTIME_DIR": str(self.runtime), "MARS_PREFIX": str(self.bin.parent),
                "STUB_LOG": str(self.log), "STUB_RESPONSES": str(self.responses_file), "LC_ALL": "C"}
-        return subprocess.run([BASH, str(self.script)], env=env, cwd=self.root.path,
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        return subprocess.Popen([BASH, str(SCRIPT)], env=env, cwd=self.root.path, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def ended(self, run: subprocess.Popen) -> subprocess.CompletedProcess:
+        with run:
+            out, err = run.communicate(timeout=30)
+        return subprocess.CompletedProcess(run.args, run.returncode, out, err)
+
+    def run(self) -> subprocess.CompletedProcess:
+        return self.ended(self.start())
 
     def calls(self, name: str | None = None) -> list[list[str]]:
         if not self.log.exists():
@@ -104,7 +130,7 @@ class RecordRig:
         return [argv for argv in calls if name in (None, argv[0])]
 
     def left_behind(self) -> list[str]:
-        return sorted(path.name for path in self.root.path.glob("wf-recorder.*")
+        return sorted(path.name for path in self.runtime.glob("wf-recorder.*")
                       if path.suffix != ".log")
 
 
@@ -187,7 +213,49 @@ class ScreenRecord(unittest.TestCase):
         self.assertEqual(rig.left_behind(), ["wf-recorder.file", "wf-recorder.pid", "wf-recorder.start"])
         [recorder] = rig.calls("wf-recorder")
         self.assertEqual(rig.files.with_suffix(".file").read_text().strip(), recorder[-1])
-        self.assertEqual(sorted(path.name for path in rig.runtime.iterdir()), [LOCK])
+        self.assertEqual(sorted(path.name for path in rig.runtime.iterdir()),
+                         [LOCK, "wf-recorder.file", "wf-recorder.log", "wf-recorder.pid", "wf-recorder.start"])
+
+    def test_a_recording_stopped_as_it_starts_is_saved_and_did_not_fail(self):
+        rig = self.rig()
+        rig.core_answers(VA)
+        rig.fake(rig.stubs / "wf-recorder", RECORDER_UNTIL_STOPPED.format(may_end=rig.root.path))
+        rig.fake(rig.stubs / "sleep", STOPPED_WHILE_IT_STARTS.format(
+            bash=BASH, sleep=REAL_SLEEP, pidfile=f"{rig.files}.pid", log=rig.log, script=SCRIPT))
+        result = rig.run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.saved_once(rig)
+
+    def saved_once(self, rig: RecordRig):
+        [recorder] = rig.calls("wf-recorder")
+        saved = recorder[-1].replace(str(rig.home), "~")
+        self.assertEqual(rig.calls("notify-send"), [
+            ["notify-send", "-a", "Screen recording", "-h", "boolean:x-mars-own:true", "Recording saved", saved]])
+        self.assertEqual(rig.calls("mars-core-ctl"), [PICK.split()])
+        self.assertEqual(rig.left_behind(), [])
+
+    def test_pressed_again_while_the_recorder_ends_it_is_saved_once_and_nothing_new_records(self):
+        rig = self.rig()
+        rig.core_answers(VA)
+        may_end = rig.root.path / "may-end"
+        rig.fake(rig.stubs / "wf-recorder", RECORDER_UNTIL_STOPPED.format(may_end=may_end))
+        rig.fake(rig.stubs / "sleep", f'#!{BASH}\nexec {REAL_SLEEP} "$1"\n')
+        runs = [rig.start()]
+        self.until(lambda: rig.calls("wf-recorder") and (rig.runtime / "wf-recorder.file").exists())
+        for presses in (1, 2):
+            runs.append(rig.start())
+            self.until(lambda: len(rig.calls("asked to stop")) == presses or len(rig.calls("slurp")) > 1)
+        may_end.touch()
+        for result in map(rig.ended, runs):
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(rig.calls("slurp")), 1)
+        self.saved_once(rig)
+
+    def until(self, done):
+        deadline = time.monotonic() + WAIT_SECONDS
+        while not done():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.01)
 
     def slow_core(self, rig: RecordRig):
         asked, gate, answered = (rig.root.path / name for name in ("asked", "gate", "answered"))

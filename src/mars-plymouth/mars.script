@@ -651,7 +651,6 @@ fun draw_words()
 
 fun swap_message()
 {
-    if (Scene.message_wanted == Scene.message_text) return;
     if (tween_value("message") > 0.001 || tween_target("message") != 0) return;
     Scene.message_text = Scene.message_wanted;
     if (Scene.message_text != "") tween("message", 1, 0.3, 0, "out");
@@ -814,7 +813,7 @@ fun begin_checking()
     Typed.ghost_count = 0;
     tween("field", 0, 0.5, 0, "out");
     tween("grid", 0, 0.3, 0, "out");
-    tween("message", 0, 0.2, 0, "out");
+    set_message("", 0);
     tween("link", 0, 0.2, 0, "out");
     tween("layout", 0, 0.2, 0, "out");
     if (tween_target("loader") < 1)

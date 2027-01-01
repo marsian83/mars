@@ -1,6 +1,18 @@
 #!/bin/sh
 # learn: Apps and updates: Restart an app that’s stuck
-#   mars-restart-app NAME   Closes the app and opens it again. NAME is its process name
+#   mars-restart-app NAME   Closes the app and opens it again. NAME is its process name.
+#                           An app that hasn’t closed after 20 seconds is ended
 #   sample: mars-restart-app spotify
-pkill -x $1
+
+# The kernel keeps the first 15 characters of a process's name
+name=$(printf %.15s "$1")
+user=$(id -u)
+closed() { timeout "$1" pidwait -u "$user" -x -- "$name"; }
+
+# One that is still closing would take the new start and then end, so it is waited for, long
+# enough to save what it has; one too stuck to close by itself is ended
+if pkill -u "$user" -x -- "$name"; then
+  closed 20
+  pkill -KILL -u "$user" -x -- "$name" && closed 5
+fi
 setsid mars-app -- "$1" >/dev/null 2>&1 &

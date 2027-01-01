@@ -71,7 +71,8 @@ def main():
     for pre, post in list(phases(rows))[-count:]:
         hours = (post["t"] - pre["t"]) / 3600
         when = time.strftime("%a %d %H:%M", time.localtime(pre["t"]))
-        asleep = f"{int(hours)}h{round(hours % 1 * 60):02d}" if hours >= 1 else f"{round(hours * 60)}m"
+        minutes = round(hours * 60)
+        asleep = f"{minutes // 60}h{minutes % 60:02d}" if minutes >= 60 else f"{minutes}m"
         cols = f"{when:<17}{pre['action']:<11}{asleep:>8}"
         if pre.get("ac") or post.get("ac"):
             print(cols + "   on AC")

@@ -1401,6 +1401,12 @@ static bool still_ours(const char *path, const struct stat *made)
 	return made->st_ino && stat(path, &now) == 0 && now.st_ino == made->st_ino && now.st_dev == made->st_dev;
 }
 
+static void remove_sink_folder(const char *folder)
+{
+	if (folder)
+		rmdir(folder);
+}
+
 static bool read_options(int argc, char **argv, struct options *o)
 {
 	for (int i = 1; i + 1 < argc; i += 2) {
@@ -1516,6 +1522,7 @@ int main(int argc, char **argv)
 		};
 		if (!pick_mode(options.device, &pick)) {
 			fprintf(stderr, "mars-camera-stream: %s offers no picture we can use\n", options.device);
+			remove_sink_folder(sink_folder);
 			return 1;
 		}
 		guint32 fourcc = pick.best.format;
@@ -1560,6 +1567,7 @@ int main(int argc, char **argv)
 	s.pipeline = gst_parse_launch(description, &error);
 	if (error) {
 		fprintf(stderr, "mars-camera-stream: %s\n", error->message);
+		remove_sink_folder(sink_folder);
 		return 1;
 	}
 	fprintf(stderr, "mars-camera-stream %s: %s\n", options.camera, description);
@@ -1608,6 +1616,8 @@ int main(int argc, char **argv)
 
 	if (gst_element_set_state(s.pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
 		fprintf(stderr, "mars-camera-stream: the pipeline didn't start\n");
+		gst_element_set_state(s.pipeline, GST_STATE_NULL);
+		remove_sink_folder(sink_folder);
 		return 1;
 	}
 	struct stat made = { 0 };
@@ -1622,7 +1632,6 @@ int main(int argc, char **argv)
 	denoiser_free(s.denoiser);
 	if (options.preview && still_ours(options.preview, &made))
 		unlink(options.preview);
-	if (sink_folder)
-		rmdir(sink_folder);
+	remove_sink_folder(sink_folder);
 	return s.exit_code;
 }

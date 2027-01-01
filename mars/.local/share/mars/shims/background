@@ -1,8 +1,9 @@
 #!/bin/bash
 # Builds not started from a terminal take turns, two at a time: a third waits for one to end,
 # up to 10 minutes, then runs anyway. A build typed at a terminal, one inside another build
-# (setup.sh's are) and makepkg (it only wraps other builds) neither wait nor count. cargo test
-# and bench hold a turn only while they compile (a --no-run pass first), not while tests run.
+# (setup.sh's are), makepkg (it only wraps other builds) and make -q (it only asks) neither wait
+# nor count. cargo test and bench hold a turn only while they compile (a --no-run pass first),
+# not while tests run.
 # A headless chromium is a test tool, so it runs at the builds' priority but takes no turn; one
 # with a window is an app and starts as if this file weren't here.
 # Chromium asks the session bus to move it into app.slice, so a headless one gets no bus.
@@ -38,6 +39,7 @@ builds() {
       return 1
       ;;
     cmake) [[ " $* " == *" --build "* ]] ;;
+    make) [[ " $* " != *" -q "* ]] ;;
     ninja) [[ " $* " != *" -t "* ]] ;;
     makepkg | chromium) return 1 ;;
     *) return 0 ;;
