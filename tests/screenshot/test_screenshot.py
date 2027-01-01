@@ -1,3 +1,4 @@
+import fcntl
 import os
 import resource
 import shutil
@@ -96,6 +97,10 @@ class Screenshot(unittest.TestCase):
         path = self.rig / name
         return path.read_text().splitlines() if path.exists() else []
 
+    def last_told(self):
+        """The sound is played on its own meanwhile, so the shell can hear of it at any time."""
+        return [line for line in self.read("shell") if "screen-capture" not in line][-1]
+
     def saved(self, folder=None):
         folder = folder or self.pictures
         return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
@@ -116,7 +121,7 @@ class Screenshot(unittest.TestCase):
     def assert_failed(self, process, reason):
         self.assertEqual(process.wait(WAIT_SECONDS), 1)
         self.assertEqual([line for line in self.read("shell") if "capture taken" in line], [])
-        self.assertIn(reason, self.read("shell")[-1])
+        self.assertIn(reason, self.last_told())
         self.assertEqual(self.saved(), [])
         self.assertEqual(self.read("clipboard"), [])
         self.assertTrue(self.freeze_is_gone())
@@ -134,7 +139,7 @@ class Screenshot(unittest.TestCase):
         [name] = self.saved()
         self.assert_whole(self.pictures / name, 1)
         self.assertEqual(self.read("clipboard"), ["Picture 1 "])
-        self.assertEqual(self.read("shell")[-1], f"send capture taken saved {self.pictures / name}")
+        self.assertEqual(self.last_told(), f"send capture taken saved {self.pictures / name}")
 
     def test_a_second_shot_during_the_first_is_taken_and_reaches_the_clipboard_last(self):
         self.hold(1)
@@ -163,11 +168,22 @@ class Screenshot(unittest.TestCase):
             self.assertEqual(len([n for n in self.saved() if not n.startswith(".")]), shot)
         self.assertEqual(self.read("clipboard"), ["Picture 1 ", "Picture 2 ", "Picture 3 "])
 
+    def lets_the_next_start(self, shot):
+        """A press while an earlier one still holds the lock only cancels it."""
+        if not (self.rig / f"shot-{shot}").exists():
+            return False
+        with open(self.rig / "run/mars-screenshot.lock") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+        return True
+
     def three_quick_shots(self):
         shots = []
         for shot in (1, 2, 3):
             shots.append(self.start("screen"))
-            until(lambda: len([l for l in self.read("shell") if "screen-capture" in l]) == shot)
+            until(lambda: self.lets_the_next_start(shot))
         return shots
 
     def test_three_quick_shots_end_with_the_newest_on_the_clipboard(self):
@@ -183,9 +199,9 @@ class Screenshot(unittest.TestCase):
     def test_a_killed_shot_lets_no_older_picture_over_a_newer_one(self):
         self.hold(1)
         first = self.start("screen")
-        until(lambda: (self.rig / "shot-1").exists())
+        until(lambda: self.lets_the_next_start(1))
         second = self.start("screen")
-        until(lambda: (self.rig / "shot-2").exists())
+        until(lambda: self.lets_the_next_start(2))
         time.sleep(0.5)
         os.killpg(second.pid, signal.SIGKILL)
         second.wait()
@@ -238,7 +254,7 @@ class Screenshot(unittest.TestCase):
     def test_a_clipboard_only_shot_that_never_got_there_is_not_called_copied(self):
         (self.rig / "clipboard-sticks").touch()
         self.assertEqual(self.start("screen", "--clipboard").wait(WAIT_SECONDS), 1)
-        self.assertIn("Couldn't copy the picture", self.read("shell")[-1])
+        self.assertIn("Couldn't copy the picture", self.last_told())
 
     def test_clipboard_only_keeps_the_picture_in_the_cache(self):
         self.assertEqual(self.start("region", "--clipboard").wait(WAIT_SECONDS), 0)
