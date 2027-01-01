@@ -41,16 +41,21 @@ pub(crate) fn model_size(width: usize, height: usize) -> Size {
     clippy::cast_possible_truncation,
     reason = "a sample scaled by an alpha of at most 255, then divided by 255, fits u8"
 )]
-fn over_black(mut picture: Picture) -> Picture {
-    if picture.channels == Channels::Rgba {
-        for pixel in picture.samples.chunks_exact_mut(Channels::Rgba.count()) {
-            let alpha = u32::from(pixel[RGB]);
-            for sample in &mut pixel[..RGB] {
-                *sample = ((u32::from(*sample) * alpha + 127) / 255) as u8;
-            }
-        }
+fn over_black(picture: Picture) -> Picture {
+    if picture.channels != Channels::Rgba {
+        return picture;
     }
-    picture
+    let mut samples = Vec::with_capacity(picture.width * picture.height * RGB);
+    for pixel in picture.samples.chunks_exact(Channels::Rgba.count()) {
+        let alpha = u32::from(pixel[RGB]);
+        let colour = pixel[..RGB].iter();
+        samples.extend(colour.map(|&sample| ((u32::from(sample) * alpha + 127) / 255) as u8));
+    }
+    Picture {
+        channels: Channels::Rgb,
+        samples,
+        ..picture
+    }
 }
 
 impl ModelInput {
@@ -107,15 +112,28 @@ mod tests {
     }
 
     #[test]
-    fn a_clear_pixel_reads_as_black() {
+    fn a_picture_laid_over_black_has_no_alpha_left() {
         let picture = Picture {
             width: 1,
             height: 1,
             channels: Channels::Rgba,
-            samples: vec![255, 255, 255, 0],
+            samples: vec![255, 255, 255, 128],
+        };
+        let laid = over_black(picture);
+        assert_eq!(laid.channels, Channels::Rgb);
+        assert_eq!(laid.samples, [128, 128, 128]);
+    }
+
+    #[test]
+    fn a_half_clear_pixel_is_read_over_black() {
+        let picture = Picture {
+            width: 1,
+            height: 1,
+            channels: Channels::Rgba,
+            samples: vec![255, 255, 255, 128],
         };
         let input = ModelInput::from_picture(picture);
-        let first = input.planes[0];
-        assert!((first - (-MEAN[0] / DEVIATION[0])).abs() < 1e-6);
+        let half = (128.0 / 255.0 - MEAN[0]) / DEVIATION[0];
+        assert!((input.planes[0] - half).abs() < 1e-6);
     }
 }

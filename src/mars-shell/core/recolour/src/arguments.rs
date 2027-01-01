@@ -7,7 +7,8 @@ use mars_picture::Size;
 
 use crate::recolour::{Colour, Palette};
 
-pub(crate) const USAGE: &str = "usage: mars-recolour IN OUT --palette RRGGBB,... [--strength 0.85]";
+pub(crate) const USAGE: &str =
+    "usage: mars-recolour IN OUT [--palette RRGGBB,...] [--strength 0.85] [--cover WIDTHxHEIGHT]";
 const DEFAULT_STRENGTH: f32 = 0.85;
 
 #[derive(Debug, Error)]

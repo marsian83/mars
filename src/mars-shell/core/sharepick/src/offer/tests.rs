@@ -1,4 +1,7 @@
-use super::{Window, screens, windows};
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+
+use super::{Offer, Window, screens, windows};
 
 #[test]
 fn windows_come_with_their_hyprland_address() {
@@ -25,6 +28,15 @@ fn windows_come_with_their_hyprland_address() {
 fn a_title_may_hold_the_other_marks_letters() {
     let list = "1[HC>]a[HT>]b: [HC> c[HE>]7[HA>]";
     assert_eq!(windows(list)[0].address, 7);
+}
+
+#[test]
+fn a_title_that_is_not_utf8_keeps_every_window() {
+    let list =
+        OsStr::from_bytes(b"1[HC>]xterm[HT>]Caf\xe9[HE>]7[HA>]2[HC>]zen[HT>]Meet[HE>]8[HA>]");
+    let offer = Offer::of(list, OsStr::new(""));
+    let addresses: Vec<u64> = offer.windows.iter().map(|window| window.address).collect();
+    assert_eq!(addresses, [7, 8]);
 }
 
 #[test]

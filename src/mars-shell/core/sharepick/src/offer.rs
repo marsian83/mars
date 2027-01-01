@@ -1,4 +1,5 @@
 use std::env;
+use std::ffi::OsStr;
 
 use serde_json::{Value, json};
 
@@ -30,10 +31,15 @@ pub(crate) struct Offer {
 impl Offer {
     #[must_use]
     pub(crate) fn from_environment() -> Offer {
-        let listed = |name: &str| env::var(name).unwrap_or_default();
+        let listed = |name: &str| env::var_os(name).unwrap_or_default();
+        Offer::of(&listed(WINDOWS), &listed(SCREENS))
+    }
+
+    #[must_use]
+    fn of(window_list: &OsStr, screen_list: &OsStr) -> Offer {
         Offer {
-            windows: windows(&listed(WINDOWS)),
-            screens: screens(&listed(SCREENS)),
+            windows: windows(&window_list.to_string_lossy()),
+            screens: screens(&screen_list.to_string_lossy()),
         }
     }
 

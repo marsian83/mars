@@ -16,6 +16,7 @@ const PIXELS: [[u8; 4]; 4] = [
     [255, 255, 255, 255],
     [0, 255, 0, 0],
 ];
+const AVERAGED: [u8; 4] = [204, 102, 153, 160];
 const ONE_STEP: u8 = 1;
 
 fn scratch(name: &str) -> PathBuf {
@@ -144,14 +145,9 @@ fn cover_alone_shrinks_without_recolouring() {
         "{}",
         String::from_utf8_lossy(&done.stderr)
     );
-    let averaged: Vec<u8> = (0..4)
-        .map(|channel| {
-            let sum: u32 = PIXELS.iter().map(|pixel| u32::from(pixel[channel])).sum();
-            u8::try_from((sum + 2) / 4).unwrap()
-        })
-        .collect();
-    assert_eq!(read_png(&output), averaged);
+    assert_eq!(read_png(&output), AVERAGED);
     let nothing = recolour(&[input.to_str().unwrap(), output.to_str().unwrap()]);
     assert_eq!(nothing.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&nothing.stderr).contains("[--cover WIDTHxHEIGHT]"));
     fs::remove_dir_all(&dir).unwrap();
 }
