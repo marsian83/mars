@@ -16,7 +16,6 @@ mod rules;
 pub(super) use adapter::EventAdapter;
 pub(super) use adapter::Occurrence;
 pub(super) use adapter::TimeReader;
-pub(super) use rules::SeriesError;
 
 use adapter::QueryWidening;
 use moment_math::compare;
@@ -47,7 +46,7 @@ impl<'series, 'calendar> Series<'series, 'calendar> {
     pub(super) fn new(
         components: &'series [EventAdapter<'calendar>],
         reader: &TimeReader,
-    ) -> Result<Series<'series, 'calendar>, SeriesError> {
+    ) -> Series<'series, 'calendar> {
         let mut core: Option<usize> = None;
         let mut modified: HashMap<DateTime, usize> = HashMap::new();
         let mut this_and_future: Vec<DateTime> = Vec::new();
@@ -74,9 +73,7 @@ impl<'series, 'calendar> Series<'series, 'calendar> {
         let mut modifications: Vec<usize> = modified.values().copied().collect();
         modifications.sort_unstable();
         modifications.dedup();
-        let rules = core
-            .map(|index| RuleSet::new(&components[index], reader))
-            .transpose()?;
+        let rules = core.map(|index| RuleSet::new(&components[index], reader));
         let mut widening = core
             .map(|index| components[index].extend_query_span_by())
             .unwrap_or_default();
@@ -85,7 +82,7 @@ impl<'series, 'calendar> Series<'series, 'calendar> {
             widening.before = widening.before.max(other.before);
             widening.after = widening.after.max(other.after);
         }
-        Ok(Series {
+        Series {
             components,
             core,
             modified,
@@ -93,7 +90,7 @@ impl<'series, 'calendar> Series<'series, 'calendar> {
             modifications,
             rules,
             widening,
-        })
+        }
     }
 
     pub(super) fn between(&self, from: &Moment, to: &Moment) -> Vec<Occurrence<'calendar>> {

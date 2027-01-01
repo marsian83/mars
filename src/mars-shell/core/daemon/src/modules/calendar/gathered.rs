@@ -13,11 +13,12 @@ use super::paths::cache_dir;
 use super::paths::config_path;
 
 pub(super) struct Gathered {
+    pub(super) zone: TimeZone,
     pub(super) list: Vec<Value>,
     pub(super) days: BTreeMap<Date, Vec<Event>>,
 }
 
-pub(super) fn read_calendars(today: Date, here: &TimeZone) -> Gathered {
+pub(super) fn read_calendars(today: Date, here: TimeZone) -> Gathered {
     let configured =
         calendars::configured(&std::fs::read_to_string(config_path()).unwrap_or_default());
     let dir = cache_dir();
@@ -39,6 +40,7 @@ pub(super) fn read_calendars(today: Date, here: &TimeZone) -> Gathered {
         .collect();
     Gathered {
         list,
-        days: events::gather(&cached, today, here),
+        days: events::gather(&cached, today, &here),
+        zone: here,
     }
 }

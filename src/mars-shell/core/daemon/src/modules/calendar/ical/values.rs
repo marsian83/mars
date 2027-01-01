@@ -49,9 +49,9 @@ fn digits<N: FromStr>(text: &str) -> Option<N> {
 
 fn yyyymmdd(text: &str) -> Option<Date> {
     Date::new(
-        digits(&text[0..4])?,
-        digits(&text[4..6])?,
-        digits(&text[6..8])?,
+        digits(text.get(0..4)?)?,
+        digits(text.get(4..6)?)?,
+        digits(text.get(6..8)?)?,
     )
     .ok()
 }
@@ -70,9 +70,9 @@ pub(crate) fn date_or_time(value: &str, tz: Option<&Tz>) -> Option<Moment> {
         return None;
     }
     let wall = yyyymmdd(body)?.at(
-        digits(&body[9..11])?,
-        digits(&body[11..13])?,
-        digits(&body[13..15])?,
+        digits(body.get(9..11)?)?,
+        digits(body.get(11..13)?)?,
+        digits(body.get(13..15)?)?,
         0,
     );
     if utc {

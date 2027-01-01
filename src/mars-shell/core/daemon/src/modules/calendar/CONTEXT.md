@@ -17,6 +17,8 @@ Facts the code can't show. INTERFACE.md 3.20. Goldens: `core/goldens/calendar.js
 - The three folders are watched; a change gathers again (after a short settle, on the
   blocking pool), and so does midnight. A folder that isn't there yet is looked for again
   each minute.
+- Days and times are in the `region` topic's zone (the system's until it says one); a new zone
+  gathers again.
 
 ## Subscribing from a link
 
@@ -80,8 +82,8 @@ calendars that use every feature.
   wall time), RDATE (periods too: their length replaces the event's), RECURRENCE-ID overrides
   and RANGE=THISANDFUTURE moves, the query span widened by the event's length.
 - x_wr_timezone: a calendar's X-WR-TIMEZONE moves its UTC and floating times into that zone
-  before anything else reads them. An X-WR-TIMEZONE that isn't a zone makes the calendar
-  unreadable.
+  before anything else reads them. An X-WR-TIMEZONE that isn't a zone is left out with a log
+  line: the times are read as they are written.
 - Python datetime rules where they decide something, kept on purpose:
   - two aware times in one zone compare by wall time, across zones by instant;
   - a set of values is made comparable as recurring_ical_events does: all dates stay dates,
@@ -93,18 +95,18 @@ calendars that use every feature.
   recurring_ical_events reads): parts without `=` dropped, names uppercased, the last of a
   repeated name kept, in vRecur's canonical order (the rest by name), numbers as numbers,
   words uppercased. Repeated identical rules count once.
-- Then dateutil's rrulestr: negative COUNTs are taken out (which can leave a `;` that
-  dateutil refuses: then the whole calendar is unreadable). An UNTIL of the other kind than
+- Then dateutil's rrulestr: a negative COUNT is taken out, so the rule ends at its UNTIL or
+  never. An UNTIL of the other kind than
   DTSTART (aware vs not) is an error, which recurring_ical_events' create_rule_with_start
   repairs once (all-date events: UNTIL cut to its date; floating: its last character
-  dropped; aware: a date gets T000000, then a Z); if the repair fails, the calendar is
-  unreadable. A rule that uses something `rrule.rs` hasn't built (HOURLY, MINUTELY, SECONDLY,
-  BYWEEKNO, BYEASTER) is left out with a log line, not the calendar.
+  dropped; aware: a date gets T000000, then a Z); if that fails, or the rule
+  uses something `rrule.rs` hasn't built (HOURLY, MINUTELY, SECONDLY, BYWEEKNO, BYEASTER), the
+  rule is left out with a log line: the event shows once, at its start.
 - dateutil's own UNTIL check reads a date UNTIL as its naive midnight; the rule set's
   DTSTART is kept unless it is past every rule's UNTIL; RDATEs and DTSTART are sorted and
   each kept once.
-- Only top-level VEVENTs are read; an event with no DTSTART makes the
-  calendar unreadable. An unreadable calendar is skipped with a log line.
+- Only top-level VEVENTs are read; one with no DTSTART is left out with a log line, and the rest
+  of its calendar shows. Only a file that isn't a calendar is skipped whole.
 - Cancelled events (STATUS) and ones the calendar's owner declined (an ATTENDEE equal to
   `mailto:` + X-WR-CALNAME, PARTSTAT DECLINED) are left out. A missing title is "Untitled".
 - An event's key is `{start timestamp}|{title}` with the timestamp printed as a
@@ -160,6 +162,7 @@ rounding up as `int(secs + 0.999)`), show_hero, and the agenda's day title.
 `goldens/calendar.jsonl` was recorded from the old shell's gather() on the made-up calendars in
 `goldens/calendar/` for several "today"s and two local zones, with `date.today()` shimmed.
 Its `edges` calendar sits on the windows of those todays (from 2026-08-01, 2026-07-01,
-2026-12-01; to 2027-12-20, 2027-12-05, 2028-04-04). The `negcount` calendars exist because
-taking out a negative COUNT leaves a `;` dateutil refuses, so the whole calendar goes. Never
-regenerate the goldens to make a test pass.
+2026-12-01; to 2027-12-20, 2027-12-05, 2028-04-04). `bad-zone`, `negcount`, `negcount-floating` and
+`no-start` each hold one bad line; the old shell lost those calendars whole, and their events were
+added to the recording when a bad line came to cost only itself. Never regenerate the goldens to
+make a test pass.

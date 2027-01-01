@@ -18,7 +18,6 @@ use super::moment_math::is_later;
 use super::moment_math::recurrence_ids;
 use super::moment_math::to_datetime;
 use super::rules::Rule;
-use super::rules::SeriesError;
 use super::rules::StartForm;
 use super::rules::rules_of;
 
@@ -35,7 +34,7 @@ pub(super) struct RuleSet {
 }
 
 impl RuleSet {
-    pub(super) fn new(core: &EventAdapter, reader: &TimeReader) -> Result<RuleSet, SeriesError> {
+    pub(super) fn new(core: &EventAdapter, reader: &TimeReader) -> RuleSet {
         let exdates: Vec<Moment> = reader
             .moments(core.component, "EXDATE")
             .into_iter()
@@ -70,8 +69,8 @@ impl RuleSet {
             StartForm::Floating
         };
         let (excluded_dates, excluded_ids) = exclusions(&exdates, zone.as_ref());
-        Ok(RuleSet {
-            rules: rules_of(core.component, &start, form)?,
+        RuleSet {
+            rules: rules_of(core.component, &start, form),
             rdates: rdates
                 .iter()
                 .map(|rdate| to_datetime(rdate, zone.as_ref()))
@@ -83,7 +82,7 @@ impl RuleSet {
             excluded_ids,
             replaced_lengths,
             sequence: core.sequence,
-        })
+        }
     }
 
     pub(super) fn starts_between(&self, from: &Moment, to: &Moment) -> Vec<Moment> {

@@ -54,7 +54,7 @@ fn seconds_between(later: &Zoned, earlier: &Zoned) -> f64 {
 }
 
 fn hours_and_minutes(moment: &Zoned) -> String {
-    moment.strftime("%H:%M").to_string()
+    moment.strftime(date_words::time()).to_string()
 }
 
 fn time_span(event: &Event) -> String {

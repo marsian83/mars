@@ -6,7 +6,6 @@ use jiff::Zoned;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use regex::Regex;
-use thiserror::Error;
 
 use super::ical;
 use super::ical::Component;
@@ -15,7 +14,6 @@ use super::ical::Zones;
 use super::series::EventAdapter;
 use super::series::Occurrence;
 use super::series::Series;
-use super::series::SeriesError;
 use super::series::TimeReader;
 use crate::util::py;
 
@@ -121,43 +119,37 @@ fn local(moment: &Moment, here: &TimeZone) -> Zoned {
     }
 }
 
-#[derive(Debug, Error)]
-enum EventsError {
-    #[error("no time zone {0:?}")]
-    NoTimeZone(String),
-    #[error("an event without a start")]
-    EventWithoutStart,
-    #[error("not a calendar")]
-    NotACalendar,
-    #[error(transparent)]
-    Series(#[from] SeriesError),
-}
-
-fn time_reader(calendar: &Component) -> Result<TimeReader, EventsError> {
-    let wr_timezone = match calendar.get("X-WR-TIMEZONE") {
-        Some(prop) => Some(
-            ical::zone_exact(&ical::text(&prop.value))
-                .ok_or_else(|| EventsError::NoTimeZone(prop.value.clone()))?,
-        ),
-        None => None,
-    };
-    Ok(TimeReader {
+fn time_reader(calendar: &Component) -> TimeReader {
+    let named = calendar
+        .get("X-WR-TIMEZONE")
+        .map(|prop| ical::text(&prop.value));
+    let wr_timezone = named.and_then(|name| {
+        let zone = ical::zone_exact(&name);
+        if zone.is_none() {
+            log::info!(
+                "calendar: no time zone {name:?}, so its times are read as they are written"
+            );
+        }
+        zone
+    });
+    TimeReader {
         zones: Zones::of(calendar),
         wr_timezone,
-    })
+    }
 }
 
 fn adapters_by_uid<'calendar>(
     calendar: &'calendar Component,
     reader: &TimeReader,
-) -> Result<Vec<Vec<EventAdapter<'calendar>>>, EventsError> {
+) -> Vec<Vec<EventAdapter<'calendar>>> {
     let mut vevents = Vec::new();
     calendar.walk("VEVENT", &mut vevents);
     let mut by_uid: Vec<Vec<EventAdapter>> = Vec::new();
     let mut position_of_uid: HashMap<String, usize> = HashMap::new();
     for (position, vevent) in vevents.into_iter().enumerate() {
         let Some(adapter) = EventAdapter::new(vevent, reader, position) else {
-            return Err(EventsError::EventWithoutStart);
+            log::info!("calendar: an event without a start, left out");
+            continue;
         };
         if let Some(&index) = position_of_uid.get(&adapter.uid) {
             by_uid[index].push(adapter);
@@ -166,7 +158,7 @@ fn adapters_by_uid<'calendar>(
             by_uid.push(vec![adapter]);
         }
     }
-    Ok(by_uid)
+    by_uid
 }
 
 struct Owner {
@@ -197,15 +189,9 @@ impl Owner {
     }
 }
 
-fn expand(
-    text: &str,
-    color: &str,
-    from: Date,
-    to: Date,
-    here: &TimeZone,
-) -> Result<Vec<Event>, EventsError> {
-    let calendar = ical::parse(text).ok_or(EventsError::NotACalendar)?;
-    let reader = time_reader(&calendar)?;
+fn expand(text: &str, color: &str, from: Date, to: Date, here: &TimeZone) -> Option<Vec<Event>> {
+    let calendar = ical::parse(text)?;
+    let reader = time_reader(&calendar);
     let owner = Owner {
         color: color.to_string(),
         me: format!(
@@ -215,8 +201,8 @@ fn expand(
     };
     let (from, to) = (Moment::Date(from), Moment::Date(to));
     let mut events = Vec::new();
-    for adapters in adapters_by_uid(&calendar, &reader)? {
-        let series = Series::new(&adapters, &reader)?;
+    for adapters in adapters_by_uid(&calendar, &reader) {
+        let series = Series::new(&adapters, &reader);
         events.extend(
             series
                 .between(&from, &to)
@@ -224,7 +210,7 @@ fn expand(
                 .filter_map(|occurrence| owner.event_of(occurrence, here)),
         );
     }
-    Ok(events)
+    Some(events)
 }
 
 #[must_use]
@@ -259,12 +245,9 @@ pub(super) fn gather(
         let Some(text) = &calendar.text else {
             continue;
         };
-        let events = match expand(text, &calendar.color, from, to, here) {
-            Ok(events) => events,
-            Err(error) => {
-                log::info!("calendar: unreadable: {error}");
-                continue;
-            }
+        let Some(events) = expand(text, &calendar.color, from, to, here) else {
+            log::info!("calendar: one of the links gave something that isn't a calendar");
+            continue;
         };
         for event in events {
             let last = event.last_day();
@@ -288,4 +271,70 @@ pub(super) fn gather(
         });
     }
     days
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn calendar(start: &str, rule: &str) -> CachedCalendar {
+        CachedCalendar {
+            text: Some(format!(
+                "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:one\nDTSTART:{start}\n{rule}\
+                 SUMMARY:One\nEND:VEVENT\nEND:VCALENDAR\n"
+            )),
+            color: "accent".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_calendar_with_a_value_that_is_not_ascii_leaves_the_others_readable() {
+        let calendars = [
+            calendar("€€12", ""),
+            calendar("20261116T€€", ""),
+            calendar("20261116T090000", "RRULE:FREQ=WEEKLY;BYDAY=€\n"),
+            calendar("20261116T090000", ""),
+        ];
+        let today: Date = "2026-11-16".parse().unwrap();
+        let days = gather(&calendars, today, &TimeZone::UTC);
+        assert_eq!(days.len(), 1);
+        assert_eq!(
+            days[&today].len(),
+            2,
+            "the unreadable rule's own day, and the last calendar"
+        );
+    }
+
+    fn days_of(calendar: CachedCalendar) -> Vec<String> {
+        let today: Date = "2026-11-16".parse().unwrap();
+        gather(&[calendar], today, &TimeZone::UTC)
+            .keys()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn a_rule_that_cannot_be_read_leaves_the_event_on_its_own_day() {
+        let weekly = |rest: &str| {
+            days_of(calendar(
+                "20261116T090000Z",
+                &format!("RRULE:FREQ=WEEKLY{rest}\n"),
+            ))
+        };
+        assert_eq!(weekly(";UNTIL=soon"), ["2026-11-16"]);
+        assert_eq!(weekly(";BYDAY=XX"), ["2026-11-16"]);
+        assert_eq!(weekly(";COUNT=-3;UNTIL=20261123T090000Z").len(), 2);
+    }
+
+    #[test]
+    fn an_event_without_a_start_costs_only_itself() {
+        let text = "BEGIN:VCALENDAR\nVERSION:2.0\nX-WR-TIMEZONE:Not/AZone\nBEGIN:VEVENT\n\
+                    UID:none\nSUMMARY:None\nEND:VEVENT\nBEGIN:VEVENT\nUID:one\n\
+                    DTSTART:20261116T090000Z\nSUMMARY:One\nEND:VEVENT\nEND:VCALENDAR\n";
+        let calendar = CachedCalendar {
+            text: Some(text.to_string()),
+            color: "accent".to_string(),
+        };
+        assert_eq!(days_of(calendar), ["2026-11-16"]);
+    }
 }

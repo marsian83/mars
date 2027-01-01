@@ -183,7 +183,7 @@ Popover {
         }
         const was = selected
         showMonth(year, month, 0)
-        if (was !== "" && Math.abs(parse(today) - parse(was)) <= 86400000)
+        if ([addDays(today, -1), today, addDays(today, 1)].includes(was))
             select(today, 0)
     }
 

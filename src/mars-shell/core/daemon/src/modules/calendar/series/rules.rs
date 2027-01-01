@@ -70,7 +70,7 @@ impl StartForm {
 fn negative_count() -> &'static Regex {
     static NEGATIVE_COUNT: OnceLock<Regex> = OnceLock::new();
     NEGATIVE_COUNT.get_or_init(|| {
-        Regex::new(r"COUNT=-\d+;?").expect("the negative COUNT pattern is a valid regex")
+        Regex::new(r";COUNT=-\d+").expect("the negative COUNT pattern is a valid regex")
     })
 }
 
@@ -126,24 +126,14 @@ fn until_in(rule_text: &str) -> Option<Moment> {
 }
 
 #[derive(Debug, Error)]
-pub(crate) enum SeriesError {
+enum RuleError {
     #[error("RRULE UNTIL values must be specified in UTC when DTSTART is timezone-aware")]
     UntilNotUtc,
-    #[error("UNTIL parameter is missing")]
-    UntilMissing,
-    #[error("UNTIL parameter has a bad format")]
-    UntilBadFormat,
     #[error(transparent)]
     Rule(#[from] RruleError),
 }
 
-impl SeriesError {
-    fn is_not_built(&self) -> bool {
-        matches!(self, SeriesError::Rule(error) if error.is_not_built())
-    }
-}
-
-fn rule_with_start(rule_text: &str, start: DateTime, form: StartForm) -> Result<Rule, SeriesError> {
+fn rule_with_start(rule_text: &str, start: DateTime, form: StartForm) -> Result<Rule, RuleError> {
     let rule_text = negative_count().replace_all(rule_text, "").to_string();
     let until = until_in(&rule_text);
     let mismatch = match &until {
@@ -152,7 +142,7 @@ fn rule_with_start(rule_text: &str, start: DateTime, form: StartForm) -> Result<
         None => false,
     };
     if mismatch {
-        return Err(SeriesError::UntilNotUtc);
+        return Err(RuleError::UntilNotUtc);
     }
     Ok(Rule {
         rule: rrule::parse(&rule_text, start)?,
@@ -160,12 +150,10 @@ fn rule_with_start(rule_text: &str, start: DateTime, form: StartForm) -> Result<
     })
 }
 
-fn with_until_repaired(rule_text: &str, form: StartForm) -> Result<String, SeriesError> {
-    let Some((before, after)) = rule_text.split_once(";UNTIL=") else {
-        return Err(SeriesError::UntilMissing);
-    };
+fn with_until_repaired(rule_text: &str, form: StartForm) -> Option<String> {
+    let (before, after) = rule_text.split_once(";UNTIL=")?;
     if after.contains(";UNTIL=") {
-        return Err(SeriesError::UntilMissing);
+        return None;
     }
     let until_end = after.find(';').unwrap_or(after.len());
     let mut until: Vec<char> = after[..until_end].chars().collect();
@@ -179,44 +167,38 @@ fn with_until_repaired(rule_text: &str, form: StartForm) -> Result<String, Serie
                 until.extend("T000000".chars());
             }
             if until.len() != LOCAL_DATE_TIME_LENGTH {
-                return Err(SeriesError::UntilBadFormat);
+                return None;
             }
             until.push('Z');
         }
     }
     let until: String = until.into_iter().collect();
-    Ok(format!("{before}{};UNTIL={until}", &after[until_end..]))
+    Some(format!("{before}{};UNTIL={until}", &after[until_end..]))
 }
 
-pub(super) fn rules_of(
-    component: &Component,
-    start: &Moment,
-    form: StartForm,
-) -> Result<Vec<Rule>, SeriesError> {
+pub(super) fn rules_of(component: &Component, start: &Moment, form: StartForm) -> Vec<Rule> {
     let mut texts: Vec<String> = component
         .all("RRULE")
         .map(|prop| canonical_rule(&prop.value))
         .collect();
     texts.sort();
     texts.dedup();
-    let mut rules = Vec::new();
-    for text in texts {
-        let error = match rule_with_start(&text, start.wall(), form) {
-            Ok(rule) => {
-                rules.push(rule);
-                continue;
+    texts
+        .iter()
+        .filter_map(|text| match rule_of(text, start.wall(), form) {
+            Ok(rule) => Some(rule),
+            Err(error) => {
+                log::info!("calendar: a repeat this can't read, left out: {error}");
+                None
             }
-            Err(error) => error,
-        };
-        if error.is_not_built() {
-            log::info!("calendar: a repeat this can't expand yet, left out: {error}");
-            continue;
-        }
-        match rule_with_start(&with_until_repaired(&text, form)?, start.wall(), form) {
-            Ok(rule) => rules.push(rule),
-            Err(error) if error.is_not_built() => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(rules)
+        })
+        .collect()
+}
+
+fn rule_of(text: &str, start: DateTime, form: StartForm) -> Result<Rule, RuleError> {
+    rule_with_start(text, start, form).or_else(|error| {
+        with_until_repaired(text, form)
+            .and_then(|repaired| rule_with_start(&repaired, start, form).ok())
+            .ok_or(error)
+    })
 }

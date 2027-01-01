@@ -32,13 +32,6 @@ pub(crate) enum RruleError {
     NotBuilt(String),
 }
 
-impl RruleError {
-    #[must_use]
-    pub(crate) fn is_not_built(&self) -> bool {
-        matches!(self, RruleError::NotBuilt(_))
-    }
-}
-
 fn weekday_number(name: &str) -> Option<i8> {
     Some(match name {
         "MO" => 0,
@@ -195,7 +188,9 @@ fn freq(value: &str) -> Result<Freq, RruleError> {
 
 fn byday(text: &str) -> Result<(i8, Option<i32>), RruleError> {
     let text = text.trim().to_ascii_uppercase();
-    let (nth, name) = text.split_at(text.len().saturating_sub(2));
+    let (nth, name) = text
+        .split_at_checked(text.len().saturating_sub(2))
+        .ok_or_else(|| RruleError::BadByday(text.clone()))?;
     let weekday = weekday_number(name).ok_or_else(|| RruleError::BadByday(text.clone()))?;
     let nth = if nth.is_empty() || nth == "+" {
         None
