@@ -11,6 +11,7 @@
 //    wouldn't know, nor write it again for the site.
 
 import { askHyprland, isOnHyprland } from "resource://mars/hyprland.sys.mjs";
+import { isWebPage, pageClicked } from "resource://mars/menus.sys.mjs";
 import { showToast } from "resource://mars/toasts.sys.mjs";
 import { inEveryWindow } from "resource://mars/windows.sys.mjs";
 import { offerInstalling } from "resource://mars/features/web-app-offer.sys.mjs";
@@ -44,7 +45,6 @@ const asked = new WeakMap();
 const offers = new WeakMap();
 
 const isApp = window => TaskbarTabsUtils.isTaskbarTabWindow(window);
-const canBeApp = address => /^https?$/.test(address?.scheme ?? "");
 
 function windowOf(id) {
   return [...Services.wm.getEnumerator("navigator:browser")].find(
@@ -116,13 +116,7 @@ function tabFor(popup) {
     const tab = window.TabContextMenu.contextTab;
     return tab?.multiselected ? null : tab;
   }
-  const menu = window.gContextMenu;
-  const isOnPageItself =
-    menu?.shouldDisplay &&
-    !(menu.onLink || menu.onImage || menu.onVideo || menu.onAudio || menu.onEditable) &&
-    !menu.isTextSelected &&
-    !menu.inFrame;
-  return isOnPageItself ? window.gBrowser.getTabForBrowser(menu.browser) : null;
+  return pageClicked(window);
 }
 
 function showItem(event) {
@@ -130,7 +124,7 @@ function showItem(event) {
   if (event.target === popup) {
     const tab = tabFor(popup);
     asked.set(popup, tab);
-    popup.querySelector(`.${ITEM}`).hidden = !canBeApp(tab?.linkedBrowser.currentURI);
+    popup.querySelector(`.${ITEM}`).hidden = !isWebPage(tab?.linkedBrowser.currentURI);
   }
 }
 
