@@ -2,9 +2,24 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 static MONTH_FIRST: AtomicBool = AtomicBool::new(false);
+static HOURS24: AtomicBool = AtomicBool::new(true);
 
 pub fn write_month_first(month_first: bool) {
     MONTH_FIRST.store(month_first, Ordering::Relaxed);
+}
+
+pub fn write_hours24(hours24: bool) {
+    HOURS24.store(hours24, Ordering::Relaxed);
+}
+
+#[must_use]
+pub fn time() -> &'static str {
+    time_in(HOURS24.load(Ordering::Relaxed))
+}
+
+#[must_use]
+pub fn time_in(hours24: bool) -> &'static str {
+    if hours24 { "%H:%M" } else { "%-I:%M %p" }
 }
 
 fn ordered(day_first: &'static str, month_first: &'static str) -> &'static str {

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::client::ClientId;
 use super::hub_handle::Hub;
-use crate::mailbox::{CAPACITY, Caller, Cmd, CmdError, Delivery, Reply};
+use crate::mailbox::{CAPACITY, Caller, Cmd, CmdError, Delivery, Refused, Reply};
 
 impl Hub {
     pub fn route(&self, client: ClientId, id: Option<String>, verb: String, args: Value) {
@@ -42,20 +42,16 @@ impl Hub {
 
     #[expect(
         clippy::must_use_candidate,
-        reason = "only some callers act on whether the module is there"
+        reason = "only some callers act on whether the module took the command"
     )]
     pub fn tell(&self, module: &str, verb: &str, args: Value) -> bool {
-        if self.mailbox(module).is_none() {
-            return false;
-        }
         let cmd = Cmd {
             verb: verb.to_string(),
             args,
             from: Caller::CORE,
             reply: Reply::none(),
         };
-        self.deliver(module, cmd, Delivery::InOrder);
-        true
+        self.deliver(module, cmd, Delivery::InOrder)
     }
 
     #[must_use]
@@ -112,25 +108,29 @@ impl Hub {
         self.deliver(module, cmd, Delivery::InOrder);
     }
 
-    fn deliver(&self, module: &str, cmd: Cmd, delivery: Delivery) {
+    fn deliver(&self, module: &str, cmd: Cmd, delivery: Delivery) -> bool {
         let Some(mailbox) = self.mailbox(module) else {
             let verb = &cmd.verb;
-            return cmd.reply.err(
-                CmdError::unknown(format!("no command {verb}")).with_detail(json!({"do": verb})),
-            );
+            let error =
+                CmdError::unknown(format!("no command {verb}")).with_detail(json!({"do": verb}));
+            cmd.reply.err(error);
+            return false;
         };
-        if !mailbox.is_running() {
-            return cmd
-                .reply
-                .err(CmdError::unavailable(format!("{module} is restarting")));
-        }
         crate::cmdlog::log(&cmd);
-        if let Err(cmd) = mailbox.push(cmd, delivery) {
-            cmd.reply.err(CmdError::new(
-                "busy",
-                format!("{module} has {CAPACITY} commands waiting"),
-            ));
-        }
+        let (cmd, error) = match mailbox.push(cmd, delivery) {
+            Ok(()) => return true,
+            Err(Refused::Closed(cmd)) => {
+                let error = CmdError::unavailable(format!("{module} is restarting"));
+                (cmd, error)
+            }
+            Err(Refused::Full(cmd)) => {
+                let error =
+                    CmdError::new("busy", format!("{module} has {CAPACITY} commands waiting"));
+                (cmd, error)
+            }
+        };
+        cmd.reply.err(error);
+        false
     }
 }
 
@@ -139,5 +139,30 @@ fn owner_of(verb: &str) -> &str {
         "ui" | "prompt" | "core" => "core",
         "hotspot" => "wifi",
         module => module,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hub::hub_declaring;
+
+    #[test]
+    fn telling_is_true_only_when_the_module_took_the_command() {
+        let (hub, notify) = hub_declaring("notify");
+        let told = || hub.tell("notify", "notify.count", json!({}));
+        for _ in 0..CAPACITY {
+            assert!(told());
+        }
+        assert!(!told());
+        assert_eq!(notify.drain().len(), CAPACITY);
+
+        assert!(told());
+        assert_eq!(notify.close().len(), 1);
+        assert!(!told());
+        assert!(notify.drain().is_empty());
+        notify.open();
+        assert!(told());
+        assert!(!hub.tell("osd", "osd.show", json!({})));
     }
 }

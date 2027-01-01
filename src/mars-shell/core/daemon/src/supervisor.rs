@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use tokio::task::JoinError;
 
 use crate::hub::ModuleStatus;
-use crate::mailbox::{CmdError, Mailbox};
+use crate::mailbox::{Cmd, CmdError};
 use crate::module::{Ctx, Host, Module};
 use crate::stall;
 
@@ -27,13 +27,12 @@ pub(super) fn start(module: Arc<dyn Module>, host: Arc<Host>) {
         let mut restarts = 0_u32;
         loop {
             let ctx = Ctx::new(id, &host, Arc::clone(&mail));
-            mail.set_running(true);
+            mail.open();
             hub.module_status(id, running, restarts, None);
             hub.reopen(id);
             let began = Instant::now();
             let ended = stall::spawn(id, module.run(ctx)).await;
-            mail.set_running(false);
-            answer_waiting_unavailable(id, &mail);
+            answer_unavailable(id, mail.close());
             hub.prompts_drop_owned_by(id);
             let error = match ended {
                 Ok(Ok(())) => {
@@ -60,8 +59,8 @@ pub(super) fn start(module: Arc<dyn Module>, host: Arc<Host>) {
     });
 }
 
-fn answer_waiting_unavailable(id: &str, mail: &Mailbox) {
-    for cmd in mail.drain() {
+fn answer_unavailable(id: &str, waiting: Vec<Cmd>) {
+    for cmd in waiting {
         cmd.reply
             .err(CmdError::unavailable(format!("{id} is restarting")));
     }

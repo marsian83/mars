@@ -27,7 +27,7 @@ Exec doesn't parse as `g_shell_parse_argv` would).
   `LANGUAGE`, else `LC_ALL`, `LC_MESSAGES`, `LANG`, each with its variants
   (`de_DE.UTF-8` → `de_DE.UTF-8`, `de_DE`, `de.UTF-8`, `de`), then `C`.
 - The icon is `GIcon.to_string()`: a path as is, a theme name without `.png`/`.xpm`/`.svg`.
-- `executable` is `get_executable()`: Exec's first space-separated word.
+- `executable` is Exec's first shell word (`get_executable()` would leave its quotes on).
 
 ### App identity (`installed_apps`, `AppIndex`)
 
@@ -340,7 +340,7 @@ then reach its own picker, not the live shell's, and nothing depends on portals.
 
 ## Clipboard (clipboard.rs)
 
-`copy_text`, `copy_secret` (`--sensitive`: clipboard history skips it) and `copy_bytes` feed `wl-copy` on stdin without `LD_PRELOAD`, with a 20 s limit.
+`copy_text`, `copy_secret` (`--sensitive`: clipboard history skips it) and `copy_bytes` feed `wl-copy` on stdin (an argument holds less than 128 KiB) without `LD_PRELOAD`, with a 20 s limit.
 
 ## Sysfs (sysfs.rs)
 
@@ -409,7 +409,7 @@ Activity, the idle levels and power's hold guard.
 - `same_item`: dev, inode and birth time (ext4 and tmpfs give a freed inode number to the next
   new item). `unchanged`: also size and mtime; ctime is left out because a rename or chmod
   moves it. `untouched`: also ctime (delete for good of what a job made; nothing renames those
-  entries after they are read).
+  entries after they are read). `ItemId::is_surely` says no where the drive keeps no birth time.
 - `Display` names what `unchanged` compares (unpack copy folders). No `PartialEq`: ask one of
   the three.
 

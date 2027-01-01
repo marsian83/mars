@@ -632,9 +632,7 @@ fn options() -> Options {
 fn declared(hub: &Hub, id: &'static str, topics: Vec<(String, Kind)>) -> Arc<Mailbox> {
     let module: Arc<dyn Module> = Arc::new(Declared { id, topics });
     hub.declare_module(&module);
-    let mailbox = hub.mailbox(id).unwrap();
-    mailbox.set_running(true);
-    mailbox
+    hub.mailbox(id).unwrap()
 }
 
 fn hub_with_devices() -> Hub {

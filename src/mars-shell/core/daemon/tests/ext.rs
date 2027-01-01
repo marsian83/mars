@@ -13,6 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 use common::Core;
+use common::TempFolder;
 use common::eventually;
 use common::snap;
 use mars_core_proto::Role;
@@ -53,6 +54,7 @@ struct Folders {
     prefix: PathBuf,
     runtime: PathBuf,
     config: PathBuf,
+    _root: TempFolder,
 }
 
 impl Folders {
@@ -62,8 +64,7 @@ impl Folders {
 }
 
 fn folders(name: &str) -> Folders {
-    let root = std::env::temp_dir().join(format!("mars-core-ext-{}-{name}", std::process::id()));
-    common::remove_dir_if_present(&root);
+    let root = TempFolder::new(&format!("ext-{name}"));
     let extension = root.join("prefix/share/mars/extensions/probe");
     fs::create_dir_all(&extension).unwrap();
     fs::write(extension.join("manifest.toml"), MANIFEST).unwrap();
@@ -73,6 +74,7 @@ fn folders(name: &str) -> Folders {
         prefix: root.join("prefix"),
         runtime,
         config: root.join("config"),
+        _root: root,
     }
 }
 

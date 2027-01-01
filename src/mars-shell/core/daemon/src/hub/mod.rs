@@ -4,6 +4,8 @@ mod clients;
 mod commands;
 mod follower;
 mod held_ui_event;
+#[cfg(any(test, feature = "test-fixtures"))]
+mod hub_declaring;
 mod hub_handle;
 mod inner;
 mod line;
@@ -20,6 +22,8 @@ mod topic;
 pub use build_id::build_id;
 pub use client::ClientId;
 pub use follower::Follower;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use hub_declaring::hub_declaring;
 pub use hub_handle::Hub;
 pub use inner::Shown;
 pub use line::line;

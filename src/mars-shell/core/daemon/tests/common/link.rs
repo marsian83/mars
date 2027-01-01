@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use tokio::sync::Notify;
 use zbus::fdo;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{SerializeDict, Type};
@@ -68,6 +69,7 @@ pub struct State {
     pub waiting: bool,
     pub app: bool,
     pub setup: Option<SetupReport>,
+    pub setup_answers_on: Option<Arc<Notify>>,
     pub group: (String, String),
     pub pointers: Vec<PointerRow>,
     pub screens: Vec<(String, ScreenRow)>,
@@ -134,13 +136,19 @@ pub struct SetupReport {
 
 #[zbus::interface(name = "org.mars.Link1")]
 impl LinkIface {
-    fn start_setup(&self) -> fdo::Result<String> {
-        let mut state = self.state.lock().unwrap();
-        state.calls.push("StartSetup".into());
-        if !state.app {
-            return Err(fdo::Error::Failed(NO_APP.into()));
+    async fn start_setup(&self) -> fdo::Result<String> {
+        let answers_on = {
+            let mut state = self.state.lock().unwrap();
+            state.calls.push("StartSetup".into());
+            if !state.app {
+                return Err(fdo::Error::Failed(NO_APP.into()));
+            }
+            state.setup_answers_on.take()
+        };
+        if let Some(answers_on) = answers_on {
+            answers_on.notified().await;
         }
-        state.open = true;
+        self.state.lock().unwrap().open = true;
         Ok(CODE.into())
     }
 

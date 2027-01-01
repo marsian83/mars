@@ -1,6 +1,5 @@
-use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use mars_core_proto::Kind;
@@ -15,7 +14,6 @@ use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::{now_s, py, sleep_until};
 
 const TICK: Duration = Duration::from_secs(1);
-const DEFAULT_DIR: &str = "/tmp";
 
 pub struct Record;
 
@@ -30,9 +28,7 @@ impl Module for Record {
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
         Box::pin(async move {
-            let dir = env::var_os("MARS_RECORD_DIR")
-                .filter(|value| !value.is_empty())
-                .map_or_else(|| PathBuf::from(DEFAULT_DIR), PathBuf::from);
+            let dir = mars_core_proto::paths::runtime_dir();
             let mut since = read_since(&dir);
             ctx.state("record", view(since, now_s()));
             let mut tick = ticking(since).then(|| Instant::now() + TICK);
@@ -125,6 +121,8 @@ fn seconds(since: Option<f64>, now: f64) -> i64 {
 
 #[cfg(test)]
 mod goldens {
+    use std::env;
+    use std::path::PathBuf;
     use std::process::Command;
 
     use super::*;

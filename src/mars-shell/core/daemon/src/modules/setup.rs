@@ -42,7 +42,7 @@ impl Module for Setup {
                         if let Some(at) = command(&ctx, &mut sheet, cmd) {
                             hide_at = Some(at);
                         }
-                        if !sheet.up {
+                        if !sheet.hides_itself() {
                             hide_at = None;
                         }
                     }
@@ -162,6 +162,11 @@ impl Sheet {
     #[must_use]
     fn ticking(&self) -> bool {
         self.state == RunState::Running && self.up
+    }
+
+    #[must_use]
+    fn hides_itself(&self) -> bool {
+        self.up && self.state == RunState::Done
     }
 
     fn tick(&mut self, now: f64) {
@@ -292,6 +297,14 @@ mod goldens {
     }
 
     impl Replay {
+        fn new(now: f64) -> Replay {
+            Replay {
+                sheet: Sheet::new(now),
+                hide_pending: false,
+                now,
+            }
+        }
+
         fn event(&mut self, event: &[Value]) -> Vec<Value> {
             let word = |i: usize| event[i].as_str().unwrap_or_default().to_string();
             let mut notes = Vec::new();
@@ -318,7 +331,7 @@ mod goldens {
                 }
                 _ => {}
             }
-            if !self.sheet.up {
+            if !self.sheet.hides_itself() {
                 self.hide_pending = false;
             }
             notes
@@ -352,19 +365,13 @@ mod goldens {
         reason = "the replayed clock adds the same steps the recorder added"
     )]
     fn runs_of_setup_sh() {
-        let mut replay = Replay {
-            sheet: Sheet::new(0.0),
-            hide_pending: false,
-            now: 0.0,
-        };
+        let mut replay = Replay::new(0.0);
         let mut n = 0;
         for line in GOLDENS.lines() {
             let case: Value = serde_json::from_str(line).unwrap();
             let mut notes = Vec::new();
             if case.get("run").is_some() {
-                replay.now = case["now"].as_f64().unwrap();
-                replay.sheet = Sheet::new(replay.now);
-                replay.hide_pending = false;
+                replay = Replay::new(case["now"].as_f64().unwrap());
             } else {
                 notes = replay.event(case["event"].as_array().unwrap());
                 assert_eq!(replay.now, case["now"].as_f64().unwrap());
@@ -379,5 +386,18 @@ mod goldens {
             n += 1;
         }
         assert!(n > 700, "{n}");
+    }
+
+    #[test]
+    fn a_step_right_after_the_end_keeps_the_sheet_up() {
+        let mut replay = Replay::new(0.0);
+        for event in [
+            json!(["msg", "done", "1"]),
+            json!(["msg", "step", "1", "Checking"]),
+            json!(["fire"]),
+        ] {
+            replay.event(event.as_array().unwrap());
+        }
+        assert!(replay.sheet.up);
     }
 }

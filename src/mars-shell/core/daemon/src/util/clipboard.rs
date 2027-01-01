@@ -7,6 +7,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 const WL_COPY: &str = "wl-copy";
+const TEXT_MIME: &str = "text/plain";
 const GIVE_UP_AFTER: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Error)]
@@ -18,15 +19,13 @@ pub enum CopyError {
 }
 
 pub async fn copy_text(text: &str) -> Result<(), CopyError> {
-    let mut command = Command::new(WL_COPY);
-    command.args(["--", text]);
-    finish(command, None).await
+    copy_bytes(Some(TEXT_MIME), text.as_bytes()).await
 }
 
 pub async fn copy_secret(text: &str) -> Result<(), CopyError> {
     let mut command = Command::new(WL_COPY);
     command.arg("--sensitive");
-    finish(command, Some(text.as_bytes())).await
+    finish(command, text.as_bytes()).await
 }
 
 pub async fn copy_bytes(mime: Option<&str>, bytes: &[u8]) -> Result<(), CopyError> {
@@ -34,25 +33,24 @@ pub async fn copy_bytes(mime: Option<&str>, bytes: &[u8]) -> Result<(), CopyErro
     if let Some(mime) = mime {
         command.args(["--type", mime]);
     }
-    finish(command, Some(bytes)).await
+    finish(command, bytes).await
 }
 
-async fn finish(mut command: Command, input: Option<&[u8]>) -> Result<(), CopyError> {
+async fn finish(mut command: Command, input: &[u8]) -> Result<(), CopyError> {
     let mut child = command
         .env_remove("LD_PRELOAD")
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()?;
-    if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
-        stdin.write_all(bytes).await?;
-    }
-    let status = tokio::time::timeout(GIVE_UP_AFTER, child.wait())
+    let copied = async {
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(input).await?;
+        }
+        child.wait().await
+    };
+    let status = tokio::time::timeout(GIVE_UP_AFTER, copied)
         .await
         .map_err(|_| CopyError::Failed)??;
     if status.success() {

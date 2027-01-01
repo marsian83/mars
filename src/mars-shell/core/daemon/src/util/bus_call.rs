@@ -17,6 +17,7 @@ const DENIED: [&str; 4] = [
     "PermissionDenied",
     "NotAuthorized",
 ];
+const NOT_RUNNING: [&str; 2] = ["ServiceUnknown", "NameHasNoOwner"];
 
 #[derive(Debug, Error)]
 pub enum CallError {
@@ -50,6 +51,11 @@ impl CallError {
             self,
             CallError::NotPermitted | CallError::PasswordNotEntered
         ) || DENIED.contains(&self.short_name())
+    }
+
+    #[must_use]
+    pub fn is_not_running(&self) -> bool {
+        NOT_RUNNING.contains(&self.short_name())
     }
 }
 

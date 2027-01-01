@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::future::{self, Future};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -269,24 +268,35 @@ struct Queued {
     cmd: Cmd,
 }
 
+struct Queue {
+    open: bool,
+    waiting: VecDeque<Queued>,
+}
+
+pub enum Refused {
+    Closed(Cmd),
+    Full(Cmd),
+}
+
 pub struct Mailbox {
-    queue: Mutex<VecDeque<Queued>>,
+    queue: Mutex<Queue>,
     wake: Notify,
-    running: AtomicBool,
     module: Arc<dyn Module>,
 }
 
 impl Mailbox {
     pub fn new(module: Arc<dyn Module>) -> Arc<Mailbox> {
         Arc::new(Mailbox {
-            queue: Mutex::new(VecDeque::new()),
+            queue: Mutex::new(Queue {
+                open: true,
+                waiting: VecDeque::new(),
+            }),
             wake: Notify::new(),
-            running: AtomicBool::new(false),
             module,
         })
     }
 
-    pub fn push(&self, cmd: Cmd, delivery: Delivery) -> Result<(), Cmd> {
+    pub fn push(&self, cmd: Cmd, delivery: Delivery) -> Result<(), Refused> {
         if let Some(after) = self.module.timeout(&cmd.verb) {
             cmd.reply.arm(after);
         }
@@ -294,25 +304,29 @@ impl Mailbox {
             .then(|| self.module.latest_key(&cmd.verb, &cmd.args))
             .flatten();
         let mut queue = lock(&self.queue);
+        if !queue.open {
+            return Err(Refused::Closed(cmd));
+        }
         if let Some(key) = &latest_key
             && let Some(earlier) = queue
+                .waiting
                 .iter_mut()
                 .find(|queued| queued.latest_key.as_ref() == Some(key))
         {
             earlier.cmd = cmd;
             return Ok(());
         }
-        if queue.len() >= CAPACITY {
-            return Err(cmd);
+        if queue.waiting.len() >= CAPACITY {
+            return Err(Refused::Full(cmd));
         }
-        queue.push_back(Queued { latest_key, cmd });
+        queue.waiting.push_back(Queued { latest_key, cmd });
         drop(queue);
         self.wake.notify_one();
         Ok(())
     }
 
     pub fn push_internal(&self, cmd: Cmd) {
-        lock(&self.queue).push_back(Queued {
+        lock(&self.queue).waiting.push_back(Queued {
             latest_key: None,
             cmd,
         });
@@ -321,25 +335,29 @@ impl Mailbox {
 
     pub async fn recv(&self) -> Cmd {
         loop {
-            if let Some(queued) = lock(&self.queue).pop_front() {
+            if let Some(queued) = lock(&self.queue).waiting.pop_front() {
                 return queued.cmd;
             }
             self.wake.notified().await;
         }
     }
 
+    pub fn open(&self) {
+        lock(&self.queue).open = true;
+    }
+
+    pub fn close(&self) -> Vec<Cmd> {
+        let mut queue = lock(&self.queue);
+        queue.open = false;
+        taken(&mut queue)
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn drain(&self) -> Vec<Cmd> {
-        lock(&self.queue)
-            .drain(..)
-            .map(|queued| queued.cmd)
-            .collect()
+        taken(&mut lock(&self.queue))
     }
+}
 
-    pub fn set_running(&self, on: bool) {
-        self.running.store(on, Ordering::Relaxed);
-    }
-
-    pub fn is_running(&self) -> bool {
-        self.running.load(Ordering::Relaxed)
-    }
+fn taken(queue: &mut Queue) -> Vec<Cmd> {
+    queue.waiting.drain(..).map(|queued| queued.cmd).collect()
 }

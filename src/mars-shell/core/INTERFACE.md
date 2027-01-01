@@ -119,7 +119,7 @@ Details:
 - Times: wall clock as `ts` = integer ms since the epoch; durations as float seconds.
 - Paths are strings in one encoding (`util/wire_path.rs`). The modules that carry file paths
   use it everywhere (commands, replies, rows, topic segments, helper calls, journal): `files`
-  (picker and portal answers included), `fileops`, `trash`, `explorer` (FileManager1) and `spawn.cmd`'s `folder`. Other
+  (picker and portal answers included), `fileops`, `trash`, `props` (`link_target` is text to show), `explorer` (FileManager1) and `spawn.cmd`'s `folder`. Other
   modules' paths (settings, theme, camera, ...) are plain UTF-8 text. A path that is valid UTF-8 is itself; any other is a
   NUL (`\u0000`, which no path holds) then its bytes, `%` and each byte of a broken UTF-8
   sequence written `%XX` (`/a/caf\xe9 %.txt` → `"\u0000/a/caf%E9 %25.txt"`). Core accepts any
@@ -1283,7 +1283,7 @@ Glyphs are sent as Nerd Font code points.
   - `link.cancel {}`: closes the pairing this core opened (`pairing` null), also one whose code
     is still being made or one that ended, and the setup network this core opened; nothing
     when none is open. Core does the same when `settings.window` turns open or closed. `link.pair` on an ended pairing opens a new code
-    (after a "paired" end, only once core's own close of the old window is done).
+    (only once core's own close of an earlier window is done).
   - `link.setup {}`: opens the setup network (the service's `StartSetup`) and, unless one is
     open already, a pairing beside it: the page on the phone links to that pairing's code, and
     the device that pairs from it shows up as `pairing.asking` like any other. Answers once
@@ -1530,7 +1530,7 @@ names compare case-insensitively with digit runs as numbers ("IMG_2" before "IMG
   segment as in `files.folder`): the 1,000 rows at most whose names match QUERY closest, folders first then by
   modified, those in caches (`node_modules`, a folder with `CACHEDIR.TAG`) after all others. Core walks PATH's tree once and answers every query on it from the names: local disks
   only (no network share, removable drive or `/proc` below PATH), no symlinked folders followed,
-  no hidden folders unless hidden files are shown. Rows join as list diffs while it walks; a last
+  no hidden folders unless hidden files are shown (`files.hidden` searches the open topics again). Rows join as list diffs while it walks; a last
   `{id: "", walking: true}` row says it is still walking, `{id: "", capped: true}` that it stopped
   when the names took an eighth of the free memory (1 GiB at most), `{id: "", closest: 1000}` that more names matched than the rows it has. `files.search/FILTER/PATH`, with no query, starts the walk ahead of the
   first letter and has no rows. The walk stops 2 s after the last search topic is dropped. QUERY
@@ -1713,7 +1713,7 @@ comes from.
 - State `activity {summary, energy, groups, kept_busy}`:
   - `summary`: `cpu {model, cores, threads, percent}`, `memory {total_bytes, used_bytes}`
     (used = total - available), `gpu {name, busy_percent, memory_bytes}`, `npu {name}?`,
-    `disk {model, total_bytes, used_bytes}` (the root filesystem; used = total - what a person can still fill,
+    `disk {total_bytes, used_bytes}` (the root filesystem; used = total - what a person can still fill,
     so what the disk keeps back counts as used, as in About), `battery {percent,
     health_percent, cycles, charging}?`, `screen {name, width, height, refresh_hz}?` (the
     built-in panel, else the first). `percent` and `busy_percent` are of the whole machine.
@@ -1758,7 +1758,8 @@ comes from.
     its slice or runs its `start` commands, and idles its core modules. Turning on also turns on
     the features it requires. Turning off a feature others require is `required` with
     `detail.dependents` unless `with_dependents`; then those go off first. `bad_request` for a
-    feature without a switch, `not_found` for one not in the catalog.
+    feature without a switch, `not_found` for one not in the catalog, `unavailable` for turning
+    on an account of a feature that is off.
     An extension's id is `ext.switch` (3.25i) and answers as that does; requires and
     dependents don't apply.
   - `activity.quit {id}` → `{closed: n}`: closes each window of the app through Hyprland.
@@ -2095,7 +2096,8 @@ its own Devices section.
 ```
 UDisks rows: `id` is the block device's name (`sdb1`); `name` is the label, else vendor and
 model, else "N GB drive"; `path` is the first mount point; `free` comes from the file system
-for mounted drives (null until known); `busy` is true while a free-space probe is stuck past
+for mounted drives (null until known), read again when a drive changes and when a file job
+(3.1s) ends; `busy` is true while a free-space probe is stuck past
 2 s. Locked LUKS partitions show with `locked` and every `can` false. System partitions
 (root, `/boot`, swap, EFI, recovery) never show. Share rows: `id` is the gvfs mount name,
 `path` its folder under `$XDG_RUNTIME_DIR/gvfs`, `can.unmount` means `drives.disconnect`;
@@ -2244,7 +2246,7 @@ source of kind text, MIME, item count and image size; this adds what it doesn't.
   link_target: s|null, mount: {top, fs, read_only}|null, free: bytes|null (local mounts only),
   mine: b, groups: [{gid, name}]}`. A path that can't be read answers `{path, error:
   not_found|denied|failed, message}`. Answered within 3 s or `unavailable`.
-- State `props.size/PATHS` (`PATHS` = absolute paths joined by NUL, one encoded segment): `{bytes,
+- State `props.size/PATHS` (`PATHS` = absolute paths joined by NUL, one encoded segment; the NUL that starts a path that isn't UTF-8 stays, so two NULs meet before it): `{bytes,
   on_disk, files, folders, unreadable, other_mounts, done, stalled}` every 250 ms while walking
   and at the end. Hard links count once, links count as themselves, other mounts are not
   entered. Unfollowing stops the walk; a finished result is kept 30 s.
@@ -2296,7 +2298,7 @@ the ui, given back in the row.
  fraction: 0..1|null, rate: bytes/s|null, eta: s|null, waits_for: job|null,
  ask: null|{kind: clashes, count, msg}, actions: [verb], outcome: [s],
  problems: [{path, code, msg}] (first 50),
- problems_more, left_in_both: [s], undo: token|null, forever: token|null, trashless,
+ problems_more, left_in_both: [s] (first 50), undo: token|null, forever: token|null, trashless,
  started: ts, ended: ts|null}
 ```
 - `forever` and `trashless`: see `fileops.undo` (what couldn't go to the Trash).
@@ -2360,7 +2362,8 @@ unless that job is `asking`), one row per clash, in scan order:
   link that leads off the drive; the item stays in the Trash), `unavailable` (empty: a trash
   on a FUSE, network or read-only mount whose drive didn't answer in 2 s, left as it is),
   `no_space` and `read_only` (these two end the job `failed`).
-- `left_in_both`: a cross-device move item whose source wasn't all removed: what had a
+- `left_in_both`: a move of one name of a hard-linked file onto another name of it in another
+  folder (both stay), or a cross-device move item whose source wasn't all removed: what had a
   problem, and what arrived or changed in it during the copy, stays there (a skipped clash
   stays too, named only when it sits inside a moved folder). Each item's files and folders
   are fsynced (one `syncfs` past 64 files or folders) before its source goes; a sync error
@@ -2454,7 +2457,7 @@ updates to `arriving: null`. A folder being merged into carries `arriving` too.
   name stored in the stream is ignored), the original kept; a file that isn't compressed is
   `unreadable`, past the bomb limit `bomb`. `reveal: true` (extract only): a job that ends `done`
   has Files select what it placed (`explorer.show {items, in_open_window}`). Problems:
-  `encrypted`, `bomb`, `unreadable`, `refused` (entries that would land outside, left out).
+  `encrypted`, `bomb`, `unreadable`, `refused` (left out: entries that would land outside, links whose file the archive lacks).
   Undo sends what was placed to the Trash.
 - `fileops.compress {sources, window?}` *acts* → `{job}`, kind `compress`: `sources` are
   items of one folder (else `bad_request`; inside an archive `read_only`), packed into one zip
@@ -2530,8 +2533,9 @@ updates to `arriving: null`. A folder being merged into carries `arriving` too.
   instead of asking later. Jobs that never ask run on. Empty `prefix` is `bad_request`.
 - `fileops.retry {job}` *acts* → `{job}` (`{}` for an undo job): reruns, under the same id,
   only the sources of an ended job that failed or were never reached; a folder its first run
-  made under a new name ("Album 2") is finished in place, never copied again; items already
-  in place are skipped. A job whose only problems are `kept_both`, `metadata` or
+  made under a new name ("Album 2") is finished in place, never copied again. What had landed is
+  skipped, and a name that was asked about gets the answer it had, while the item there is still
+  the one asked about; any other item there is kept, and the new one goes beside it. A job whose only problems are `kept_both`, `metadata` or
   `replaced_for_good`, or an archive edit whose archive was rewritten → `bad_request`. It is
   checked again like a new job (`not_found`, `into_itself`, `read_only`, `unavailable`; on
   an error the row stays as it was), and the row's `undo` then covers both runs. While that
@@ -2567,8 +2571,8 @@ updates to `arriving: null`. A folder being merged into carries `arriving` too.
   `fileops` panel (`ui.open`). `dismiss`, `discard`, and a `retry`/`continue` that starts
   withdraw the note (`notify.withdraw`).
 - `fileops.continue {job}` *acts* → `{job}`: reruns the unfinished sources of an
-  `interrupted` job under the same id; sources that are gone are left out and names already
-  in place are skipped. Other kinds (undo, restore, purge, empty, permissions, archive_edit),
+  `interrupted` job under the same id; sources that are gone are left out, and names already
+  there are treated as in `retry`. A job cut off before its clashes were answered asks again. Other kinds (undo, restore, purge, empty, permissions, archive_edit),
   a job with no unfinished source, and a job whose pieces on a slow mount are still being
   removed (up to 10 s after start) → `bad_request`. `fileops.discard {job}` → `{}`: drops the
   row; `bad_request` while those pieces are still being removed (so is `dismiss`).
@@ -2739,7 +2743,7 @@ placeholder. Nothing runs while the list is empty.
   `notifications` is shown, none in a quiet time (below), opening the center clears toasts.
 - List `notify.list {id, app, group, icons: [s], icon_is_app: b (an installed app's
   icon, not just any theme icon), picture: path?, summary, body (sanitised markup:
-  b, i, u, a href kept; img removed; br and newlines to spaces), actions: [[key, label]] (first 3),
+  b, i, u, links to http, https and mailto kept; img removed; br and newlines to spaces), actions: [[key, label]] (first 3),
   default: b, urgency: 0|1|2, critical: b, code: s?, resident: b, ts, key: s (whose it is, "" for
   Mars's own)}`.
   List `notify.toasts {id}` (ids into `notify.list`, plus transient notes that are not kept:
@@ -3340,7 +3344,8 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   only while the Store window runs, and count in `updates.count` but not in `bytes`; then the
   `held.apps` held apps with `held: {undone: s|null, offered, installed}` (`undone` null: pacman's
   settings ignore it, so there is no Install Anyway), then all apps by name with
-  `size`); list `store.installed.system` (the `updates.system` other waiting packages `{id, name,
+  `size`; an app in the first two groups is there again under all apps with the same `id`, so its
+  first row carries a `list_id`); list `store.installed.system` (the `updates.system` other waiting packages `{id, name,
   from, to}` by name, then the `held.system` held ones `{id, name, from, to, held: true}`, `to`
   the undone version, or the offered one of an ignored package). Versions about holds are as people see them, without epoch or pkgrel
   (`shown_version`); the others are pacman's.
@@ -3867,7 +3872,7 @@ xdg-desktop-portal-hyprland runs (core/sharepick). No topic.
   3.25g).
 
 ### 3.17 `record`
-- Owns: `/tmp/wf-recorder.pid` and `.start` (re-read on `send bar recording`, checked with
+- Owns: `$XDG_RUNTIME_DIR/wf-recorder.pid` and `.start` (re-read on `send bar recording`, checked with
   `kill(pid, 0)` every 1 s only while recording).
 - State `record {on: b, since: ts?, seconds: n}` (whole seconds, 1 s while on; the pill words it with Format.clock). **As built:** + `beat: b`
   (the glyph's dim half-second); `since` is float seconds as the pid file has it. Starting and
@@ -4057,7 +4062,7 @@ change, or `forget` (modules/video_encoder/CONTEXT.md). No topic: nothing shows 
 - **Acting:** `clipboard.copy {id}` and `clipboard.paste {id}` act (ids of
   the last opening, kept after it closes); paste presses Ctrl+V no sooner than 120 ms after it was
   asked. `clipboard.delete {id}` (`cliphist delete`
-  fed the item's line; the row goes), `clipboard.copy {text, sensitive?: b}` (`wl-copy -- TEXT`, the Inbox's; `sensitive` keeps a
+  fed the item's line; the row goes), `clipboard.copy {text, sensitive?: b}` (`wl-copy --type text/plain`, the Inbox's; `sensitive` keeps a
   password out of clipboard history and the command log).
 
 ### 3.22 `emoji`
@@ -4107,7 +4112,7 @@ change, or `forget` (modules/video_encoder/CONTEXT.md). No topic: nothing shows 
   `dictate.level f` (0..1, the learned noise floor applied in core). **As built:** `dictate.pill` and `dictate.level`
   (and the pill's Undo). **As built:** the window's lists, settings and commands
   below, all of them; history rows also carry `day` ("Today", "Yesterday", "Friday 14 November")
-  and `sub` ("09:41 · Firefox"), what the window's headers and sub lines show.
+  and `sub` ("09:41 · Firefox", "9:41 AM · Firefox" on a 12-hour clock), what the window's headers and sub lines show.
   Lists `dictate.history {id, t: ts, text, app, icons}`,
   `dictate.words {id: heard, meant}`, `dictate.snippets {id: phrase, text}`; state
   `dictate.settings {…}` (unknown keys are kept on write).
@@ -4255,7 +4260,8 @@ change, or `forget` (modules/video_encoder/CONTEXT.md). No topic: nothing shows 
   - list `inbox.thread/SERVICE/CHAT`: `{type: "day", text}`, `{type: "unread", text}`, `{type: "msg",
     id, run, grid?: [messages drawn in its album grid], …the message dict…}`, `{type: "typing", who?, hue?, avatar?}` last
     (in a group, the first person typing: their name and picture, and the hue their messages have);
-    state `inbox.chat/SERVICE/CHAT {loading, more, about, typing, chat, pins: [{id, line}], calls,
+    state `inbox.chat/SERVICE/CHAT {loading, more, older_failed (the last page asked before these
+    didn't come), about, typing, chat, pins: [{id, line}], calls,
     waiting?}`. Either topic opens the conversation (GetChat, then the thread opens); `media`,
     `thumb`, `poster` are the daemon's file paths (photos fetched by themselves by a core that may act).
   - list `inbox.status` (WhatsApp's Status strip, loaded while `messages` is shown): `{id:
@@ -4266,7 +4272,8 @@ change, or `forget` (modules/video_encoder/CONTEXT.md). No topic: nothing shows 
     {panel: "inbox", args: [service, chat]}`.
   - commands: `inbox.more {service, chat}` → `{asked}` (the page before; the ui sends it near the
     top while `more`), `inbox.go_to {service, chat, message}` → `{asked}` (lists what is around a
-    message that isn't loaded; the state's `not_found` names one that isn't there), `inbox.newer`
+    message that isn't loaded; the state's `not_found` names one that isn't there, `not_reached` one
+    the service failed to answer for), `inbox.newer`
     (the page after, while the state says `newer`), `inbox.latest` (the newest again),
     `inbox.reload {topic}`, `inbox.attend {service, chat, attended, bottom}` (the
     unread rules' inputs; what they'd send is held back), `inbox.call_method {service, method, args}`
@@ -4298,7 +4305,8 @@ change, or `forget` (modules/video_encoder/CONTEXT.md). No topic: nothing shows 
   `{sections: [{title, rows: [{name, when}]}]}`, `inbox.starred {}` → `{rows: [{service, chat,
   chat_name, id, ts, when, words}]}`, `inbox.chat_info {service, chat}` → `{name, picture, group,
   sub, about, made, expiration, expiration_name, lengths, can_invite, admin, blocked, members:
-  [{id, name, picture, role, role_name, you}]}`, `inbox.place_search {query}` → `{places: [{name,
+  [{id, name, picture, role, role_name, you}]}` (`lengths` is empty for a service with no
+  disappearing messages), `inbox.place_search {query}` → `{places: [{name,
   address, latitude, longitude}]}` (Nominatim). Acting (a core that may act): `inbox.send {..,
   text, mentions, reply_to, preview, group?, quoted?}` (an unsent one stays, failed, its id in the
   error's `detail.message`; with `group`, `reply_to` is that group's message and `quoted` its words:
@@ -4319,7 +4327,7 @@ change, or `forget` (modules/video_encoder/CONTEXT.md). No topic: nothing shows 
   `status_post {text, background} | {path, caption}`, `account_add {unit}`, `account_remove
   {name}`, `account_password {service, password}`, `call_start {video}`, `call_answer`,
   `call_hang_up`, `call_mute|camera|share|hand {on}`, `call_react {emoji}`, `call_add {chat}`.
-State `inbox.accounts {installed, accounts: [{name, unit, glyph, tint, sub, sub_error, dot, word, trail, ask: scan|password|sign_in|signed_out|"", state, qr, steps, hint}], addable: [{unit, name, glyph, tint, sub, caution, adding, error, another}]}` follows the daemons and the add/remove verbs. `another`: the app has an account already. A non-empty `caution` is asked before adding (WhatsApp: experimental).
+State `inbox.accounts {installed, accounts: [{name, unit, glyph, tint, sub, sub_error, dot, word, trail, linked_by_phone, ask: scan|password|sign_in|signed_out|"", state, qr, steps, hint}], addable: [{unit, name, glyph, tint, sub, caution, adding, error, another}]}` follows the daemons and the add/remove verbs. `another`: the app has an account already. A non-empty `caution` is asked before adding (WhatsApp: experimental).
 - **As built (Gmail):** the daemon `org.mars.Inbox.Gmail` (unit `mars-inbox@gmail`).
   `inbox.accounts`: Gmail is addable (`sub` "Sign in with an app password"); its row in State
   "sign-in" has `ask: "sign_in"`, `hint` (the address last used, from PairingCode), `word` "Needs
@@ -4373,7 +4381,7 @@ State `inbox.accounts {installed, accounts: [{name, unit, glyph, tint, sub, sub_
   id: PARENT, head: true, run: false, ...}` (once known: from ListReplies' page that reaches the
   first reply, a held copy in an open conversation, or its Message), `{id: "#count", type:
   "count", text: "3 replies"}`, then the replies as `inbox.thread`'s rows (the unread line says
-  "N unread replies"). State `inbox.replies_head/SVC/CHAT/PARENT {loading, more, following,
+  "N unread replies"). State `inbox.replies_head/SVC/CHAT/PARENT {loading, more, older_failed, following,
   count, chat_name, typing}` (`chat_name` "#general" for a channel or private one, a DM's name
   as is). Either opens the replies (GetChat, ListReplies(chat, parent,
   before, 40) paged as ListMessages, ViewingReplies(chat, parent) while attended and every 20 s,
@@ -4521,14 +4529,15 @@ State `inbox.accounts {installed, accounts: [{name, unit, glyph, tint, sub, sub_
   there are none, null when the journal could not be read. `whole_log` false: only this user's
   own messages could be read. Up to 5 s for the journal and 2 s for the services asked for names.
 - `about.report_text {said, computer?: s, errors?: s}` → `{text, body, link}`: the report as
-  shown, as Markdown, and as a GitHub new-issue link (cut to fit). `said` is cleaned too.
+  shown, as Markdown, and as a GitHub new-issue link (cut to fit). `said` is cleaned too, and
+  `errors` once more: a service may have told its names only after the report opened.
 - `about.report_save {text}` *acts* → `{path, name, folder}`: a new file in Downloads.
 
 ### 3.25b `region`
 - State `region {time_zone: s, time_zone_city: s, hours24: b, week_start: s, month_first: b}`.
   `time_zone` is an IANA id ("Asia/Kolkata") and `time_zone_city` its last part ("Kolkata").
   `hours24` and `week_start` ("monday" to "sunday") are settings.toml's `[clock]`; without one,
-  `hours24` is true and `week_start` the formats' own. `month_first`: the formats write the month
+  `hours24` is true and `week_start` the formats' own. Every time Mars writes follows `hours24`. `month_first`: the formats write the month
   before the day (the shell's own dates follow it, in English).
 - State `region.page {city: {id, name, country, latitude, longitude}|null, offset: i, ntp: b|null,
   ntp_available: b|null, last_check: i|null, windows_found: b, windows_time: b|null,

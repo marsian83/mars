@@ -125,7 +125,7 @@ async fn run(opts: Options, systemd: Systemd) -> anyhow::Result<()> {
         opts: Arc::clone(&opts),
     });
     modules::mark_modules_of_off_features(&opts);
-    modules::set_date_order(&opts);
+    modules::set_how_dates_and_times_read(&opts);
     for module in registry {
         supervisor::start(module, Arc::clone(&host));
     }

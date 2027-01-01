@@ -1,4 +1,5 @@
 pub mod application;
+pub mod bluez;
 pub mod demo;
 pub mod files;
 pub mod fprintd;
@@ -17,6 +18,7 @@ pub mod wayland;
 use std::env;
 use std::fs;
 use std::fs::File;
+use std::ops::Deref;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -51,6 +53,7 @@ pub const DEAD_BUS: &str = "unix:path=/nonexistent";
 const NO_DISPLAY: &str = "mars-core-test-no-display";
 const NO_GH_ACCOUNT: &str = "gh-signed-out";
 const EMPTY_PREFIX: &str = "empty-prefix";
+const NO_RECORDED_ANSWERS: &str = "no-recorded-answers";
 const OWN_HOME: &str = "home";
 const IN_MEMORY: &str = "/dev/shm";
 const USER_FOLDERS: [&str; 4] = [
@@ -125,6 +128,7 @@ impl Core {
             .env_remove("GITHUB_TOKEN")
             .env("GH_CONFIG_DIR", self.dir.join(NO_GH_ACCOUNT))
             .env("MARS_PREFIX", empty_prefix)
+            .env("MARS_CORE_HTTP_REPLAY", self.dir.join(NO_RECORDED_ANSWERS))
             .env("HOME", own_home)
             .envs(self.env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::null())
@@ -209,6 +213,32 @@ pub fn remove_dir_if_present(dir: &Path) {
     fs::remove_dir_all(dir).ok();
 }
 
+pub struct TempFolder(PathBuf);
+
+impl TempFolder {
+    #[must_use]
+    pub fn new(name: &str) -> TempFolder {
+        let path = env::temp_dir().join(format!("mars-core-{name}-{}", process::id()));
+        remove_dir_if_present(&path);
+        fs::create_dir_all(&path).unwrap();
+        TempFolder(path)
+    }
+}
+
+impl Deref for TempFolder {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempFolder {
+    fn drop(&mut self) {
+        remove_dir_if_present(&self.0);
+    }
+}
+
 pub fn next(client: &mut Client, within: Duration) -> Msg {
     client
         .recv_timeout(within)
@@ -230,7 +260,6 @@ pub fn until(client: &mut Client, within: Duration, mut wanted: impl FnMut(&Msg)
     }
 }
 
-#[track_caller]
 #[must_use]
 pub fn scratch() -> PathBuf {
     let in_memory = Path::new(IN_MEMORY);
@@ -241,6 +270,7 @@ pub fn scratch() -> PathBuf {
     }
 }
 
+#[track_caller]
 pub fn eventually(within: Duration, mut holds: impl FnMut() -> bool) {
     let deadline = Instant::now() + within;
     while !holds() {
@@ -370,6 +400,15 @@ pub fn logging_script(dir: &Path, name: &str, body: &str) {
 
 pub fn script_logging_when_done(dir: &Path, name: &str, body: &str) {
     script(dir, name, &format!("{body}\n{}\n", logs_call(dir, name)));
+}
+
+pub fn wl_copy_logging_its_text(dir: &Path) {
+    let log = dir.join("calls");
+    let text = format!(
+        "text=$(/usr/bin/cat)\necho \"wl-copy $* $text\" >> {}\n",
+        log.display()
+    );
+    script(dir, "wl-copy", &text);
 }
 
 fn logs_call(dir: &Path, name: &str) -> String {

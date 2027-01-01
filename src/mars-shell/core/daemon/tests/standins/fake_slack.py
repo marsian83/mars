@@ -228,6 +228,7 @@ AVAILABILITY = {
 ME = dict(presence="active", away_by_hand=False, paused_until=0, emoji="", emoji_file="", text="", until=0)
 CHOICES = [("📅", "In a meeting", "1 hour", 3600), (":shipit:", "Shipping", "Today", 5000)]
 watched = []
+pauses_to_refuse = []
 AVAILABILITY_TYPES = {"presence": S, "paused": B, "huddling": B, "status_emoji": S, "status_emoji_file": S,
                       "status_text": S, "status_until": X}
 ME_TYPES = {"presence": S, "away_by_hand": B, "paused_until": X, "emoji": S, "emoji_file": S, "text": S, "until": X}
@@ -373,6 +374,10 @@ def demo(what):
         emit("Activity", "C0GENERAL", activity_v(launch["id"], ""))
     elif what == "huddle":
         c = chat_of("C0GENERAL"); c["huddle"] = not c["huddle"]; emit("ChatChanged", chat_v(c))
+    elif what == "paused-6h":
+        me_changed(paused_until=int(time.time()) + 6 * 3600)
+    elif what == "refuse-a-pause":
+        pauses_to_refuse.append(True)
     elif what == "alice-away":
         AVAILABILITY["U0ALICE"].update(presence="away", paused=True)
         if "U0ALICE" in watched:
@@ -528,6 +533,9 @@ def on_call(_c, _s, _p, _i, method, params, inv):
         out = {person: availability_v(person) for person in a[0]}
     elif method == "SetPresence":
         me_changed(presence="away" if a[0] else "active", away_by_hand=a[0])
+    elif method == "PauseNotifications" and pauses_to_refuse:
+        pauses_to_refuse.pop()
+        return inv.return_dbus_error("org.mars.Inbox.Error", "the network is unreachable")
     elif method == "PauseNotifications":
         me_changed(paused_until=int(time.time()) + a[0] * 60 if a[0] else 0)
     elif method == "SetStatus":

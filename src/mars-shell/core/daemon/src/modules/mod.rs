@@ -83,7 +83,7 @@ use crate::hooks::Hooks;
 use crate::options::{Options, Profile};
 use crate::util::arrivals::ArrivalBoard;
 use crate::util::beat::Beat;
-use crate::util::trash_news::TrashNews;
+use crate::util::news::News;
 use files::archive::unlocked::Unlocked;
 use files::renaming::ShownPlans;
 
@@ -93,9 +93,9 @@ pub(super) fn mark_modules_of_off_features(opts: &Options) {
     }
 }
 
-pub(super) fn set_date_order(opts: &Options) {
+pub(super) fn set_how_dates_and_times_read(opts: &Options) {
     if opts.wants("region") {
-        region::set_date_order();
+        region::set_how_dates_and_times_read(&opts.dir);
     }
 }
 
@@ -163,13 +163,13 @@ fn every_module(hooks: &Hooks) -> Vec<Arc<dyn Module>> {
 }
 
 fn modules_that_hear_of_the_trash() -> Vec<Arc<dyn Module>> {
-    let trash_news = TrashNews::default();
+    let trash_news = News::default();
     let mut modules = modules_that_share_a_beat(trash_news.clone());
     modules.extend(file_modules(trash_news));
     modules
 }
 
-fn modules_that_share_a_beat(trash_news: TrashNews) -> Vec<Arc<dyn Module>> {
+fn modules_that_share_a_beat(trash_news: News) -> Vec<Arc<dyn Module>> {
     let beat = Beat::default();
     vec![
         Arc::new(power::Power::new(beat.clone())),
@@ -227,10 +227,11 @@ fn machine_modules() -> Vec<Arc<dyn Module>> {
     ]
 }
 
-fn file_modules(trash_news: TrashNews) -> Vec<Arc<dyn Module>> {
+fn file_modules(trash_news: News) -> Vec<Arc<dyn Module>> {
     let arrivals = ArrivalBoard::default();
     let unlocked = Unlocked::default();
     let shown_plans = ShownPlans::default();
+    let job_news = News::default();
     vec![
         Arc::new(files::Files {
             arrivals: arrivals.clone(),
@@ -242,10 +243,11 @@ fn file_modules(trash_news: TrashNews) -> Vec<Arc<dyn Module>> {
             arrivals,
             unlocked,
             trash_news,
+            job_news: job_news.clone(),
             shown_plans,
         }),
         Arc::new(handlers::Handlers),
-        Arc::new(drives::Drives),
+        Arc::new(drives::Drives(job_news)),
         Arc::new(explorer::Explorer),
         Arc::new(viewer::Viewer),
         Arc::new(props::Props),

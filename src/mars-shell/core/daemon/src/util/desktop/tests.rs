@@ -1,3 +1,4 @@
+use super::entry_file::entry;
 use super::environment::variants;
 
 use super::*;
@@ -103,6 +104,16 @@ fn a_program_names_the_one_shown_app_it_starts() {
         Some("Visual Studio Code")
     );
     assert_eq!(name_for(&index, "env").as_deref(), None);
+}
+
+#[test]
+fn a_quoted_program_names_its_app_without_the_quotes() {
+    let text = "[Desktop Entry]\nType=Application\nName=Tool\nExec=\"/bin/sh\" %U\n";
+    let tool = entry("tool.desktop", text, &[], &[]).unwrap();
+    assert_eq!(tool.executable, "/bin/sh");
+    assert_eq!(tool.window_classes(), ["tool", "sh"]);
+    let index = AppIndex::of(&[tool]);
+    assert_eq!(name_for(&index, "sh").as_deref(), Some("Tool"));
 }
 
 #[test]

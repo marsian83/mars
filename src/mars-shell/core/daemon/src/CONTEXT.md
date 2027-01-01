@@ -88,6 +88,10 @@ to clear its dismissed flag, then the ui opens it. Words for a module go as
   latest-wins: one that finds an earlier unprocessed one with the same key (`Module::latest_key`:
   the verb, or the verb and its target) takes its place. A module may give no key for a verb whose every command counts (the OSD's key
   presses and wheel steps), and those queue in order. 64 waiting means `err busy`.
+- A mailbox is open from its module's declaration on: what is sent before the module's first run
+  waits for it. While the module restarts, and once it has finished, commands are refused
+  (`unavailable`). `Hub::tell` is true only if the mailbox took the command, so a module that
+  remembers having told something (a network asked about, a note counted) remembers it only then.
 - Exactly one reply for every command with an id: a `Reply` dropped unsent (the module panicked
   or forgot) answers `err internal`; the timer per command (`Module::timeout`, 30 s unless the
   module says otherwise, none for one waiting on the user) answers `err timeout`. Whichever
@@ -98,6 +102,9 @@ to clear its dismissed flag, then the ui opens it. Words for a module go as
 
 - A module keeps its state inside its task, so a restart starts clean. It never calls another
   module: it reads their topics from the hub and sends them commands.
+- Days and times are in `util::machine_zone(hub)`: the `region` topic's zone, the system's until it
+  says one. It is read where it is used; a module whose published rows hold a day or a time also
+  follows `region` and publishes them again (calendar, display, inbox).
 - A topic name ending in `/*` declares a family with arguments (`hypr.bar/*` →
   `hypr.bar/eDP-1`): one exists while someone follows it, and the module hears
   `topic.open {topic, args}` and `topic.close {topic}`. After a restart it hears `topic.open`

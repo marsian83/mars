@@ -11,18 +11,19 @@ pub struct State {
     pub status: String,
     pub meta: HashMap<String, OwnedValue>,
     pub position: i64,
+    pub can_go_next: bool,
     pub calls: Vec<String>,
 }
 
 struct Root {
-    identity: String,
+    identity: Arc<Mutex<String>>,
 }
 
 #[zbus::interface(name = "org.mpris.MediaPlayer2")]
 impl Root {
     #[zbus(property)]
     fn identity(&self) -> String {
-        self.identity.clone()
+        self.identity.lock().unwrap().clone()
     }
 }
 
@@ -58,7 +59,7 @@ impl PlayerIface {
     }
     #[zbus(property)]
     fn can_go_next(&self) -> bool {
-        false
+        self.state.lock().unwrap().can_go_next
     }
     #[zbus(property)]
     fn can_go_previous(&self) -> bool {
@@ -108,11 +109,13 @@ pub fn meta(title: &str, artist: &str, url: &str, length_us: i64) -> HashMap<Str
 pub struct Fake {
     pub conn: zbus::Connection,
     pub state: Arc<Mutex<State>>,
+    pub identity: Arc<Mutex<String>>,
 }
 
 impl Fake {
     pub async fn start(address: &str, instance: &str, identity: &str, state: State) -> Fake {
         let state = Arc::new(Mutex::new(state));
+        let identity = Arc::new(Mutex::new(identity.to_string()));
         let conn = zbus::connection::Builder::address(address)
             .unwrap()
             .name(format!("org.mpris.MediaPlayer2.{instance}"))
@@ -120,7 +123,7 @@ impl Fake {
             .serve_at(
                 "/org/mpris/MediaPlayer2",
                 Root {
-                    identity: identity.into(),
+                    identity: Arc::clone(&identity),
                 },
             )
             .unwrap()
@@ -134,7 +137,11 @@ impl Fake {
             .build()
             .await
             .unwrap();
-        Fake { conn, state }
+        Fake {
+            conn,
+            state,
+            identity,
+        }
     }
 
     async fn iface(&self) -> zbus::object_server::InterfaceRef<PlayerIface> {
@@ -165,6 +172,30 @@ impl Fake {
             .metadata_changed(iface.signal_emitter())
             .await
             .unwrap();
+    }
+
+    pub async fn set_can_go_next(&self, can_go_next: bool) {
+        self.state.lock().unwrap().can_go_next = can_go_next;
+        let iface = self.iface().await;
+        iface
+            .get()
+            .await
+            .can_go_next_changed(iface.signal_emitter())
+            .await
+            .unwrap();
+    }
+
+    pub async fn set_can_go_next_without_saying_it(&self, can_go_next: bool) {
+        self.state.lock().unwrap().can_go_next = can_go_next;
+        let iface = self.iface().await;
+        zbus::fdo::Properties::properties_changed(
+            iface.signal_emitter(),
+            <PlayerIface as zbus::object_server::Interface>::name(),
+            HashMap::new(),
+            (&["CanGoNext"]).into(),
+        )
+        .await
+        .unwrap();
     }
 
     pub async fn seek(&self, position_us: i64) {

@@ -4,11 +4,13 @@ use std::ffi::c_char;
 use std::ffi::c_int;
 use std::ffi::c_long;
 use std::ffi::c_void;
+use std::io;
 use std::mem;
 use std::sync::Once;
 
 use thiserror::Error;
 
+use super::disk_space::is_disk_full;
 use super::dynamic_library::DynamicLibrary;
 use super::dynamic_library::LoadError;
 
@@ -61,6 +63,7 @@ unsafe extern "C" {
 pub struct ArchiveError {
     pub message: String,
     pub needs_password: bool,
+    pub disk_full: bool,
 }
 
 pub struct Libarchive {
@@ -74,6 +77,7 @@ pub struct Libarchive {
     read_data: ReadData,
     read_free: OnArchive,
     error_string: ArchiveText,
+    error_number: ArchiveInt,
     format_name: ArchiveText,
     format_code: ArchiveInt,
     filter_count: ArchiveInt,
@@ -184,6 +188,7 @@ impl Libarchive {
                 error_string: mem::transmute::<*mut c_void, ArchiveText>(found(
                     c"archive_error_string",
                 )?),
+                error_number: mem::transmute::<*mut c_void, ArchiveInt>(found(c"archive_errno")?),
                 format_name: mem::transmute::<*mut c_void, ArchiveText>(found(
                     c"archive_format_name",
                 )?),
@@ -250,9 +255,12 @@ impl Libarchive {
         );
         let lowered = message.to_lowercase();
         let needs_password = lowered.contains("passphrase") || lowered.contains("encrypted");
+        // SAFETY: handle is a live archive owned by the caller.
+        let number = unsafe { (self.error_number)(handle) };
         ArchiveError {
             message,
             needs_password,
+            disk_full: is_disk_full(&io::Error::from_raw_os_error(number)),
         }
     }
 }
@@ -285,6 +293,7 @@ impl Reader<'_> {
             return Err(ArchiveError {
                 message: "out of memory".into(),
                 needs_password: false,
+                disk_full: false,
             });
         }
         let reader = Reader {
@@ -420,6 +429,7 @@ impl DiskWriter<'_> {
             return Err(ArchiveError {
                 message: "out of memory".into(),
                 needs_password: false,
+                disk_full: false,
             });
         }
         // SAFETY: handle is a live disk writer.
@@ -432,7 +442,14 @@ impl DiskWriter<'_> {
         match unsafe { (self.lib.write_header)(self.handle, from.entry) } {
             OK | WARN => Ok(true),
             FATAL => Err(self.lib.error_of(self.handle)),
-            _ => Ok(false),
+            _ => {
+                let refused = self.lib.error_of(self.handle);
+                if refused.disk_full {
+                    Err(refused)
+                } else {
+                    Ok(false)
+                }
+            }
         }
     }
 

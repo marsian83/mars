@@ -86,3 +86,5 @@ Rows (never a secret in them) in arrival order, each with the module that owns i
 with it: their answers would reach nobody, and a sheet over a dead row would never close.
 
 `build_id` is `MARS_BUILD` at compile time, else the crate version.
+
+`hub_declaring(id)` (feature `test-fixtures`): a hub with one mailbox, for tests.

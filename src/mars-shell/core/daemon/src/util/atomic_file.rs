@@ -4,7 +4,6 @@ use std::io::{ErrorKind, Write};
 use std::iter;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process;
 
 const NEW_FILE_MODE: u32 = 0o644;
 const CREATED_MODE: u32 = 0o600;
@@ -88,21 +87,8 @@ pub fn written_if_changed(path: &Path, text: &str) -> io::Result<bool> {
     if fs::read_to_string(&path).is_ok_and(|current| current == text) {
         return Ok(false);
     }
-    let folder = path.parent().unwrap_or(Path::new("/"));
-    fs::create_dir_all(folder)?;
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let temporary = folder.join(format!(".{name}.{}.tmp", process::id()));
-    let written = fs::File::create(&temporary).and_then(|mut file| {
-        file.write_all(text.as_bytes())?;
-        file.sync_all()
-    });
-    let renamed = written.and_then(|()| fs::rename(&temporary, &path));
-    if renamed.is_err()
-        && let Err(cleanup) = fs::remove_file(&temporary)
-    {
-        log::debug!("{}: {cleanup}", temporary.display());
-    }
-    renamed.map(|()| true)
+    write_atomically(&path, text.as_bytes(), Link::Replace)?;
+    Ok(true)
 }
 
 pub fn placed(path: &Path, text: Option<&str>) -> io::Result<bool> {
@@ -184,6 +170,19 @@ mod tests {
         write_atomically(&special, b"new", Link::Replace).unwrap();
         let mode = fs::metadata(&special).unwrap().permissions().mode() & 0o7777;
         assert_eq!(mode, 0o755);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_private_file_stays_private_when_its_text_changes() {
+        let dir = scratch("private");
+        let file = dir.join("file");
+        fs::write(&file, "old").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(written_if_changed(&file, "new").unwrap());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        let mode = fs::metadata(&file).unwrap().permissions().mode() & PERMISSION_BITS;
+        assert_eq!(mode, 0o600);
         fs::remove_dir_all(&dir).unwrap();
     }
 

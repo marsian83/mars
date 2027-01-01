@@ -3,30 +3,64 @@ const FLATPAK_LAUNCHER: &str = "flatpak";
 const WORK_SCOPE: &str = "-work-";
 const UNIT_SUFFIXES: [&str; 3] = [".scope", ".service", ".slice"];
 const SHORTEST_RANDOM_SUFFIX: usize = 4;
-const ESCAPE: &str = "\\x";
-const ESCAPED_BYTE_DIGITS: usize = 2;
+const ESCAPE: u8 = b'\\';
+const BYTE_IN_HEX: u8 = b'x';
+const ESCAPED_LENGTH: usize = "x2d".len();
 const HEX: u32 = 16;
 
-#[must_use]
-pub fn unescaped(name: &str) -> String {
-    let mut plain = String::with_capacity(name.len());
-    let mut rest = name;
-    while let Some((before, after)) = rest.split_once(ESCAPE) {
-        plain.push_str(before);
-        let decoded = after
-            .get(..ESCAPED_BYTE_DIGITS)
-            .and_then(|digits| u32::from_str_radix(digits, HEX).ok())
-            .and_then(char::from_u32);
-        if let Some(character) = decoded {
-            plain.push(character);
-            rest = &after[ESCAPED_BYTE_DIGITS..];
-        } else {
-            plain.push_str(ESCAPE);
-            rest = after;
+pub struct Unescaped {
+    bytes: Vec<u8>,
+    every_escape_was_read: bool,
+}
+
+impl Unescaped {
+    #[must_use]
+    pub fn read(name: &str) -> Unescaped {
+        let mut bytes = Vec::with_capacity(name.len());
+        let mut every_escape_was_read = true;
+        let mut rest = name.as_bytes();
+        while let Some((&first, after)) = rest.split_first() {
+            let escaped = if first == ESCAPE {
+                escaped_byte(after)
+            } else {
+                None
+            };
+            if let Some(byte) = escaped {
+                bytes.push(byte);
+                rest = &after[ESCAPED_LENGTH..];
+            } else {
+                every_escape_was_read &= first != ESCAPE;
+                bytes.push(first);
+                rest = after;
+            }
+        }
+        Unescaped {
+            bytes,
+            every_escape_was_read,
         }
     }
-    plain.push_str(rest);
-    plain
+
+    #[must_use]
+    pub fn strict(self) -> Option<String> {
+        if self.every_escape_was_read {
+            String::from_utf8(self.bytes).ok()
+        } else {
+            None
+        }
+    }
+
+    #[must_use]
+    pub fn lossy(&self) -> String {
+        String::from_utf8_lossy(&self.bytes).into_owned()
+    }
+}
+
+fn escaped_byte(after_escape: &[u8]) -> Option<u8> {
+    let [BYTE_IN_HEX, high, low, ..] = after_escape else {
+        return None;
+    };
+    let digit = |byte: u8| char::from(byte).to_digit(HEX);
+    u8::try_from(digit(*high)? * HEX + digit(*low)?).ok()
 }
 
 #[must_use]
@@ -39,7 +73,7 @@ pub fn without_suffix(unit: &str) -> &str {
 
 #[must_use]
 pub fn plain_name(unit: &str) -> String {
-    unescaped(without_suffix(unit))
+    Unescaped::read(without_suffix(unit)).lossy()
 }
 
 #[must_use]
@@ -126,6 +160,13 @@ mod tests {
     #[test]
     fn escapes_decode_and_suffixes_go() {
         assert_eq!(plain_name("app-mars\\x2dinbox.slice"), "app-mars-inbox");
+        assert_eq!(
+            plain_name("app-Hyprland-Caf\\xc3\\xa9-81da4feb.scope"),
+            "app-Hyprland-Café-81da4feb"
+        );
+        for bad in ["a\\xzz", "a\\x+f", "a\\y2d", "a\\x2", "a\\"] {
+            assert_eq!(plain_name(bad), bad);
+        }
         assert_eq!(
             plain_name("dbus-:1.2-org.freedesktop.secrets@0.service"),
             "dbus-:1.2-org.freedesktop.secrets@0"

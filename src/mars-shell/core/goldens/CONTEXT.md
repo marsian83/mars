@@ -33,9 +33,9 @@ set of players with made-up endpoints, streams and a process tree.
 
 - `clipboard.jsonl`: made-up `cliphist list` lines (never anyone's history) through the
   classifier, the items, the cache path, and the rows' text and matching. Copied files point
-  into a temp tree at a fixed path (`mars-clip-golden` in the temp dir), because the file kind
-  asks the disk: the first line of the golden lists the tree, and the Rust test makes the same
-  tree there. HOME is a fixed path so the `~` rows are stable.
+  into a tree that was at a fixed path when they were recorded, because the file kind asks the
+  disk: the first line of the golden lists the tree, and the Rust test answers from that list.
+  HOME is a fixed path so the `~` rows are stable.
 - `clipboard_svg.jsonl`: thumbnails of made-up SVG files (pixels, other units, a viewBox alone,
   wide, tall, tiny, broken); each case is the SVG's text and the thumbnail's size, or null where
   GdkPixbuf can't read it.
@@ -68,7 +68,8 @@ set of players with made-up endpoints, streams and a process tree.
   the script says it started, ticks, the recorder dies.
 - `setup.jsonl`: the setup sheet driven by random runs of front-door messages, keys (they reach
   the sheet only while it's up), waits (its 1 s clock timer fires while shown) and `fire` (the
-  first one-shot timer due hides the sheet, and a hide drops the rest).
+  first one-shot timer due hides the sheet, and a hide drops the rest). The old shell also hid a
+  sheet that news after its end had brought back; those four steps are corrected by hand.
 
 ## launcher.jsonl
 

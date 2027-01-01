@@ -25,6 +25,7 @@ use zbus::zvariant::Value;
 use super::desktop;
 use super::icon_rect::IconRect;
 use super::random_hex;
+use super::unit_name::Unescaped;
 use super::user_manager::JobError;
 use super::user_manager::UserManager;
 
@@ -39,12 +40,8 @@ const ENTRY_SUFFIX: &str = ".desktop";
 const NO_DESKTOP: &str = "mars";
 const RANDOM_AFTER_INSTANCE: char = '@';
 const PARTS_APART: char = '-';
-const ESCAPE: u8 = b'\\';
-const ESCAPED_BYTE: &[u8] = b"x";
 
 static UNIT_LAUNCHES: Mutex<BTreeMap<String, UnitLaunch>> = Mutex::new(BTreeMap::new());
-const ESCAPED_DIGITS: usize = 2;
-const HEX: u32 = 16;
 const PID_BYTES: usize = size_of::<u32>();
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -165,27 +162,10 @@ pub fn desktop_id_of_unit(unit: &str) -> Option<String> {
     }
     let parts: Vec<&str> = named.split(PARTS_APART).collect();
     let id = match parts[..] {
-        [id] | [_, id] => unescaped(id)?,
+        [id] | [_, id] => Unescaped::read(id).strict()?,
         _ => return None,
     };
     (!id.is_empty()).then(|| format!("{id}{ENTRY_SUFFIX}"))
-}
-
-fn unescaped(escaped: &str) -> Option<String> {
-    let mut bytes = Vec::new();
-    let mut rest = escaped.as_bytes();
-    while let Some((&byte, after)) = rest.split_first() {
-        if byte != ESCAPE {
-            bytes.push(byte);
-            rest = after;
-            continue;
-        }
-        let digits = after.strip_prefix(ESCAPED_BYTE)?;
-        let hex = str::from_utf8(digits.get(..ESCAPED_DIGITS)?).ok()?;
-        bytes.push(u8::from_str_radix(hex, HEX).ok()?);
-        rest = &digits[ESCAPED_DIGITS..];
-    }
-    String::from_utf8(bytes).ok()
 }
 
 pub async fn spawn_in_new_scope(
@@ -341,6 +321,7 @@ mod tests {
             "app-zen-.scope",
             "app--1234.scope",
             "app-glib-bad\\x2-1234.scope",
+            "app-glib-bad\\y2d-1234.scope",
             "app-glib-bad\\xff-1234.scope",
             "session-2.scope",
         ] {

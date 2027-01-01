@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+test-fixtures = []
+
 [dependencies]
 mars-core-proto.workspace = true
 mars-ext.workspace = true

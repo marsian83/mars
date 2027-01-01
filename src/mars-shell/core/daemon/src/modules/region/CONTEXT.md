@@ -61,10 +61,12 @@ Settings > Date & Language (INTERFACE 3.25b). Facts the code can't show:
   (`/usr/share/i18n/locales/NAME`), which glibc always installs: iso-codes would be one more
   package for the same words, and `localeconv` only knows locales already made. Files `copy` whole
   sections from each other, so a missing one is followed.
-- Mars's own words are English, so only the order of its dates follows the formats:
-  `util::date_words` holds the patterns, and this module sets the order before any module starts and
-  after each change; text already published keeps its order until its module next writes it. An
-  extension is a process of its own and stays day first. It is one switch for the process because date words are written deep inside many modules,
+- Mars's own words are English, so only the order of its dates follows the formats,
+  and its times the 12/24-hour setting: `util::date_words` holds the patterns, and this module sets
+  both before any module starts and after each change. Calendar, Inbox and Dictation follow the
+  `region` topic to write their text again; what others published stays until they next write it.
+  An extension is a process of its own: it follows `region` and passes `hours24` to
+  `date_words::time_in` (Claude does), and its dates stay day first. It is one switch for the process because date words are written deep inside many modules,
   none of which has a reason to know the locale. `month_first` needs both `d_fmt` and `date_fmt`
   to agree: some locales put the month first in only one of them.
 - The keyboard offered after a new language comes from xkb's `evdev.xml` (languages per layout),

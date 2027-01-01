@@ -19,12 +19,13 @@ pub(super) fn entry(id: &str, text: &str, langs: &[String], path: &[PathBuf]) ->
     {
         return None;
     }
-    if let Some(exec) = field("Exec").filter(|exec| !exec.is_empty()) {
-        let program = shell_argv(exec)?.into_iter().next()?;
-        if !installed(&program, path) {
-            return None;
-        }
-    }
+    let executable = match field("Exec").filter(|exec| !exec.is_empty()) {
+        Some(exec) => shell_argv(exec)?
+            .into_iter()
+            .next()
+            .filter(|program| installed(program, path))?,
+        None => String::new(),
+    };
     let translated = |key: &str| localized(&fields, key, langs);
     let name = translated("Name").unwrap_or_default();
     Some(Entry {
@@ -33,7 +34,7 @@ pub(super) fn entry(id: &str, text: &str, langs: &[String], path: &[PathBuf]) ->
         name,
         generic_name: translated("GenericName").unwrap_or_default(),
         keywords: semicolon_list(translated("Keywords").as_deref()),
-        executable: field("Exec").map(executable_word).unwrap_or_default(),
+        executable,
         exec: field("Exec").unwrap_or_default().to_string(),
         icon: translated("Icon")
             .filter(|icon| !icon.is_empty())
@@ -82,14 +83,6 @@ pub fn semicolon_list(value: Option<&str>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-fn executable_word(exec: &str) -> String {
-    exec.trim_start_matches(' ')
-        .split(' ')
-        .next()
-        .unwrap_or("")
-        .to_string()
 }
 
 #[must_use]

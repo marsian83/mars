@@ -7,12 +7,15 @@ pub mod common;
 
 use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
+use std::thread;
 use std::time::Duration;
 
 use common::{Core, SHORT_WAIT, eventually, snap, until};
 use mars_core_proto::client::Client;
 use mars_core_proto::{FromCore, Role};
 use serde_json::json;
+
+const FINISHED_SHEET_HIDES_WITHIN: Duration = Duration::from_secs(2);
 
 fn scratch(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("mars-core-front-{}-{name}", std::process::id()));
@@ -36,7 +39,7 @@ fn recording_follows_the_pidfile_and_counts() {
     let core = Core::start_with(
         &["--modules", "record"],
         &[
-            ("MARS_RECORD_DIR", dir.to_str().unwrap()),
+            ("XDG_RUNTIME_DIR", dir.to_str().unwrap()),
             ("PATH", bin.to_str().unwrap()),
         ],
     );
@@ -145,6 +148,22 @@ fn setup_sheet_through_a_run() {
     eventually(SHORT_WAIT, || {
         snap(&core.socket(), "setup")["title"] == "Refreshing your setup"
     });
+}
+
+#[test]
+fn a_run_that_starts_right_after_another_keeps_its_sheet() {
+    let core = Core::start(&["--modules", "setup"]);
+    let send = door(&core);
+    send(&["send", "setup", "step", "1794600000", "Linking"]);
+    send(&["send", "setup", "done", "1794600000"]);
+    send(&["send", "setup", "step", "1794600100", "Again"]);
+    eventually(SHORT_WAIT, || {
+        snap(&core.socket(), "setup")["text"] == "Again"
+    });
+    thread::sleep(FINISHED_SHEET_HIDES_WITHIN);
+    let setup = snap(&core.socket(), "setup");
+    assert_eq!(setup["state"], "running");
+    assert_eq!(setup["sheet"], true);
 }
 
 fn pill(core: &Core) -> serde_json::Value {

@@ -7,7 +7,8 @@ empty folder unless the test passes its own: a test core never reads the machine
 data (`/usr/share/mars`), and a test that needs some builds a prefix holding just that. Its `HOME`
 is an empty folder too, with the session's `XDG_*_HOME`
 removed (they would win over `HOME`), unless the test passes its own: a test core acts, so on the user's folders it
-would change their files. `XDG_RUNTIME_DIR` is still the session's unless the test passes one.
+would change their files. It reaches no web address through `http::from_env` unless the test passes its own
+`MARS_CORE_HTTP_REPLAY`. `XDG_RUNTIME_DIR` is still the session's unless the test passes one.
 `common::scratch()` is where that folder goes: `/dev/shm`, or the temp directory without one. Core waits for
 the disk at every save, seconds on a busy one, and a test that waits 2 or 5 s would fail for it. A test that
 waits for a save makes its own home there too. One about files, trash or drives keeps it on the disk:
@@ -40,7 +41,8 @@ pub mod common;
 ## Fake programs
 
 `common::logging_script(dir, NAME, body)` writes a shell script that appends `NAME ARGS...` to
-`dir/calls` and then runs `body`; `common::calls(dir)` reads the lines back. A test that lets core
+`dir/calls` and then runs `body`; `common::calls(dir)` reads the lines back. Core feeds `wl-copy` on
+stdin, so its script must read it (`wl_copy_logging_its_text`), or the copy fails when it ends first. A test that lets core
 act puts such a folder first on PATH (or alone, when the scripts use only builtins), so wpctl,
 brightnessctl, wtype, wl-copy, xdg-open and the like are never run for real. A test whose core
 starts apps (spawn, handlers, launcher, calendar, gamemode) also gives it a private session bus
@@ -276,7 +278,7 @@ out, for gamemode_power.rs too. The module reads once, then starts its daemon ha
 the mode the power source asks for (over one written meanwhile), and only then takes commands.
 So a test calls `after_power_caught_up` (a `power.cpu_now` call) before it reads a topic or
 writes the tree: the reply means the first read and that start are both behind it. The tree's
-folder is a `Scratch` that removes itself when dropped; a test binds it before it starts its
+folder is a `TempFolder` that removes itself when dropped; a test binds it before it starts its
 core, so the core, which keeps writing its state dir, has stopped by then. Fn+F11 is played by
 writing the profile file, which a recorded tree has watched by inotify; write access is taken
 away with mode 0444 on that file. The writes test adds `cpu0`, `cpu1` and a `cpufreq` folder

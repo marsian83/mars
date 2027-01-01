@@ -27,6 +27,9 @@ use common::timedate;
 use common::timedate::Clock;
 use common::timedate::Told;
 use common::until;
+use jiff::Timestamp;
+use jiff::ToSpan;
+use jiff::tz::TimeZone;
 use mars_core_proto::Role;
 use mars_core_proto::client::Client;
 use mars_core_proto::mirror::Mirror;
@@ -38,6 +41,8 @@ use zbus::Connection;
 const TOPIC: &str = "region";
 const PAGE: &str = "region.page";
 const CHECKED_AT: u64 = 1_766_620_800;
+const CALENDAR_LINK: &str = "https://example.org/work.ics";
+const CALENDAR_CACHE_NAME: &str = "e1b5faa84375e5c0c273c282.ics";
 const SUPPORTED: &str = "de_DE.UTF-8 UTF-8\nde_DE ISO-8859-1\nen_IN UTF-8\nen_US.UTF-8 UTF-8\n";
 const LAYOUTS: &str = r#"<?xml version="1.0"?><xkbConfigRegistry><layoutList>
 <layout><configItem><name>de</name><description>German</description>
@@ -165,17 +170,31 @@ impl Machine {
     }
 
     fn core(&self) -> Core {
+        self.core_with("region")
+    }
+
+    fn core_with(&self, modules: &str) -> Core {
         let config = self.root.join("config");
+        let cache = self.root.join("cache");
         Core::start_with(
-            &["--modules", "region"],
+            &["--modules", modules],
             &[
                 ("MARS_SYSROOT", self.root.to_str().unwrap()),
                 ("DBUS_SYSTEM_BUS_ADDRESS", &self.bus.address),
                 ("XDG_CONFIG_HOME", config.to_str().unwrap()),
+                ("XDG_CACHE_HOME", cache.to_str().unwrap()),
                 ("LANG", "en_US.UTF-8"),
                 ("LC_TIME", "en_US.UTF-8"),
             ],
         )
+    }
+
+    fn subscribes_to_a_calendar(&self, text: &str) {
+        let line = format!("{CALENDAR_LINK} Work\n");
+        fs::write(self.root.join("config/mars/calendars"), line).unwrap();
+        let cache = self.root.join("cache/mars/calendars");
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join(CALENDAR_CACHE_NAME), text).unwrap();
     }
 
     fn calls(&self) -> Vec<String> {
@@ -273,6 +292,75 @@ fn a_zone_changed_elsewhere_shows_up_and_leaves_the_chosen_city_behind() {
         .block_on(timedate::changed_elsewhere(&machine.served, "Asia/Tokyo"));
     follower.state_when(PAGE, |page| page["city"]["name"] == "Tokyo");
     follower.state_when(TOPIC, |region| region["time_zone_city"] == "Tokyo");
+}
+
+#[test]
+fn the_calendar_moves_its_events_to_a_new_zone() {
+    let machine = Machine::new("calendar");
+    let day = Timestamp::now()
+        .to_zoned(TimeZone::UTC)
+        .date()
+        .checked_add(3.days())
+        .unwrap();
+    let date = day.strftime("%Y%m%d");
+    machine.subscribes_to_a_calendar(&format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\n\
+         DTSTART:{date}T010000Z\r\nDTEND:{date}T020000Z\r\nSUMMARY:Standup\r\n\
+         END:VEVENT\r\nEND:VCALENDAR\r\n"
+    ));
+    let core = machine.core_with("region,calendar");
+    let mut follower = Follower::of(&core);
+    let agenda = format!("calendar.events/{day}/{day}");
+    follower.client.sub(&[agenda.as_str()]).unwrap().unwrap();
+    follower.state_when(&agenda, |rows| rows[0]["sub"] == "06:30 – 07:30");
+    follower.state_when(PAGE, |page| page["ntp"] == true);
+    machine
+        .runtime
+        .block_on(timedate::changed_elsewhere(&machine.served, "Asia/Tokyo"));
+    follower.state_when(&agenda, |rows| rows[0]["sub"] == "10:00 – 11:00");
+}
+
+#[test]
+fn a_12_hour_clock_is_what_the_calendar_and_the_dictations_show() {
+    let machine = Machine::new("hours");
+    let day = Timestamp::now()
+        .to_zoned(TimeZone::UTC)
+        .date()
+        .checked_add(3.days())
+        .unwrap();
+    let date = day.strftime("%Y%m%d");
+    machine.subscribes_to_a_calendar(&format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:lunch\r\n\
+         DTSTART:{date}T073000Z\r\nDTEND:{date}T083000Z\r\nSUMMARY:Lunch\r\n\
+         END:VEVENT\r\nEND:VCALENDAR\r\n"
+    ));
+    let core = machine.core_with("region,calendar,dictate");
+    let dictations = core.dir.join("home/.local/share/mars-dictate");
+    fs::create_dir_all(&dictations).unwrap();
+    let said = json!({"t": Timestamp::now().as_second() - 60, "text": "hello", "app": ""});
+    fs::write(dictations.join("history.jsonl"), format!("{said}\n")).unwrap();
+    let mut follower = Follower::of(&core);
+    let agenda = format!("calendar.events/{day}/{day}");
+    let history = "dictate.history";
+    follower
+        .client
+        .sub(&[agenda.as_str(), history])
+        .unwrap()
+        .unwrap();
+    let half_of_day = |rows: &Value| {
+        rows[0]["sub"]
+            .as_str()
+            .is_some_and(|sub| sub.contains(" AM") || sub.contains(" PM"))
+    };
+    follower.state_when(&agenda, |rows| rows[0]["sub"] == "13:00 – 14:00");
+    follower.state_when(history, |rows| {
+        rows[0]["text"] == "hello" && !half_of_day(rows)
+    });
+
+    asked(&core, "region.set", json!({"hours24": false})).unwrap();
+
+    follower.state_when(&agenda, |rows| rows[0]["sub"] == "1:00 PM – 2:00 PM");
+    follower.state_when(history, half_of_day);
 }
 
 #[test]

@@ -10,6 +10,7 @@ use serde_json::Value;
 use super::{Core, GIVES_UP_AFTER};
 
 pub const JOBS: &str = "fileops.jobs";
+const RUNTIME: &str = "run";
 
 pub struct Tree {
     pub root: PathBuf,
@@ -21,6 +22,7 @@ impl Tree {
     pub fn new(name: &str) -> Tree {
         let root = std::env::temp_dir().join(format!("mars-files-{}-{name}", std::process::id()));
         super::remove_dir_if_present(&root);
+        fs::create_dir_all(root.join(RUNTIME)).unwrap();
         let home = root.join("home");
         for dir in [
             "Documents",
@@ -55,6 +57,7 @@ impl Tree {
             .to_string_lossy()
             .into_owned();
         let cache = self.home.join(".cache").to_string_lossy().into_owned();
+        let runtime = self.root.join(RUNTIME).to_string_lossy().into_owned();
         let mut args = vec!["--modules", modules];
         args.extend_from_slice(extra);
         let mut vars = vec![
@@ -62,6 +65,7 @@ impl Tree {
             ("XDG_CONFIG_HOME", config.as_str()),
             ("XDG_DATA_HOME", data.as_str()),
             ("XDG_CACHE_HOME", cache.as_str()),
+            ("XDG_RUNTIME_DIR", runtime.as_str()),
             ("XDG_DATA_DIRS", "/usr/share"),
             ("USER", "nobody-here"),
         ];

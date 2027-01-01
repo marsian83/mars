@@ -3,8 +3,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 use tokio::fs;
+use tokio::task;
 
 use crate::hub::{Follower, Hub};
+use crate::util::atomic_file::{Link, write_atomically};
 
 const PREFS_TOPIC: &str = "ui.prefs";
 
@@ -79,17 +81,17 @@ impl SavedPrefs {
             merged.remove(key);
         }
         merged.extend(current);
-        if let Err(e) = self.write(&merged).await {
-            log::warn!("saving {}: {e}", self.file.display());
+        match self.write(&merged).await {
+            Ok(()) => self.written = merged,
+            Err(e) => log::warn!("saving {}: {e}", self.file.display()),
         }
-        self.written = merged;
     }
 
     async fn write(&self, prefs: &Map<String, Value>) -> io::Result<()> {
-        if let Some(dir) = self.file.parent() {
-            fs::create_dir_all(dir).await?;
-        }
         let text = serde_json::to_string(prefs).expect("a JSON object serialises");
-        fs::write(&self.file, text).await
+        let file = self.file.clone();
+        task::spawn_blocking(move || write_atomically(&file, text.as_bytes(), Link::WriteTarget))
+            .await
+            .map_err(io::Error::other)?
     }
 }

@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fmt::{self, Write as _};
+use std::iter;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
@@ -11,6 +12,7 @@ use serde_json::Value;
 use super::file_uri;
 
 const BYTES_MARK: char = '\0';
+const PATHS_APART: char = '\0';
 
 #[must_use]
 pub fn wire_path(path: &Path) -> Cow<'_, str> {
@@ -40,9 +42,23 @@ fn marked_bytes(bytes: &[u8]) -> String {
 #[must_use]
 pub fn path_from_text(text: &str) -> PathBuf {
     match text.strip_prefix(BYTES_MARK) {
-        Some(escaped) => PathBuf::from(OsString::from_vec(file_uri::percent_decode(escaped))),
+        Some(escaped) => path_from_escaped(escaped),
         None => PathBuf::from(text),
     }
+}
+
+fn path_from_escaped(escaped: &str) -> PathBuf {
+    PathBuf::from(OsString::from_vec(file_uri::percent_decode(escaped)))
+}
+
+#[must_use]
+pub fn paths_from_joined(joined: &str) -> Vec<PathBuf> {
+    let mut parts = joined.split(PATHS_APART);
+    let next_path = || match parts.next()? {
+        "" => parts.next().map(path_from_escaped),
+        text => Some(PathBuf::from(text)),
+    };
+    iter::from_fn(next_path).collect()
 }
 
 #[must_use]
@@ -213,6 +229,22 @@ mod tests {
             wire_path(path_of(b"/a/caf\xe9 50%.txt")),
             "\0/a/caf%E9 50%25.txt"
         );
+    }
+
+    #[test]
+    fn paths_joined_in_one_text_come_back_wherever_the_one_that_is_not_utf8_is() {
+        let odd = path_of(b"/a/caf\xe9 50%");
+        let (one, two) = (Path::new("/one"), Path::new("/two"));
+        for paths in [
+            [odd, one, two],
+            [one, odd, two],
+            [one, two, odd],
+            [odd, odd, one],
+        ] {
+            let joined = paths.map(|path| wire_path(path).into_owned()).join("\0");
+            assert_eq!(paths_from_joined(&joined), paths, "{joined:?}");
+        }
+        assert!(paths_from_joined("").is_empty());
     }
 
     #[test]

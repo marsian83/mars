@@ -101,6 +101,7 @@ impl Current {
             .and_then(weekday_names::weekday_called);
         let week_start = chosen.unwrap_or_else(|| self.locale.first_weekday());
         date_words::write_month_first(self.locale.month_first());
+        date_words::write_hours24(self.clock.hours24);
         ctx.state(
             TOPIC,
             json!({

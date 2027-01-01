@@ -22,6 +22,11 @@ impl ItemId {
         self == later
             || (self.inode == later.inode && self.born.is_some() && self.born == later.born)
     }
+
+    #[must_use]
+    pub fn is_surely(self, later: ItemId) -> bool {
+        self.born.is_some() && self == later
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -83,7 +88,12 @@ impl Fingerprint {
 
     #[must_use]
     pub fn unchanged(&self, other: &Fingerprint) -> bool {
-        self.same_item(other) && self.size == other.size && self.modified == other.modified
+        self.same_item(other) && self.looks_like(other)
+    }
+
+    #[must_use]
+    pub fn looks_like(&self, other: &Fingerprint) -> bool {
+        self.folder == other.folder && self.size == other.size && self.modified == other.modified
     }
 
     #[must_use]
@@ -116,4 +126,22 @@ impl fmt::Display for Fingerprint {
 
 fn moment(stamp: StatxTimestamp) -> (i64, u32) {
     (stamp.tv_sec, stamp.tv_nsec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_known_birth_time_tells_an_item_from_the_next_one_with_its_inode() {
+        let item = |born| ItemId {
+            device: 1,
+            inode: 2,
+            born,
+        };
+        let first = item(Some((10, 5)));
+        assert!(first.is_surely(first));
+        assert!(!first.is_surely(item(Some((11, 5)))));
+        assert!(!item(None).is_surely(item(None)));
+    }
 }

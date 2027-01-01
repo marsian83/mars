@@ -171,7 +171,7 @@ their own. It follows `hypr.active`; no topics, no commands.
 Whether mars-toggle-screen-record is recording and for how long, as the bar's Recording source
 and its pill have it: recording means
 the pid in `wf-recorder.pid` is alive (`kill(pid, 0)`) and `wf-recorder.start` holds the start
-time, both in `MARS_RECORD_DIR` (tests) or `/tmp`. Re-read when the script says so
+time, both in the user's `$XDG_RUNTIME_DIR`. Re-read when the script says so
 (`send bar recording`) and every second while it records, which also notices a recorder that
 died on its own. A running tick keeps its beat when the script speaks; `beat` is the glyph's dim
 half (odd seconds).
@@ -192,7 +192,7 @@ The sheet over the screen while setup.sh (SUPER+SHIFT+R) runs,
 with its state in core so it survives a ui restart mid-run. setup.sh drives it through the
 front door: `step EPOCH TEXT` (running), `pause EPOCH TEXT` (a password prompt is coming: the
 sheet steps aside so the prompt gets the screen and keyboard), `done EPOCH` (a check, then it
-goes by itself after 1.3 s), `problems EPOCH` (stays until dismissed), and `open setup`
+goes by itself after 1.3 s unless more comes in meanwhile), `problems EPOCH` (stays until dismissed), and `open setup`
 (wanted back: dismissed cleared, so the end shows on the sheet, not as a notification).
 
 - An EPOCH (`date +%s` of the run) more than 0.5 s from the last one is a new run.
