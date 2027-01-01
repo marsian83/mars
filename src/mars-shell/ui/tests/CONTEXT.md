@@ -138,6 +138,18 @@ Checks and measurements.
   `following` after it is made, one picked while it is still being built is there at once, and all of
   them soon after the Settings preview's first frame.
 
+## Panel logic
+
+- `panels/panelscheck.py` (run by `tools/check`, needs no build): real panel files in one folder with
+  stand-ins, run by Qt's `qmltestrunner` offscreen (`python3 -I tests/panels/panelscheck.py`, plus a
+  test's name such as `Panels::test_NAME` for one). A new `tst_*.qml` there is found by itself; the
+  files it looks at go in `LOOKED_AT`. A part that is only drawn is a copy of `Part.qml`
+  (`DRAWN_ONLY`), one that is typed in or answers has a file of its own. `Concentric` can't be stood
+  in for, since it is an attached type: a file that uses it can't be looked at here. A warning
+  fails the test (`failOnWarning` in `init`, which a new `tst_*.qml` needs too), so a stand-in gives all that the
+  files read. `Tokens` and `Format` are the real ones; `Shell` is C++, so its stand-in copies
+  `fileUrl` and `localPath` for plain paths only.
+
 ## App surface
 
 - `appsurface/appsurfacecheck.cpp` (run by `tools/check`): `AppSurface` as it is, with stand-ins

@@ -30,7 +30,7 @@ RELEASE_WAIT = float(opt("--release-wait", "3.5"))
 MODE = opt("--mode", "both")
 HOLD = float(opt("--hold", "0.8"))
 PANELS = ARGS
-if not FRONT or not PANELS:
+if not FRONT or not LOG or not PANELS:
     sys.exit(USAGE)
 
 
@@ -104,7 +104,7 @@ def first_log_match_after(pos, pattern, timeout=3.0):
 
 
 def log_size():
-    return os.path.getsize(LOG) if LOG else 0
+    return os.path.getsize(LOG)
 
 
 def one(sock, panel, ns):
