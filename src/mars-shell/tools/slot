@@ -173,6 +173,13 @@ def number_arg(args):
     return int(args[0])
 
 
+def keep(number):
+    try:
+        os.utime(slot_dir(number) / "owner")
+    except FileNotFoundError:
+        sys.exit(f"slot {number} is free: take one with tools/slot claim LABEL")
+
+
 def show_list():
     for number in range(1, COUNT + 1):
         current = state(number)
@@ -326,7 +333,7 @@ def main():
     elif command == "env":
         print(exports(number_arg(args)))
     elif command == "keep":
-        (slot_dir(number_arg(args)) / "owner").touch()
+        keep(number_arg(args))
     elif command == "release":
         stop_rig(number_arg(args))
         (slot_dir(number_arg(args)) / "owner").unlink(missing_ok=True)

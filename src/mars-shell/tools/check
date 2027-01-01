@@ -21,11 +21,14 @@ step() {
 }
 
 step "context file sizes" tools/contextsize.sh
-step "no comments" python3 -I tools/nocomments.py
+step "this check misses no crate" python3 -I -m unittest discover -q -s tools -p check_test.py
+step "no comments" bash -c 'python3 -I -m unittest discover -q -s ../../tools -p nocomments_test.py && python3 -I ../../tools/nocomments.py core ui tools ../extensions'
 step "settings index" python3 -I tools/settingsindex.py
 step "motion rules" python3 -I tools/motionrules.py
+step "file addresses" bash -c 'python3 -I -m unittest discover -q -s tools -p fileurls_test.py && python3 -I tools/fileurls.py'
 step "vpn helper" python3 -I tools/vpnhelpercheck.py
 step "git keeps to its folder" python3 -I -m unittest discover -q -s tools -p repogit_test.py
+step "slots" python3 -I -m unittest discover -q -s tools -p slot_test.py
 step "dev only" python3 -I tools/devonlycheck.py
 step "extension ui" bash -c 'python3 -I -m unittest discover -q -s tools -p extensioncheck_test.py && python3 -I tools/extensioncheck.py'
 step "a rig can't write outside" python3 -I -m unittest discover -q -s tools -p rigbox_test.py
@@ -45,7 +48,7 @@ if [[ $scope == changed ]]; then
   done <<<"$answers"
   echo "== the change reaches: ${#crates[@]} crates${core:+ ($core)}, ${#daemon_tests[@]} daemon test files, ${#extensions[@]} extensions, ui: ${ui:-0}"
 else
-  extensions=(../extensions/*/Cargo.toml)
+  extensions=(../extensions/{*,shared/*}/Cargo.toml)
 fi
 
 in_core() { (cd core && "$@"); }
@@ -70,7 +73,7 @@ step "a rig keeps its settings" python3 -I -m unittest discover -q -s tools -p r
 for program in "${extensions[@]}"; do
   [ -f "$program" ] || continue
   folder=${program%/Cargo.toml}
-  step "extension ${folder##*/}" bash -c "cd $folder && cargo fmt --check -q && cargo clippy --locked --all-targets -q -- -D warnings && cargo test --locked --no-fail-fast -q"
+  step "extension ${folder#../extensions/}" bash -c "cd $folder && cargo fmt --check -q && cargo clippy --locked --all-targets -q -- -D warnings && cargo test --locked --no-fail-fast -q"
 done
 if [[ $ui ]]; then
   step "qml lint" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}" && cmake -S ui -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" --target all_qmllint'
@@ -88,6 +91,7 @@ if [[ $ui ]]; then
   step "row reveal" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/rowreveal-check" && cmake -S ui/tests/rowreveal -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-rowreveal-check" -silent'
   step "app surface" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/appsurface-check" && cmake -S ui/tests/appsurface -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-app-surface-check" -silent'
   step "preview cards" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/previewcards-check" && cmake -S ui/tests/previewcards -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-preview-cards-check" -silent'
+  step "panel logic" python3 -I ui/tests/panels/panelscheck.py
   step "note cards" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/notecards-check" && cmake -S ui/tests/notecards -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-notecards-check" -silent'
   step "note swipes" bash -c 'out="${MARS_UI_BUILD_DIR:-$HOME/.cache/mars/ui-build}/noteswipe-check" && cmake -S ui/tests/noteswipe -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build "$out" && "$out/mars-noteswipe-check" -silent'
   if command -v clang-format >/dev/null; then

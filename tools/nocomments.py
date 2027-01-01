@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
+"""usage: tools/nocomments.py FOLDER...
+Lists the comment lines in the code of the folders, but for `// SAFETY:`, and fails when there are any."""
+
 import re
 import sys
 from pathlib import Path
 
-SOURCES = Path(__file__).resolve().parent.parent.parent
-CHECKED_TREES = ["mars-shell/core", "mars-shell/ui", "mars-shell/tools", "extensions"]
 SKIPPED_DIRS = {"target", "build", "node_modules", "__pycache__", "spikes"}
 SLASH_LANGUAGES = {".rs", ".cpp", ".h", ".qml", ".js", ".frag", ".vert", ".glsl"}
 HASH_LANGUAGES = {".py", ".sh", ".toml", ".cmake"}
@@ -33,11 +34,20 @@ def strip_strings(line, quote_chars):
     return "".join(result)
 
 
-RAW_STRING = re.compile(r'(?<![A-Za-z0-9_])r(?:(#+)"(?:.|\n)*?"\1|"[^"]*")')
+RUST_COMMENT_OR_LITERAL = re.compile(
+    r"""(?P<comment>//[^\n]*|/\*[\s\S]*?(?:\*/|\Z))
+    |(?<![A-Za-z0-9_])[bc]?r(?P<hashes>\#*)"[\s\S]*?"(?P=hashes)
+    |"(?:\\[\s\S]|[^"\\])*"
+    |'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'""",
+    re.VERBOSE,
+)
 
 
-def blank_raw_strings(text):
-    return RAW_STRING.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), text)
+def blank_rust_literals(text):
+    def blanked(match):
+        return match.group(0) if match["comment"] else re.sub(r"[^\n]", " ", match.group(0))
+
+    return RUST_COMMENT_OR_LITERAL.sub(blanked, text)
 
 
 def slash_comments(lines):
@@ -66,10 +76,12 @@ def hash_comments(lines):
             yield number
 
 
-def checked_files():
-    for tree in CHECKED_TREES:
-        for path in sorted((SOURCES / tree).rglob("*")):
-            if not path.is_file() or SKIPPED_DIRS & set(path.relative_to(SOURCES).parts):
+def checked_files(folders):
+    for folder in folders:
+        if not folder.is_dir():
+            sys.exit(f"{folder}: no such folder")
+        for path in sorted(folder.rglob("*")):
+            if not path.is_file() or SKIPPED_DIRS & set(path.relative_to(folder).parts):
                 continue
             if path.suffix in SLASH_LANGUAGES:
                 yield path, slash_comments
@@ -78,18 +90,21 @@ def checked_files():
 
 
 def main():
+    folders = [Path(name) for name in sys.argv[1:]]
+    if not folders:
+        sys.exit(__doc__)
     found = 0
-    for path, find_comments in checked_files():
+    for path, find_comments in checked_files(folders):
         text = path.read_text(errors="replace")
         lines = text.splitlines()
-        scanned = blank_raw_strings(text).splitlines() if path.suffix == ".rs" else lines
+        scanned = blank_rust_literals(text).splitlines() if path.suffix == ".rs" else lines
         for number in find_comments(scanned):
             found += 1
-            if "--count" not in sys.argv:
-                print(f"{path.relative_to(SOURCES)}:{number}: {lines[number - 1].strip()}")
+            print(f"{path}:{number}: {lines[number - 1].strip()}")
     if found:
         print(f"{found} comment lines (only `// SAFETY:` is allowed; see AGENTS.md)")
     return 1 if found else 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

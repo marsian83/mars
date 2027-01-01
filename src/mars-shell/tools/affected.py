@@ -99,7 +99,8 @@ def affected_extensions(files, core_folders):
             return False
         return any(reaches(used, seen) for used in path_dependencies(folder))
 
-    return [m.parent.name for m in sorted(EXTENSIONS.glob("*/Cargo.toml")) if reaches(m.parent, set())]
+    crates = sorted(m.parent for places in ("*", "shared/*") for m in EXTENSIONS.glob(f"{places}/Cargo.toml"))
+    return [crate.relative_to(EXTENSIONS) for crate in crates if reaches(crate, set())]
 
 
 def daemon_tests(files, crates, folders, elsewhere):
