@@ -40,6 +40,14 @@ fn line(sub: impl Into<String>, tone: &'static str) -> Line {
     }
 }
 
+fn sub(row: &Row) -> String {
+    let words = row.standing.words();
+    if row.from_afar == 0 {
+        return words.into();
+    }
+    format!("{words} · {} running", row.from_afar)
+}
+
 fn plural(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
@@ -135,7 +143,7 @@ pub(super) fn topic(rows: &[Row], home: &Path) -> Value {
                 "folder": row.folder.to_string_lossy(),
                 "title": title(row, rows),
                 "tip": tip(row, home),
-                "sub": standing.words(),
+                "sub": sub(row),
                 "tone": if standing == Standing::Untrusted { "attention" } else { "" },
                 "ready": standing == Standing::Ready,
                 "on": row.on,
@@ -167,22 +175,33 @@ mod tests {
         }
     }
 
-    fn sub(rows: &[Row]) -> Value {
+    fn summed_up(rows: &[Row]) -> Value {
         topic(rows, Path::new("/home/alice"))["sub"].clone()
     }
 
     #[test]
     fn the_line_counts_folders_or_names_what_stands_in_the_way() {
         let ready = || row("/home/alice/site", Standing::Ready);
-        assert_eq!(sub(&[]), "No folders yet");
-        assert_eq!(sub(&[ready()]), "On in 1 folder");
+        assert_eq!(summed_up(&[]), "No folders yet");
+        assert_eq!(summed_up(&[ready()]), "On in 1 folder");
         let by_hand = row("/home/alice/dotfiles", Standing::RunByHand);
-        assert_eq!(sub(&[ready(), by_hand]), "On in 2 folders");
-        assert_eq!(sub(&[row("/home/alice/site", Standing::Off)]), "Off");
+        assert_eq!(summed_up(&[ready(), by_hand]), "On in 2 folders");
+        assert_eq!(summed_up(&[row("/home/alice/site", Standing::Off)]), "Off");
         let untrusted = row("/home/alice/recipes", Standing::Untrusted);
-        assert_eq!(sub(&[ready(), untrusted]), "recipes isn't trusted yet");
+        assert_eq!(
+            summed_up(&[ready(), untrusted]),
+            "recipes isn't trusted yet"
+        );
         let signed_out = row("/home/alice/site", Standing::SignedOut);
-        assert_eq!(sub(&[signed_out]), "Sign in to use it");
+        assert_eq!(summed_up(&[signed_out]), "Sign in to use it");
+    }
+
+    #[test]
+    fn a_folder_counts_its_chats_from_the_app_while_they_run() {
+        let mut site = row("/home/alice/site", Standing::Ready);
+        assert_eq!(sub(&site), "Ready");
+        site.from_afar = 2;
+        assert_eq!(sub(&site), "Ready · 2 running");
     }
 
     #[test]
