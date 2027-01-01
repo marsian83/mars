@@ -13,7 +13,7 @@ namespace mars_float {
     void placedByHand(const PHLWINDOW& w);
     void keepTopInReach(const PHLWINDOW& w);
     void leftAsTiled(const PHLWINDOW& w);
-    bool pushedAside(const PHLWINDOW& w);
+    bool wasPushedTo(const PHLWINDOW& w, const CBox& box);
     void forgetScreen(const PHLWINDOW& w);
     void forgetScreens();
 

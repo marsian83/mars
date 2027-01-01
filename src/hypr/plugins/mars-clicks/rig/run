@@ -15,6 +15,7 @@ trap finish EXIT
 key() { "$RIG" h eval "hl.plugin.mars_copilot_rig.key($1, $2, 0)" >/dev/null; }
 tap() { key "$1" true; key "$1" false; }
 listen() {
+    rm -f "$RIG_RT/heard"
     python3 -I "$HERE/listen.py" "$socket" "$RIG_RT/heard" & listener=$!
     for _ in $(seq 50); do grep -q connected "$RIG_RT/heard" 2>/dev/null && break; sleep 0.1; done
 }
@@ -41,12 +42,17 @@ expect "no volume or brightness keys; a release names its own press" "key down 5
 kill "$listener"; wait "$listener" 2>/dev/null
 
 listen
+tap 116; tap 119; tap 121; tap 122; tap 123; tap 124
+expect "Pause, the keypad's comma, Hangul, Hanja and Yen are keys, power isn't" "key down 7;key up 7;key down 8;key up 8;key down 9;key up 9;key down 10;key up 10;key down 11;key up 11;"
+kill "$listener"; wait "$listener" 2>/dev/null
+
+listen
 printf 'a 500 500\nd\ns 50\nu\n' | "$RIG" pointer >/dev/null
-expect "a click" "button down 7;button up 7;"
+expect "a click" "button down 12;button up 12;"
 
 if command -v wtype >/dev/null; then
     env -i HOME="$HOME" PATH=/usr/bin XDG_RUNTIME_DIR="$RIG_RT" WAYLAND_DISPLAY=wayland-1 wtype ab
-    expect "nothing from a virtual keyboard" "button down 7;button up 7;"
+    expect "nothing from a virtual keyboard" "button down 12;button up 12;"
 else
     echo "skip  no wtype: typing from a virtual keyboard not tried"
 fi

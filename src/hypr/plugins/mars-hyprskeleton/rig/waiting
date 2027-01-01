@@ -13,12 +13,15 @@ ENTER=28 LETTER=30 SUPER=125 CTRL=29
 
 if [ $# -eq 0 ]; then
   out=$(mktemp -d)
-  for group in typing asking commands launchers floating screen tray; do "$0" "$group" > "$out/$group" 2>&1 & done
-  wait
+  groups=() failed=0
+  for group in typing asking commands launchers floating screen tray; do
+    "$0" "$group" > "$out/$group" 2>&1 &
+    groups+=($!)
+  done
+  for group in "${groups[@]}"; do wait "$group" || failed=1; done
   cat "$out"/*
-  failures=$(cat "$out"/* | grep -c '^FAIL')
   rm -r "$out"
-  exit $((failures > 0))
+  exit $failed
 fi
 
 GROUP=$1
@@ -39,7 +42,7 @@ class_with_keyboard() { h -j activewindow | python3 -I -c 'import json, sys; pri
 address() { h -j clients | python3 -I -c 'import json, sys; print(next((c["address"] for c in json.load(sys.stdin) if c["class"] == sys.argv[1]), ""))' "$1"; }
 state() { h -j clients | python3 -I -c 'import json, sys; print(next((c[sys.argv[2]] for c in json.load(sys.stdin) if c["class"] == sys.argv[1]), ""))' "$1" "$2"; }
 opens() { touch "$RIG_RT/open-$1"; wait_for "$1"; }
-wait_for() { for _ in $(seq 60); do [ -n "$(address "$1")" ] && { sleep 0.3; return; }; sleep 0.1; done; echo "FAIL $1 never opened"; }
+wait_for() { for _ in $(seq 60); do [ -n "$(address "$1")" ] && { sleep 0.3; return; }; sleep 0.1; done; echo "FAIL $1 never opened"; failures=$((failures + 1)); }
 focus() { lua "hl.dispatch(hl.dsp.focus({ window = 'class:^$1\$' }))"; sleep 0.1; }
 cards() {
   lua "local f = io.open('$RIG_RT/cards', 'w') f:write(hl.plugin.mars_hyprskeleton.list()) f:close()"
@@ -311,7 +314,7 @@ tray() {
 plugins=(mars-hyprskeleton "$KEYBOARD")
 [ "$GROUP" = floating ] && plugins+=("$FLOAT")
 [ "$GROUP" = screen ] && export RIG_FULLSCREEN=1
-RIG_ANIM=${RIG_ANIM:-0} "$RIG" start "${plugins[@]}" > /dev/null || exit 1
+RIG_ANIM=${RIG_ANIM:-0} "$RIG" start "${plugins[@]}" > /dev/null || { echo "FAIL $GROUP: the rig did not start"; exit 1; }
 trap '"$RIG" stop' EXIT
 "$RIG" client used > /dev/null
 wait_for used

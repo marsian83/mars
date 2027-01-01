@@ -194,6 +194,11 @@ namespace mars_float::halves {
         return HELD ? std::optional{HELD->home.copy().translate(originOf(w->m_workspace))} : std::nullopt;
     }
 
+    void setHome(const PHLWINDOW& w, const CBox& home) {
+        if (auto* held = heldBy(w))
+            held->home = home.copy().translate(-originOf(w->m_workspace));
+    }
+
     PHLWINDOW windowIn(const PHLWORKSPACE& ws, const SPart& part, const PHLWINDOW& except) {
         dropMoved();
         PHLWINDOW top;

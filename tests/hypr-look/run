@@ -1,0 +1,6 @@
+#!/bin/sh
+# tests/hypr-look/run: the theme's colours that hypr/looknfeel.lua gives Hyprland's plugins, at a login
+# and when it runs again for new colours, against a stand-in that only remembers them. No Hyprland needed.
+# MARS_HYPR_DIR points it at another copy.
+cd "$(dirname "$0")" || exit 1
+MARS_HYPR_DIR=${MARS_HYPR_DIR:-$(cd ../../hypr/.config/hypr && pwd)} exec lua test_look.lua

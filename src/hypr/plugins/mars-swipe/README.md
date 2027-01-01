@@ -148,4 +148,4 @@ Known: a rubber band released while still moving outward carries on ~45 px furth
 the edge before it returns (only the speed toward the goal is capped).
 
 The plugin refuses to load into a Hyprland it was not built for. After an update `setup.sh`
-rebuilds it, or `mars-plugins-repair` does at the next login.
+rebuilds it, or `mars-hypr-plugins after-update` does before the next login.

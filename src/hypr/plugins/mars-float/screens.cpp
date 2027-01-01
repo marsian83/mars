@@ -123,6 +123,18 @@ namespace mars_float {
             return LOST > 0 && RAISED.h >= w->layoutTarget()->minSize().value_or(Vector2D{1, 1}).y ? RAISED : pushedInto(w, tile, now);
         }
 
+        // A window pushed in by a smaller screen and then given a half: with the room back, the half
+        // gives it its own place back too.
+        void comeHomeInHalf(const PHLWINDOW& w, SSeen& seen, const SScreen& now) {
+            const auto HELD = halves::homeOf(w);
+            if (!seen.home || !HELD || now.size == seen.screen.size || !leftAt(HELD->copy().translate(-now.origin), seen.pushedTo))
+                return;
+            if (showsLess(seen.home->box, now.area, areaAtSize(now, seen.home->screenSize)))
+                return;
+            halves::setHome(w, seen.home->box.copy().translate(now.origin));
+            seen.home.reset();
+        }
+
         void fit(const PHLWINDOW& w, SSeen& seen, const SScreen& now) {
             const CBox BOX  = boxOnScreen(w, seen, now);
             const CBox FROM = BOX.copy().translate(seen.screen.origin);
@@ -187,7 +199,8 @@ namespace mars_float {
             return;
         }
         if (!isMinimized(w) && halves::refit(w)) {
-            *seen = {.target = seen->target, .screen = *NOW};
+            comeHomeInHalf(w, *seen, *NOW);
+            *seen = {.target = seen->target, .screen = *NOW, .home = seen->home, .pushedTo = seen->pushedTo};
             return;
         }
         if (seen->spot && !seen->filled && !isMinimized(w) && movedSinceSent(w, *seen->spot, *NOW))
@@ -240,8 +253,9 @@ namespace mars_float {
         auto* seen = seenOf(w);
         if (!seen)
             return;
-        const CBox BOX = goalBox(w).translate(-seen->screen.origin);
-        if (!samePlace(BOX, seen->pushedTo))
+        const CBox BOX  = goalBox(w).translate(-seen->screen.origin);
+        const CBox FREE = halves::homeOf(w).value_or(goalBox(w)).translate(-seen->screen.origin);
+        if (!samePlace(FREE, seen->pushedTo))
             seen->home.reset();
         if (seen->tile && !samePlace(BOX, *seen->tile))
             seen->tile.reset();
@@ -265,9 +279,9 @@ namespace mars_float {
         g_seen.push_back({.target = w->layoutTarget(), .screen = *NOW, .tile = goalBox(w).translate(-NOW->origin)});
     }
 
-    bool pushedAside(const PHLWINDOW& w) {
+    bool wasPushedTo(const PHLWINDOW& w, const CBox& box) {
         const auto* SEEN = seenOf(w);
-        return SEEN && leftWhereItWasPushed(*SEEN, goalBox(w).translate(-SEEN->screen.origin));
+        return SEEN && leftWhereItWasPushed(*SEEN, box.copy().translate(-SEEN->screen.origin));
     }
 
     void forgetScreen(const PHLWINDOW& w) {

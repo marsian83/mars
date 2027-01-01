@@ -45,7 +45,7 @@ focus() { h "hl.dispatch(hl.dsp.focus({ window = \"class:$1\" }))"; }
 in_order() { focus a; focus b; focus c; forget; }
 
 KEYBOARD=$COPILOT/rig/fake-keyboard.so
-[ "$KEYBOARD" -nt "$COPILOT/rig/fake_keyboard.cpp" ] || make -s -C "$COPILOT" rig/fake-keyboard.so || exit 1
+make -q -C "$COPILOT" rig/fake-keyboard.so 2>/dev/null || make -s -C "$COPILOT" rig/fake-keyboard.so || exit 1
 # the rig loads the rig.lua beside a plugin with its settings, so a reload loads these again too
 LOADED=$(mktemp -d)
 trap 'rm -r "$LOADED"' EXIT

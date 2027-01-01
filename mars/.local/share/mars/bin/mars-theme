@@ -658,24 +658,11 @@ def running(name: str) -> bool:
     return subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL).returncode == 0
 
 
-PLUGINS_RECOLOUR = f"""
-for _, p in pairs(hl.get_loaded_plugins()) do
-    local t = dofile([[{OUT_DIR / "hypr.lua"}]])
-    if p.name == "mars-hyprskeleton" then
-        hl.config({{ plugin = {{ mars_hyprskeleton = {{ bg = t.bg, fg = t.fg }} }} }})
-    elseif p.name == "mars-float" and hl.get_config("plugin:mars_float:accent") ~= nil then
-        hl.config({{ plugin = {{ mars_float = {{ accent = t.accent, bg = t.bg, fg = t.fg }} }} }})
-    end
-end
-"""
-
-
 def recolour_hyprland() -> bool:
-    """Run hypr/looknfeel.lua again, which reads the colours: every window is recoloured at
-    once. (`hyprctl reload` would too, but it also re-applies the monitors, and the screens
-    can blink.)"""
-    out = subprocess.run(["hyprctl", "eval", f"{HYPR_LOOK} {PLUGINS_RECOLOUR}"],
-                         capture_output=True, text=True)
+    """Run hypr/looknfeel.lua again, which reads the colours: every window and plugin is
+    recoloured at once. (`hyprctl reload` would too, but it also re-applies the monitors, and
+    the screens can blink.)"""
+    out = subprocess.run(["hyprctl", "eval", HYPR_LOOK], capture_output=True, text=True)
     if out.returncode != 0 or out.stdout.startswith("error"):
         print(f"mars-theme: Hyprland kept its colours: {(out.stdout or out.stderr).strip()}",
               file=sys.stderr)

@@ -20,9 +20,11 @@ namespace mars_clicks {
         std::vector<SHeld>  g_heldKeys, g_heldButtons;
         uint16_t            g_pair = 0;
 
-        // volume, brightness, media and the like already sound or show something of their own
+        // volume, brightness, media and the like already sound or show something of their own; among their
+        // codes are a few typing keys: some of the keypad's, Pause, Hangul, Hanja, Yen, Super and Compose
         bool hasItsOwnFeedback(uint32_t key) {
-            return key >= KEY_MUTE && key != KEY_LEFTMETA && key != KEY_RIGHTMETA && key != KEY_COMPOSE;
+            const bool TYPING_KEY = key >= KEY_KPEQUAL && key <= KEY_COMPOSE && key != KEY_SCALE;
+            return key >= KEY_MUTE && !TYPING_KEY;
         }
 
         eKind kindOfKey(uint32_t key) {

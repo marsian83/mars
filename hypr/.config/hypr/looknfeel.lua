@@ -39,8 +39,8 @@ hl.config({
         col = {
             border_active = active_border,
             border_inactive = theme.border_inactive,
-            border_locked_active = 1,
-            border_locked_inactive = 1,
+            border_locked_active = active_border,
+            border_locked_inactive = theme.border_inactive,
         },
 
         groupbar = {
@@ -119,6 +119,17 @@ hl.config({
         hide_on_key_press = true,
     },
 })
+
+-- The plugins that draw in the theme's colours. Hyprland loads plugins after the config runs, then
+-- runs it again: their options exist from that second pass on.
+for plugin, colours in pairs({
+    mars_float = { accent = theme.accent, bg = theme.bg, fg = theme.fg },
+    mars_hyprskeleton = { bg = theme.bg, fg = theme.fg },
+}) do
+    if hl.get_config("plugin:" .. plugin .. ":bg") ~= nil then
+        hl.config({ plugin = { [plugin] = colours } })
+    end
+end
 
 -- nouveau doesn't show the hardware pointer on many older NVIDIA cards, which leaves the
 -- pointer invisible on their screens, so where a card runs on nouveau Hyprland draws the

@@ -170,7 +170,7 @@ Set by `window-choices.lua` from Settings > Windows (the loader is
 |---|---|---|
 | `workspaces` | `""` | which workspaces float: empty for none, `*` for every one but special workspaces, else a comma list of workspace names (`1,3,web`) |
 | `edges` | `true` | a window dragged to a screen edge takes a half, a quarter or, at the top, all of the screen |
-| `accent`, `bg`, `fg` | | the outline's colour, and its names' background and text: the theme's, set by `mars-float.lua` and again by `mars-theme` when the theme changes |
+| `accent`, `bg`, `fg` | | the outline's colour, and its names' background and text: the theme's, set by `looknfeel.lua`, which runs again when the theme changes |
 | `reduced_motion` | `false` | a window fades where it is when it is minimized or comes back, without shrinking or moving, and outlines fade in place; `hypr/motion.lua` sets it while Reduce motion is on |
 
 ## When something goes wrong

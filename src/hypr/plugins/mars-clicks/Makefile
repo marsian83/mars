@@ -34,4 +34,4 @@ install: mars-clicks.so
 clean:
 	rm -f mars-clicks.so $(HYPR_STAMP)
 
-.PHONY: all install clean rig-test
+.PHONY: all install clean rig-test ../mars-copilot/rig/fake-keyboard.so

@@ -47,4 +47,4 @@ install: mars-hyprskeleton.so
 clean:
 	rm -f mars-hyprskeleton.so feels.hpp $(HYPR_STAMP)
 
-.PHONY: all install clean rig-test
+.PHONY: all install clean rig-test ../mars-float/mars-float.so ../mars-copilot/rig/fake-keyboard.so

@@ -67,7 +67,7 @@ is_dev_only() { # is_dev_only PATH (under the prefix)
     lib/mars/shims/xdg-open) return 1 ;;
     lib/mars/shims/*) return 0 ;;
     lib/mars/bin/mars-hypr-plugins) return 0 ;;
-    lib/mars/libexec/mars-plugins-repair | lib/mars/libexec/mars-calculator-rebuild) return 0 ;;
+    lib/mars/libexec/mars-calculator-rebuild) return 0 ;;
     lib/systemd/user/mars-hypr-plugins.* | lib/systemd/user/mars-calculator-rebuild.*) return 0 ;;
   esac
   return 1

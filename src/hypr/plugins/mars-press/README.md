@@ -58,8 +58,8 @@ Debugging: `debug_hold = 0.8` freezes the effect at 80% strength, and
 ## After a Hyprland update
 
 An out-of-date build refuses to load; it doesn't crash Hyprland. `setup.sh` rebuilds it,
-and so does `mars-plugins-repair` at the next login when the update skipped `setup.sh`.
-Until that login the running Hyprland keeps its old copy loaded.
+and so does `mars-hypr-plugins after-update` when the update skipped `setup.sh`.
+Until the next login the running Hyprland keeps its old copy loaded.
 
 To swap in a new build without logging out, `hyprctl reload` isn't enough because
 Hyprland keeps the already-loaded copy. Run:

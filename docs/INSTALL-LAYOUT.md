@@ -47,8 +47,7 @@ install: the units, the D-Bus files and the uwsm env. Desktop entries name bare 
 find them on PATH.
 
 Left out of a package (only a checkout uses them): `mars-hypr-plugins`,
-`mars-plugins-repair`, `mars-calculator-rebuild` and their units,
-and the build queue's shims.
+`mars-calculator-rebuild` and their units, and the build queue's shims.
 
 ## Per account
 

@@ -244,8 +244,9 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   pulled in, its `home` (box and screen size) and where it was pushed to. Every later screen is worked
   out from the home, never from the pushed spot, so any number of changes ends where it began. A
   window is still "where it was pushed" within 1 px of place and 32 px of size (apps round their
-  size to a grid). `tile` is the box a window kept from its tile; it counts as long as
-  the window is still there. Not kept across a plugin reload.
+  size to a grid). A half keeps this record, and the box it had before is what counts then: that box
+  goes home once the screen has the room. `tile` is the box a window kept from its tile; it counts as
+  long as the window is still there. Not kept across a plugin reload.
 - Remembered spots are kept only for tagged windows, so dialogs, which share their app's
   class, never overwrite the main window's spot.
 

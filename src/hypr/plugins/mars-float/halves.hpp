@@ -8,6 +8,7 @@ namespace mars_float::halves {
 
     std::optional<SPart> partOf(const PHLWINDOW& w);
     std::optional<CBox>  homeOf(const PHLWINDOW& w);
+    void                 setHome(const PHLWINDOW& w, const CBox& home);
     PHLWINDOW            windowIn(const PHLWORKSPACE& ws, const SPart& part, const PHLWINDOW& except);
     SSplit               splitOn(const PHLWORKSPACE& ws);
     CBox                 outerOf(const PHLWINDOW& w, const CBox& box);
