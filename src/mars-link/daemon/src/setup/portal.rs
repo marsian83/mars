@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use mars_link_core::accepted;
 use mars_link_proto::LINK_PORTS;
 use socket2::Domain;
 use socket2::Protocol;
@@ -91,10 +92,6 @@ fn listen_before_the_address_exists(address: SocketAddr) -> io::Result<TcpListen
     TcpListener::from_std(socket.into())
 }
 
-/// The page carries the one-time pairing secret, so it is served only to the phone on the
-/// setup hotspot (10.42.0.0/24). The address is freebound and reachable from any interface that
-/// can route to it, so a neighbour on the laptop's own Wi-Fi/LAN must not be answered. Loopback
-/// is the laptop itself, already trusted.
 fn from_hotspot(peer: IpAddr) -> bool {
     match peer {
         IpAddr::V4(ip) => ip.octets()[..3] == [10, 42, 0] || ip.is_loopback(),
@@ -107,13 +104,13 @@ pub(crate) async fn serve(listener: TcpListener, portal: Portal) {
     let mut answering = JoinSet::new();
     loop {
         tokio::select! {
-            accepted = listener.accept() => match accepted {
-                Ok((stream, peer)) if from_hotspot(peer.ip()) => {
+            (stream, peer) = accepted(|| listener.accept()) => {
+                if from_hotspot(peer.ip()) {
                     answering.spawn(answer(stream, Arc::clone(&portal)));
+                } else {
+                    log::debug!("the setup page: ignored a request from {peer}");
                 }
-                Ok((_, peer)) => log::debug!("the setup page: ignored a request from {peer}"),
-                Err(error) => log::debug!("the setup page: {error}"),
-            },
+            }
             Some(_) = answering.join_next() => {}
         }
     }

@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::path::PathBuf;
+use std::process::Stdio;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -323,13 +324,13 @@ async fn receive_whole(device: &mut Device, transfer: u64, size: usize) -> Vec<u
 async fn accept_offer(device: &mut Device, transfer: u64) -> Value {
     let offer = device.hear_packet("mars.file.offer").await;
     assert_eq!(offer["transfer"], transfer);
-    device
-        .packet(
-            "mars.file.answer",
-            json!({"transfer": transfer, "accepted": true}),
-        )
-        .await;
+    accepted(device, &offer).await;
     offer
+}
+
+async fn accepted(device: &mut Device, offer: &Value) {
+    let answer = json!({"transfer": offer["transfer"], "accepted": true});
+    device.packet("mars.file.answer", answer).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -376,6 +377,34 @@ async fn send_files_reaches_the_device_whole_and_can_be_canceled() {
     let cancel = device.hear_packet("mars.file.cancel").await;
     assert_eq!(cancel, json!({"transfer": transfer, "reason": "canceled"}));
     assert_eq!(ended(&mut changes, transfer).await.3, "canceled");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_send_command_ends_when_the_daemon_dies_during_a_transfer() {
+    let (mut running, address, _) = start("send-command");
+    let proxy = link_proxy(&address).await;
+    let (mut device, _) = Device::link(&proxy).await;
+    let path = running.state.join("big.bin");
+    std::fs::write(&path, generated(SENT_FILE_BYTES)).unwrap();
+    let sending = tokio::process::Command::new(env!("CARGO_BIN_EXE_mars-link"))
+        .arg("send")
+        .arg(&path)
+        .env("DBUS_SESSION_BUS_ADDRESS", &address)
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let offer = device.hear_packet("mars.file.offer").await;
+    accepted(&mut device, &offer).await;
+    while !matches!(device.hear().await, Heard::Chunk { .. }) {}
+    running.daemon.kill().unwrap();
+    let ended = time::timeout(WAIT, sending.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    let told = String::from_utf8_lossy(&ended.stderr);
+    assert_eq!(ended.status.code(), Some(1), "{told}");
+    assert!(told.contains("mars-link stopped"), "{told}");
 }
 
 async fn tell_version(device: &mut Device, version: u64) {

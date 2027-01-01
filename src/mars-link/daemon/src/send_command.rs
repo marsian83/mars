@@ -19,6 +19,7 @@ use crate::files::words::bytes;
 pub(crate) const COMMAND: &str = "send";
 const INTERFACE: &str = "org.mars.Link1";
 const USAGE: &str = "usage: mars-link send [--to NAME] FILE...";
+const STOPPED: &str = "mars-link stopped";
 const EXIT_FAILED: i32 = 1;
 const EXIT_USAGE: i32 = 2;
 const EXIT_INTERRUPTED: i32 = 130;
@@ -105,6 +106,7 @@ async fn send(request: Request) -> anyhow::Result<i32> {
         .context("mars-link isn't running")?;
     let (key, name) = pick(&devices, request.to.as_deref())?;
     let mut changes = link.receive_signal("TransferChanged").await?;
+    let mut owners = link.receive_owner_changed().await?;
     let paths: Vec<String> = request
         .files
         .iter()
@@ -117,7 +119,7 @@ async fn send(request: Request) -> anyhow::Result<i32> {
     let shows_progress = io::stderr().is_terminal();
     loop {
         let message = tokio::select! {
-            message = changes.next() => message.context("mars-link stopped")?,
+            biased;
             interrupted = tokio::signal::ctrl_c() => {
                 interrupted?;
                 let _: bool = link.call("CancelTransfer", &(transfer,)).await?;
@@ -125,42 +127,49 @@ async fn send(request: Request) -> anyhow::Result<i32> {
                 say(&mut io::stderr(), "Canceled");
                 return Ok(EXIT_INTERRUPTED);
             }
+            message = changes.next() => message.context(STOPPED)?,
+            _ = owners.next() => {
+                clear_line(shows_progress);
+                anyhow::bail!(STOPPED);
+            }
         };
         let Ok((row,)) = message.body().deserialize::<(TransferRow,)>() else {
             continue;
         };
-        let (which, _, _, state, done, total, detail, _, _) = row;
-        if which != transfer {
-            continue;
-        }
-        match state.as_str() {
-            SENDING => {
-                if shows_progress {
-                    show_progress(&name, done, total);
-                }
-            }
-            DONE => {
-                clear_line(shows_progress);
-                say(&mut io::stdout(), &detail);
-                return Ok(0);
-            }
-            _ => {
-                clear_line(shows_progress);
-                say(&mut io::stderr(), &format!("mars-link: {detail}"));
-                return Ok(EXIT_FAILED);
-            }
+        if row.0 == transfer
+            && let Some(exit_code) = tell(&name, &row, shows_progress)
+        {
+            return Ok(exit_code);
         }
     }
 }
 
+fn tell(name: &str, row: &TransferRow, shows_progress: bool) -> Option<i32> {
+    let (_, _, _, state, done, total, detail, _, _) = row;
+    if state == SENDING {
+        if shows_progress {
+            show_progress(name, *done, *total);
+        }
+        return None;
+    }
+    clear_line(shows_progress);
+    if state == DONE {
+        say(&mut io::stdout(), detail);
+        return Some(0);
+    }
+    say(&mut io::stderr(), &format!("mars-link: {detail}"));
+    Some(EXIT_FAILED)
+}
+
+fn names<'a>(devices: impl IntoIterator<Item = &'a DeviceRow>) -> String {
+    devices
+        .into_iter()
+        .map(|(_, name, ..)| name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn pick(devices: &[DeviceRow], to: Option<&str>) -> anyhow::Result<(String, String)> {
-    let names = || {
-        devices
-            .iter()
-            .map(|(_, name, ..)| name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
     let linked = |(_, _, link, ..): &&DeviceRow| !link.is_empty();
     let Some(to) = to else {
         let linked: Vec<&DeviceRow> = devices.iter().filter(linked).collect();
@@ -168,9 +177,9 @@ fn pick(devices: &[DeviceRow], to: Option<&str>) -> anyhow::Result<(String, Stri
             [(key, name, ..)] => Ok((key.clone(), name.clone())),
             [] if devices.is_empty() => anyhow::bail!("no phone or tablet is paired"),
             [] => anyhow::bail!("no phone or tablet is linked right now"),
-            _ => anyhow::bail!(
+            several => anyhow::bail!(
                 "several devices are linked ({}): pick one with --to NAME",
-                names()
+                names(several.iter().copied())
             ),
         };
     };
@@ -181,7 +190,10 @@ fn pick(devices: &[DeviceRow], to: Option<&str>) -> anyhow::Result<(String, Stri
     match matching.as_slice() {
         [device] if linked(device) => Ok((device.0.clone(), device.1.clone())),
         [device] => anyhow::bail!("{} isn't linked right now", device.1),
-        [] => anyhow::bail!("no paired device is called {to} (paired: {})", names()),
+        [] => anyhow::bail!(
+            "no paired device is called {to} (paired: {})",
+            names(devices)
+        ),
         _ => anyhow::bail!("several paired devices are called {to}"),
     }
 }
@@ -238,6 +250,19 @@ mod tests {
         assert_eq!(pick(&devices, Some("tab")).unwrap().0, "k1");
         assert!(pick(&devices, Some("Phone")).is_err());
         assert!(pick(&devices, Some("Watch")).is_err());
+    }
+
+    #[test]
+    fn only_the_linked_devices_are_offered_when_several_are() {
+        let devices = [
+            row("k1", "Tab", "wifi"),
+            row("k2", "Phone", "cable"),
+            row("k3", "Watch", ""),
+        ];
+        let problem = pick(&devices, None).unwrap_err().to_string();
+        assert!(problem.contains("(Tab, Phone)"), "{problem}");
+        let problem = pick(&devices, Some("Desk")).unwrap_err().to_string();
+        assert!(problem.contains("(paired: Tab, Phone, Watch)"), "{problem}");
     }
 
     #[test]

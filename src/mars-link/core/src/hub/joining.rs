@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::future;
-use std::io;
 use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::pin::pin;
@@ -23,6 +22,7 @@ use super::Hub;
 use super::HubEvent;
 use crate::beacon_sockets::Heard;
 use crate::carrier::Carrier;
+use crate::connections::accepted;
 use crate::networks::LocalNetwork;
 use crate::pairing_beacons::DevicePairingBeacons;
 use crate::pairing_window::PAIRING_OPEN_FOR;
@@ -282,10 +282,8 @@ impl DialedIn {
                     }
                     None => handed = false,
                 },
-                accepted = accept(self.listener.as_ref()) => {
-                    if let Ok((stream, from)) = accepted
-                        && laptops.contains(&from.ip())
-                    {
+                (stream, from) = accept(self.listener.as_ref()) => {
+                    if laptops.contains(&from.ip()) {
                         log::info!("the laptop dialed in from {from} to pair");
                         return Some(Reached::by_network(stream, from));
                     }
@@ -295,9 +293,9 @@ impl DialedIn {
     }
 }
 
-async fn accept(listener: Option<&TcpListener>) -> io::Result<(TcpStream, SocketAddr)> {
+async fn accept(listener: Option<&TcpListener>) -> (TcpStream, SocketAddr) {
     match listener {
-        Some(listener) => listener.accept().await,
+        Some(listener) => accepted(|| listener.accept()).await,
         None => future::pending().await,
     }
 }

@@ -290,15 +290,12 @@ impl DeviceSound {
     }
 
     pub(crate) fn node_due(&mut self, kind: NodeKind, now: Instant) -> bool {
-        if self.unlinked_since.is_some() || self.node_slot(kind).is_some() {
-            return false;
-        }
         let retry = self.retry_slot(kind);
         if retry.is_some_and(|at| at > now) {
             return false;
         }
         *retry = None;
-        true
+        self.unlinked_since.is_none() && self.node_slot(kind).is_none()
     }
 
     pub(crate) fn first_told(&self, kind: NodeKind) -> Told<'static> {

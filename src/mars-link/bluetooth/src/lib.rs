@@ -236,8 +236,8 @@ impl Bluetooth {
         hub.calling.remove(device);
         let address = hub.routes.disown(device);
         hub.saved.forget(device);
-        if let Some(path) = address.and_then(|address| hub.path_of_address(&address)) {
-            hub.await_claim(&path, Instant::now(), None);
+        if let Some(address) = address {
+            hub.forget_bond(address);
         }
         self.shared.save(&mut hub);
         self.shared.changed(&hub);

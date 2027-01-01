@@ -7,15 +7,14 @@ use std::ptr;
 use std::task::Context;
 use std::task::Poll;
 use std::task::ready;
-use std::time::Duration;
 
 use mars_link_core::NodeHandle;
+use mars_link_core::accepted;
 use mars_link_proto::BLUETOOTH_PSM;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncWrite;
 use tokio::io::ReadBuf;
 use tokio::io::unix::AsyncFd;
-use tokio::time;
 
 use crate::readable_fd::readable_fd;
 
@@ -25,7 +24,6 @@ const SOL_BLUETOOTH: libc::c_int = 274;
 const BT_SNDMTU: libc::c_int = 12;
 const BACKLOG: libc::c_int = 4;
 const MOST_PER_WRITE: usize = 4 * 1024;
-const ACCEPT_AGAIN_AFTER: Duration = Duration::from_secs(1);
 
 #[repr(C)]
 struct L2capAddress {
@@ -49,14 +47,7 @@ pub(crate) fn listen() -> io::Result<Listener> {
 
 pub(crate) async fn serve(Listener(listener): &Listener, node: &NodeHandle) {
     loop {
-        let stream = match accepted(listener).await {
-            Ok(stream) => stream,
-            Err(error) => {
-                log::debug!("a Bluetooth channel couldn't be taken: {error}");
-                time::sleep(ACCEPT_AGAIN_AFTER).await;
-                continue;
-            }
-        };
+        let stream = accepted(|| accept(listener)).await;
         let node = node.clone();
         tokio::spawn(async move {
             if let Ok(Err(error)) = node.accept_bluetooth(Box::new(stream)).await {
@@ -90,7 +81,7 @@ fn bound(psm: u16) -> io::Result<AsyncFd<OwnedFd>> {
     readable_fd(socket)
 }
 
-async fn accepted(listener: &AsyncFd<OwnedFd>) -> io::Result<ChannelStream> {
+async fn accept(listener: &AsyncFd<OwnedFd>) -> io::Result<ChannelStream> {
     loop {
         let mut ready = listener.readable().await?;
         let accepting = ready.try_io(|listener| {

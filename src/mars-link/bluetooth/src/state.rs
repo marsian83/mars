@@ -24,6 +24,8 @@ pub struct Saved {
     #[serde(default)]
     pub unclaimed: BTreeMap<String, u64>,
     #[serde(default)]
+    pub forgotten: BTreeSet<String>,
+    #[serde(default)]
     pub sound: BTreeSet<String>,
 }
 

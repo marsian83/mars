@@ -298,6 +298,8 @@ gets the message as a packet it can't parse and drops it.
 
 ## Tests
 
+`connections.rs`: a failed accept is tried again after a pause (`accepted`, used by every accept
+loop here and in the daemon), at once when only that one connection failed.
 `link_task.rs` unit tests: live messages go before small and bulk ones queued earlier, a full
 live lane refuses at once, and the writer ends with the link after what was queued live.
 `notices.rs`: repeats in a row fold and nothing else does, a full queue holds a reader until the

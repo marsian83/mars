@@ -63,6 +63,11 @@ no answer.
   64 bytes, cut on a character boundary and at any NUL). The secret is HKDF(device bytes + laptop bytes, salt =
   handshake hash, info "mars-link pair secret"). Not the handshake hash alone: anyone who records
   the handshake can compute that hash.
+- **Received name**: shown in the pairing prompt and kept as the device's label, and a tampered
+  app doesn't run the sender's `shortened`. So `cleaned_name` strips control, invisible,
+  formatting and bidirectional characters (they could forge a convincing prompt), caps the
+  length, and refuses a name with nothing visible left, which would ask the user to approve a
+  device with no name.
 - **Description**: the device's pairing message may carry, after its name, a NUL and up to 2048
   bytes the caller chose (the app: its model and screen as JSON). It rides inside the sealed
   payload, so the crypto is the same; a name never holds a NUL, so a message without one (an

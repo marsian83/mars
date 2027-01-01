@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 cd "$(dirname "$0")/.."
-export CARGO_TARGET_DIR=$HOME/.cache/mars/link-target
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/mars/link-target}"
 failed=()
 
 step() {
@@ -12,7 +12,7 @@ step() {
 }
 
 step "context file sizes" tools/contextsize.sh
-step "no comments" python3 -I tools/nocomments.py
+step "no comments" bash -c 'python3 -I -m unittest discover -q -s ../../tools -p nocomments_test.py && python3 -I ../../tools/nocomments.py proto core files pointer bluetooth camera daemon android tools'
 step "rust format" cargo fmt --check -q
 step "rust lints" cargo clippy --release --locked --workspace --all-targets -q -- -D warnings
 step "rust tests" cargo test --release --locked --no-fail-fast -q

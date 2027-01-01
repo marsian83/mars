@@ -17,6 +17,21 @@ fn pings_come_fast_at_first_then_settle() {
 }
 
 #[test]
+fn a_retry_that_comes_due_while_unlinked_doesnt_keep_the_loop_awake() {
+    let mut device = DeviceSound::new("key".to_owned(), "Tab".to_owned(), Some(Via::Network));
+    let start = Instant::now();
+    device.retry_later(NodeKind::Speaker, start);
+    device.unlinked_since = Some(start);
+    device.link_lost();
+    let due = start + RESTART_AFTER;
+    assert_eq!(device.next_wake(), Some(due));
+    assert!(!device.node_due(NodeKind::Speaker, due));
+    assert_eq!(device.next_wake(), None);
+    device.unlinked_since = None;
+    assert!(device.node_due(NodeKind::Speaker, due));
+}
+
+#[test]
 fn the_device_output_latency_moves_the_reported_latency() {
     let mut device = DeviceSound::new("key".to_owned(), "Tab".to_owned(), Some(Via::Network));
     assert_eq!(

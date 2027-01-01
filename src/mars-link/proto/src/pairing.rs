@@ -189,9 +189,6 @@ fn read(
     Ok((contribution, name, description))
 }
 
-/// A received name is shown in the pairing prompt and kept as the device's label, so a peer
-/// mustn't be able to forge invisible, formatting or bidirectional characters into it, spoof a
-/// blank name, or make it unbounded: the sender's `shortened` only runs on well-behaved peers.
 #[must_use]
 pub fn cleaned_name(name: &str) -> Option<String> {
     let visible: String = name

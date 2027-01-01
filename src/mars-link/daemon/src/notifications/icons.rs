@@ -180,10 +180,11 @@ impl Icons {
     }
 
     pub(crate) fn forget(&mut self, device: &str) {
-        let dropped = self.uses.forget(device);
-        if dropped.is_empty() {
+        let mut uses = self.uses.icons.values();
+        if !uses.any(|entry| entry.devices.contains(device)) {
             return;
         }
+        let dropped = self.uses.forget(device);
         self.remove(&dropped);
         self.save_uses();
     }
@@ -327,6 +328,18 @@ mod tests {
         assert!(icons.saved(&shared, PHONE).is_some());
         assert!(icons.saved(&own, TABLET).is_none());
         assert!(Icons::new(&dir).saved(&shared, PHONE).is_some());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_forgotten_device_leaves_the_saved_uses_of_an_icon_it_shared() {
+        let dir = scratch("forget-shared");
+        let mut icons = Icons::new(&dir);
+        let shared = saved_from(&mut icons, CHAT, &png(1), TABLET);
+        icons.saved(&shared, PHONE);
+        icons.forget(TABLET);
+        let again = Icons::new(&dir);
+        assert_eq!(again.devices(), BTreeSet::from([PHONE.to_owned()]));
         fs::remove_dir_all(dir).ok();
     }
 

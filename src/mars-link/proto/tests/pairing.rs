@@ -131,8 +131,6 @@ fn a_hostile_name_has_control_and_bidi_characters_stripped_and_is_capped() {
     let laptop = Identity::generate();
     let device = Identity::generate();
     let secret = OneTimeSecret::generate();
-    // A tampered app could put control, newline and right-to-left-override characters in the
-    // name to forge a convincing approval prompt, and make it arbitrarily long.
     let hostile = format!("Phone\u{202e}\r\nevil {}", "x".repeat(200));
 
     let (_, hello) = Joining::start(&device, &code(&laptop, &secret), &hostile);
@@ -152,8 +150,6 @@ fn a_name_that_is_only_hidden_characters_is_rejected_rather_than_shown_blank() {
     let laptop = Identity::generate();
     let device = Identity::generate();
     let secret = OneTimeSecret::generate();
-    // Zero-width space, byte-order mark, a bidi override and a soft hyphen: all invisible, so
-    // the prompt would ask the user to approve a device with no name at all.
     let hidden = "\u{200b}\u{feff}\u{202e}\u{00ad}";
 
     let (_, hello) = Joining::start(&device, &code(&laptop, &secret), hidden);

@@ -194,6 +194,24 @@ impl Hub {
             .insert(path.to_owned(), unix_seconds(SystemTime::now() + left));
     }
 
+    pub(crate) fn forget_bond(&mut self, address: String) {
+        if self.adapter.is_none() {
+            self.saved.forgotten.insert(address);
+        } else if let Some(path) = self.path_of_address(&address) {
+            self.await_claim(&path, Instant::now(), None);
+        }
+    }
+
+    pub(crate) fn queue_forgotten(&mut self) -> bool {
+        let forgotten = std::mem::take(&mut self.saved.forgotten);
+        for address in &forgotten {
+            if let Some(path) = self.path_of_address(address) {
+                self.await_claim(&path, Instant::now(), None);
+            }
+        }
+        !forgotten.is_empty()
+    }
+
     pub(crate) fn claim_settled(&mut self, path: &str) -> bool {
         self.unclaimed.remove(path);
         self.saved.unclaimed.remove(path).is_some()
@@ -486,6 +504,36 @@ mod tests {
         drop(shared);
         let (shared, _channels) = Shared::new(path);
         assert!(shared.hub().unclaimed.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_bond_forgotten_without_an_adapter_is_removed_once_bluez_lists_it() {
+        let dir = folder("forgotten");
+        let path = dir.join("bluetooth.json");
+        let address = "AA:AA:AA:AA:AA:01";
+        let (shared, _channels) = Shared::new(path.clone());
+        {
+            let mut hub = shared.hub();
+            hub.forget_bond(address.to_owned());
+            assert!(hub.unclaimed.is_empty());
+            shared.save(&mut hub);
+        }
+        drop(shared);
+        let (shared, _channels) = Shared::new(path);
+        {
+            let mut hub = shared.hub();
+            let seen = DeviceSeen {
+                address: address.to_owned(),
+                bonded: true,
+                ..DeviceSeen::default()
+            };
+            hub.device_changed(BOND, seen);
+            hub.adapter = Some(AdapterSeen::default());
+            assert!(hub.queue_forgotten());
+            assert!(hub.unclaimed[BOND].by <= Instant::now());
+            assert!(!hub.queue_forgotten());
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 

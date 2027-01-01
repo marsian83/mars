@@ -10,7 +10,9 @@ Android's "Sign in to network" sheet. The root half is `/usr/lib/mars/root/hotsp
   (`WIFI:T:WPA;S:..;P:..;;`, `\ ; , : "` escaped).
 - `portal.rs`: the page and the APK over HTTP on 10.42.0.1 at a port inside `LINK_PORTS` (the
   firewall already lets private addresses in; the nft table sends port 80 there). Bound with
-  IP_FREEBIND before `ap0` has the address. Any Host but 10.42.0.1 gets a 302 to
+  IP_FREEBIND before `ap0` has the address, so any interface that can route to it reaches it;
+  the page carries the one-time pairing secret, so only the hotspot (10.42.0.0/24) and loopback
+  are answered (`from_hotspot`), never a neighbour on the laptop's own Wi-Fi. Any Host but 10.42.0.1 gets a 302 to
   `http://10.42.0.1/` (that is what makes Android show the sheet); `/` is the page, `/mars-link.apk`
   the app (attachment). One request per connection. The page is `portal.html`, a template with
   `{{laptop}}`, `{{app}}`, `{{app_size}}` ("14.2 MB", or "" without the file) and
@@ -34,9 +36,10 @@ Android's "Sign in to network" sheet. The root half is `/usr/lib/mars/root/hotsp
   whose main process started after the ask and exited 3 or 4 ends it at once, with the file's
   reason or the exit's own words (a same-kind refusal writes nothing of ours). The daemon holds
   a reference on the unit (`Unit.Ref`, taken at start) so systemd keeps that exit status after
-  the unit goes inactive (`../CONTEXT.md`, "Gave up"). Ending stops
-  the unit, deletes `setup.json`, gives the card back to reach (the group returns if wanted) and
-  closes a pairing setup opened. The
+  the unit goes inactive (`../CONTEXT.md`, "Gave up"). Ending closes
+  a pairing setup opened, stops the unit, deletes `setup.json` and gives the card back to reach (the
+  group returns if wanted). `StopSetup` answers before that is done; a start takes what the last run
+  left (`ended`) down first, under the lock both hold, so a teardown never reaches a newer run. The
   helper stops itself after 630 s and the unit after 11 min, for a daemon that is gone; a
   daemon that starts stops a setup unit left running.
 - Progress comes from the helper's `/run/mars-link-setup/state.json` (this user's, read every second:

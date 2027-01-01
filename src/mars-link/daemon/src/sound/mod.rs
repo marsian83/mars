@@ -495,7 +495,7 @@ impl Actor {
         let (Some(place), Some(device)) = (&self.place, self.devices.get_mut(&key)) else {
             return;
         };
-        if !self.registry.supports(&device.key, turn_on_packet(kind)) || !device.node_due(kind, now)
+        if !device.node_due(kind, now) || !self.registry.supports(&device.key, turn_on_packet(kind))
         {
             return;
         }

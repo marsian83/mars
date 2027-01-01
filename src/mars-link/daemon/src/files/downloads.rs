@@ -17,6 +17,7 @@ const FOLDER: &str = "mars-link";
 const DOWNLOADS: &str = "Downloads";
 const USER_DIRS: &str = "user-dirs.dirs";
 const DOWNLOAD_KEY: &str = "XDG_DOWNLOAD_DIR";
+const WHOLE_SUFFIXES: [&str; 4] = [".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2"];
 const MOST_TWINS: u32 = 10_000;
 const SPARE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -140,12 +141,18 @@ pub(crate) fn twin_name(name: &str, twin: u32) -> String {
     if twin <= 1 {
         return name.to_owned();
     }
-    let path = Path::new(name);
-    let stem = path.file_stem().and_then(|it| it.to_str()).unwrap_or(name);
-    match path.extension().and_then(|it| it.to_str()) {
-        Some(extension) if !stem.is_empty() => format!("{stem} ({twin}).{extension}"),
-        _ => format!("{name} ({twin})"),
-    }
+    let (stem, suffix) = name.split_at(suffix_at(name));
+    format!("{stem} ({twin}){suffix}")
+}
+
+fn suffix_at(name: &str) -> usize {
+    let lower = name.to_ascii_lowercase();
+    WHOLE_SUFFIXES
+        .iter()
+        .find(|suffix| lower.ends_with(**suffix) && lower.len() > suffix.len())
+        .map(|suffix| name.len() - suffix.len())
+        .or_else(|| name.rfind('.').filter(|at| *at > 0))
+        .unwrap_or(name.len())
 }
 
 #[cfg(test)]
@@ -156,7 +163,9 @@ mod tests {
     fn twins_get_a_number_before_the_extension() {
         assert_eq!(twin_name("boarding-pass.pdf", 1), "boarding-pass.pdf");
         assert_eq!(twin_name("boarding-pass.pdf", 2), "boarding-pass (2).pdf");
-        assert_eq!(twin_name("archive.tar.gz", 3), "archive.tar (3).gz");
+        assert_eq!(twin_name("archive.tar.gz", 3), "archive (3).tar.gz");
+        assert_eq!(twin_name("Backup.TAR.XZ", 2), "Backup (2).TAR.XZ");
+        assert_eq!(twin_name("notes.v2.txt", 2), "notes.v2 (2).txt");
         assert_eq!(twin_name("README", 2), "README (2)");
         assert_eq!(twin_name(".bashrc", 2), ".bashrc (2)");
     }

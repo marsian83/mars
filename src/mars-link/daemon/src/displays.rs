@@ -374,20 +374,20 @@ impl Actor {
             }
             return Ok(());
         }
-        let linked = self
+        let view = self
             .node
             .device(device)
             .await
-            .map_err(|_| "mars-link is stopping".to_owned())?
-            .is_some_and(|view| view.is_linked());
-        if !linked {
-            return Err(format!("{device} {NOT_LINKED}"));
+            .map_err(|_| "mars-link is stopping".to_owned())?;
+        let name = view.as_ref().map_or(device, |view| view.name.as_str());
+        if !view.as_ref().is_some_and(DeviceView::is_linked) {
+            return Err(format!("{name} {NOT_LINKED}"));
         }
         if !self.devices.supports(device, packets::START) {
-            return Err(format!("{device} {TOO_OLD}"));
+            return Err(format!("{name} {TOO_OLD}"));
         }
         let (Some(display), place) = self.pointers.display_and_place(device) else {
-            return Err(format!("{device} {NO_SCREEN}"));
+            return Err(format!("{name} {NO_SCREEN}"));
         };
         let workspace = self.free_workspace(device).ok_or(NO_WORKSPACE)?;
         let mut session = self

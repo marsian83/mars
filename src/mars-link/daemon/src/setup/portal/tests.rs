@@ -76,7 +76,6 @@ fn only_the_setup_hotspot_and_loopback_are_answered() {
     assert!(yes("10.42.0.50"));
     assert!(yes("127.0.0.1"));
     assert!(yes("::1"));
-    // a neighbour on the laptop's own Wi-Fi/LAN, or anywhere else that can route to the address
     assert!(!yes("192.168.1.20"));
     assert!(!yes("10.43.0.1"));
     assert!(!yes("10.42.1.1"));

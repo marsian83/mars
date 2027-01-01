@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::os::fd::AsRawFd;
 use std::os::fd::OwnedFd;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -37,6 +38,8 @@ const SETTLE_AFTER_HANG_UP: Duration = Duration::from_millis(500);
 const SMALLEST_MTU: u16 = 23;
 const FULL_BATTERY_PERCENT: u8 = 100;
 const POWER_SUPPLIES: &str = "/sys/class/power_supply";
+const BATTERY: &str = "Battery";
+const OF_A_DEVICE: &str = "Device";
 
 type Options = HashMap<String, OwnedValue>;
 type Interfaces = BTreeMap<String, BTreeMap<String, OwnedValue>>;
@@ -188,7 +191,7 @@ impl CharacteristicObject {
             Content::Fixed(bytes) => bytes.clone(),
             Content::Report(ReportKind::Mouse) => MouseReport::default().bytes().to_vec(),
             Content::Report(ReportKind::Keyboard) => KeyboardReport::default().bytes().to_vec(),
-            Content::BatteryLevel => vec![battery_percent()],
+            Content::BatteryLevel => vec![battery_percent(Path::new(POWER_SUPPLIES))],
             Content::ControlPoint | Content::Claim => {
                 return Err(BluezError::NotPermitted("write only".into()));
             }
@@ -450,15 +453,18 @@ async fn watch_hang_up(
     shared.changed(&hub);
 }
 
-fn battery_percent() -> u8 {
-    let Ok(supplies) = fs::read_dir(POWER_SUPPLIES) else {
+fn battery_percent(supplies: &Path) -> u8 {
+    let Ok(supplies) = fs::read_dir(supplies) else {
         return FULL_BATTERY_PERCENT;
     };
     supplies
         .flatten()
         .filter(|supply| {
-            fs::read_to_string(supply.path().join("type"))
-                .is_ok_and(|kind| kind.trim() == "Battery")
+            let is = |attribute: &str, value: &str| {
+                fs::read_to_string(supply.path().join(attribute))
+                    .is_ok_and(|text| text.trim() == value)
+            };
+            is("type", BATTERY) && !is("scope", OF_A_DEVICE)
         })
         .find_map(|supply| {
             fs::read_to_string(supply.path().join("capacity"))
@@ -555,6 +561,24 @@ mod tests {
             handles.windows(2).all(|pair| pair[0] < pair[1]),
             "{handles:x?}"
         );
+    }
+
+    #[test]
+    fn the_battery_of_a_wireless_mouse_is_not_the_laptops() {
+        let dir = crate::shared::test_folder("battery");
+        let supply = |name: &str, attributes: &[(&str, &str)]| {
+            let folder = dir.join(name);
+            fs::create_dir_all(&folder).expect("a supply");
+            for (attribute, value) in attributes {
+                fs::write(folder.join(attribute), format!("{value}\n")).expect("an attribute");
+            }
+        };
+        let mouse = [("type", "Battery"), ("scope", "Device"), ("capacity", "15")];
+        supply("hidpp_battery_0", &mouse);
+        assert_eq!(battery_percent(&dir), FULL_BATTERY_PERCENT);
+        supply("BAT0", &[("type", "Battery"), ("capacity", "60")]);
+        assert_eq!(battery_percent(&dir), 60);
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

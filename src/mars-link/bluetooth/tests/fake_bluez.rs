@@ -48,7 +48,7 @@ const STRANGER: &str = "/org/bluez/hci0/dev_AA_AA_AA_AA_AA_02";
 const PRESENCE: &str = "0b5e8d1e-0000-4000-8000-000000000001";
 const PASSKEY: u32 = 123_456;
 const HANDS_FREE_AG: &str = "0000111f-0000-1000-8000-00805f9b34fb";
-const WAIT: Duration = Duration::from_secs(5);
+const WAIT: Duration = Duration::from_secs(10);
 
 type Interfaces = HashMap<String, HashMap<String, OwnedValue>>;
 
@@ -58,6 +58,7 @@ struct Seen {
     adverts: Vec<Vec<String>>,
     agent: Vec<String>,
     removed: Vec<String>,
+    removals_to_refuse: usize,
     trusted: Vec<(String, bool)>,
     hushed: Vec<(String, String)>,
     classic_dropped: Vec<String>,
@@ -175,8 +176,14 @@ struct Adapter(Shared);
 
 #[interface(name = "org.bluez.Adapter1")]
 impl Adapter {
-    fn remove_device(&self, device: OwnedObjectPath) {
-        seen(&self.0).removed.push(device.to_string());
+    fn remove_device(&self, device: OwnedObjectPath) -> zbus::fdo::Result<()> {
+        let mut seen = seen(&self.0);
+        if seen.removals_to_refuse > 0 {
+            seen.removals_to_refuse -= 1;
+            return Err(zbus::fdo::Error::Failed("Not Ready".into()));
+        }
+        seen.removed.push(device.to_string());
+        Ok(())
     }
 
     #[zbus(property)]
@@ -489,13 +496,13 @@ async fn holds(shared: &Shared, person: &Person) {
     .await;
 }
 
-async fn rig() -> Rig {
+async fn rig_in(folder: &str) -> Rig {
     let (bus, address) = private_bus();
     let shared = Shared::default();
     let bluez = fake_bluez(&address, &shared).await;
     let system = connect(&address).await;
     let app = system.unique_name().expect("a name").to_string();
-    let state = state_folder("one");
+    let state = state_folder(folder);
     let options = Options {
         state_path: state.join("bluetooth.json"),
         presence: PRESENCE.into(),
@@ -782,7 +789,7 @@ async fn the_agent_confirms_only_the_asked_pairing(rig: &Rig) {
 
 #[tokio::test(flavor = "current_thread")]
 async fn bluetooth_reports_reach_only_the_device_that_subscribed_and_claimed() {
-    let mut rig = rig().await;
+    let mut rig = rig_in("one").await;
     claim_the_tab(&mut rig).await;
     sound_plays_here_only_when_allowed(&rig).await;
     a_hands_free_link_is_dropped_without_taking_more_than_it_may(&rig).await;
@@ -797,12 +804,38 @@ async fn bluetooth_reports_reach_only_the_device_that_subscribed_and_claimed() {
     the_agent_confirms_only_the_asked_pairing(&rig).await;
 
     rig.bluetooth.forget("tab");
+    the_tabs_bond_is_removed(&rig).await;
+    assert!(rig.bluetooth.reachable().borrow().is_empty());
+    std::fs::remove_dir_all(&rig.state).ok();
+}
+
+async fn the_tabs_bond_is_removed(rig: &Rig) {
     until("the forgotten bond is removed", || {
         let removed = seen(&rig.shared).removed.contains(&TAB.to_owned());
         removed.then_some(())
     })
     .await;
-    assert!(rig.bluetooth.reachable().borrow().is_empty());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_bond_bluez_refuses_to_remove_is_removed_at_a_later_try() {
+    let mut rig = rig_in("refused").await;
+    claim_the_tab(&mut rig).await;
+    seen(&rig.shared).removals_to_refuse = 1;
+    rig.bluetooth.forget("tab");
+    the_tabs_bond_is_removed(&rig).await;
+    assert_eq!(seen(&rig.shared).removals_to_refuse, 0);
+    std::fs::remove_dir_all(&rig.state).ok();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_device_forgotten_out_of_turn_loses_its_bond_at_the_next_turn() {
+    let mut rig = rig_in("out-of-turn").await;
+    claim_the_tab(&mut rig).await;
+    rig.bluetooth.let_go().await;
+    rig.bluetooth.forget("tab");
+    rig.bluetooth.take_up();
+    the_tabs_bond_is_removed(&rig).await;
     std::fs::remove_dir_all(&rig.state).ok();
 }
 

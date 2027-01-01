@@ -24,6 +24,7 @@ pub use carrier::Duplex;
 pub use carrier::LinkKind;
 pub use carrier::Via;
 pub use connections::LinkFailed;
+pub use connections::accepted;
 pub use hub::DeviceView;
 pub use hub::JoinFailed;
 pub use hub::Notice;

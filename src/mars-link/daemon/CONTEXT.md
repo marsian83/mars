@@ -450,7 +450,8 @@ connection ends the pairing (`PairingEnded`, AnswerPairing false, no window).
 
 `tests/setup_network.rs`: `Setup()` off, `StartSetup` refused without the app and then without
 the radio (`--state` turns radios off), `StartPairing` answering within a second. The page's
-server and the network's name, passphrase and QR text have unit tests (`setup/`).
+server, the network's name, passphrase and QR text, and a start waiting for the last run's teardown
+have unit tests (`setup/`).
 
 `tests/media_control.rs` does the same for media: a fake MPRIS player on the private bus; list,
 status, PlayPause, Seek, volume, a metadata change pushed, the player leaving.

@@ -30,7 +30,7 @@ Constraints found by testing the Bluetooth LE keyboard-and-mouse and edge-crossi
 
 - `gatt.rs`: the database as data. HID service at handle 0x8000 (HID Information, Report Map
   = `report::bluetooth_report_map()`, Control Point, mouse and keyboard input reports with a
-  Report Reference each), Battery at 0x8010 (the laptop's own battery percent), and a link
+  Report Reference each), Battery at 0x8010 (the laptop's own battery percent, never a mouse's), and a link
   service at 0x8020 with one write-only "claim" characteristic (random UUIDs, nothing readable).
   Every handle is fixed: BlueZ builds the database in the order objects arrive, and the CCC
   descriptor BlueZ adds lands right after its value. High handles stay clear of BlueZ's own and
@@ -69,7 +69,10 @@ Constraints found by testing the Bluetooth LE keyboard-and-mouse and edge-crossi
   and the bonds waiting for a claim (BlueZ path → wall-clock deadline),
   so a restart (of the daemon or bluetoothd) still removes a bond that never claimed; at start
   each gets what is left of its wait, at most 2 minutes. An entry goes when its bond claims,
-  is removed, or disappears. Written through a rename.
+  is removed, or disappears; a removal BlueZ refuses is tried again every 5 s, while the adapter
+  is on. `forgotten`: addresses forgotten while BlueZ's device list wasn't known (bluetoothd
+  down, or not this person's turn), whose bonds are removed at the next sync. Written through a
+  rename.
 - `shared.rs`: the hub behind one mutex (routes, sockets, pairings, BlueZ's devices seen) and
   the channels out: reachable keys (a watch), broadcasts, packets for the link.
 - `bluez/app.rs`: the GATT application on the system bus: our own ObjectManager at
@@ -303,5 +306,6 @@ out, the agent registered with the window, two people taking turns with none ref
 refuses a second app, as BlueZ does) and nothing of the first left on, refusing a stranger's call, a wrong passkey and a
 second confirmation, a claimed device untrusted until its sound is allowed (the stranger never
 touched) and its audio profiles disconnected when a transport appears while refused, and a
-forgotten device's bond removed. Nothing touches the real bluetoothd.
+forgotten device's bond removed, also when BlueZ refuses at first or the device was forgotten
+out of turn. Nothing touches the real bluetoothd.
 Addresses are logged only at debug.

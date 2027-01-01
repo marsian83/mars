@@ -39,6 +39,7 @@ use crate::bluez::telephony;
 use crate::bluez::tolerate_repeats;
 use crate::bluez::transports_of;
 use crate::gatt::ReportKind;
+use crate::shared::AdapterSeen;
 use crate::shared::Hub;
 use crate::shared::Shared;
 use crate::shared::Turn;
@@ -58,20 +59,24 @@ struct Doing {
     calling: Calling,
     agent: bool,
     tried_register: Option<Instant>,
-    tried: HashMap<String, Instant>,
+    guarding: Attempts,
+    removing: Attempts,
 }
 
-impl Doing {
-    fn fresh_attempts(&mut self, wanted: Vec<String>, now: Instant) -> Vec<String> {
-        self.tried.retain(|what, at| {
+#[derive(Debug, Default)]
+struct Attempts(HashMap<String, Instant>);
+
+impl Attempts {
+    fn fresh(&mut self, wanted: Vec<String>, now: Instant) -> Vec<String> {
+        self.0.retain(|what, at| {
             wanted.contains(what) && now.saturating_duration_since(*at) < TRY_AGAIN_AFTER
         });
         wanted
             .into_iter()
             .filter(|what| {
-                let fresh = !self.tried.contains_key(what);
+                let fresh = !self.0.contains_key(what);
                 if fresh {
-                    self.tried.insert(what.clone(), now);
+                    self.0.insert(what.clone(), now);
                 }
                 fresh
             })
@@ -395,6 +400,9 @@ async fn sync(system: &Connection, shared: &Shared, doing: &mut Doing) {
         }
         hub.sounding = transports_of(&objects).into_iter().collect();
         hub.adapter = Some(adapter.clone());
+        if hub.queue_forgotten() {
+            shared.save(&mut hub);
+        }
         shared.changed(&hub);
     }
     doing.tried_register = Some(Instant::now());
@@ -423,7 +431,11 @@ fn plan(shared: &Shared) -> Option<Plan> {
     let now = Instant::now();
     let mut hub = shared.hub();
     hub.pairings.close_if_over(now);
-    let adapter = hub.adapter.as_ref()?.path.clone();
+    let AdapterSeen {
+        path: adapter,
+        powered,
+        ..
+    } = hub.adapter.clone()?;
     let agent = hub.pairings.is_open(now);
     let calling = if !hub.registered {
         Calling::Off
@@ -434,15 +446,12 @@ fn plan(shared: &Shared) -> Option<Plan> {
     } else {
         Calling::Off
     };
-    let remove: Vec<String> = hub
+    let due = hub
         .unclaimed
         .iter()
         .filter(|(_, awaited)| awaited.by <= now)
-        .map(|(path, _)| path.clone())
-        .collect();
-    for path in &remove {
-        hub.unclaimed.remove(path);
-    }
+        .map(|(path, _)| path.clone());
+    let remove = if powered { due.collect() } else { Vec::new() };
     let trust = hub
         .devices
         .iter()
@@ -513,7 +522,7 @@ async fn reconcile(system: &Connection, shared: &Shared, doing: &mut Doing) {
         }
     }
     guard_sound(system, shared, &plan, doing).await;
-    for path in plan.remove {
+    for path in doing.removing.fresh(plan.remove, Instant::now()) {
         log::info!("removing a Bluetooth bond that was never claimed or was forgotten");
         let device = ObjectPath::try_from(path.as_str()).map(OwnedObjectPath::from);
         let Ok(device) = device else {
@@ -552,7 +561,7 @@ async fn guard_sound(system: &Connection, shared: &Shared, plan: &Plan, doing: &
         )
         .chain(plan.hush.iter().map(|path| format!("{HUSH}{path}")))
         .collect();
-    for what in doing.fresh_attempts(wanted, Instant::now()) {
+    for what in doing.guarding.fresh(wanted, Instant::now()) {
         if let Some((address, gateway)) = what
             .strip_prefix(REJECT)
             .and_then(|rest| rest.split_once(' '))
@@ -695,5 +704,44 @@ async fn broadcast(system: Connection, mut broadcasts: mpsc::Receiver<(ReportKin
         {
             log::debug!("a broadcast report was not sent: {error}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::test_folder;
+
+    #[test]
+    fn a_forgotten_bond_stays_due_until_it_is_removed_and_waits_for_power() {
+        const BOND: &str = "/org/bluez/hci0/dev_AA_AA_AA_AA_AA_01";
+        let dir = test_folder("due");
+        let (shared, _channels) = Shared::new(dir.join("bluetooth.json"));
+        let due = || plan(&shared).expect("an adapter").remove;
+        let power = |powered: bool| {
+            shared.hub().adapter = Some(AdapterSeen {
+                powered,
+                ..AdapterSeen::default()
+            });
+        };
+        shared.hub().await_claim(BOND, Instant::now(), None);
+        power(false);
+        assert!(due().is_empty());
+        power(true);
+        assert_eq!(due(), [BOND]);
+        assert_eq!(due(), [BOND]);
+        shared.hub().claim_settled(BOND);
+        assert!(due().is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_attempt_is_made_again_only_after_a_pause() {
+        let mut attempts = Attempts::default();
+        let start = Instant::now();
+        let wanted = || vec!["bond".to_owned()];
+        assert_eq!(attempts.fresh(wanted(), start), wanted());
+        assert!(attempts.fresh(wanted(), start).is_empty());
+        assert_eq!(attempts.fresh(wanted(), start + TRY_AGAIN_AFTER), wanted());
     }
 }

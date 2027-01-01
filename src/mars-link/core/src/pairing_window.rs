@@ -19,6 +19,7 @@ use tokio::time;
 
 use crate::carrier::Carrier;
 use crate::carrier::Route;
+use crate::connections::accepted;
 use crate::hub::HubEvent;
 use crate::pairing_beacons::LaptopPairingBeacons;
 use crate::records_io::HANDSHAKE_TIMEOUT;
@@ -162,10 +163,7 @@ async fn first_join(
 ) -> JoinAttempt {
     loop {
         let (mut stream, peer) = tokio::select! {
-            accepted = listener.accept() => {
-                let Ok(accepted) = accepted else { continue };
-                accepted
-            }
+            joined = accepted(|| listener.accept()) => joined,
             Some(reached) = dialed.recv() => reached,
         };
         let Ok(local) = stream.local_addr() else {

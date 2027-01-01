@@ -116,10 +116,11 @@ pub(crate) async fn allow_sound(gateway: &str) -> bool {
 }
 
 async fn set_reject(gateway: &str, reject: bool) -> bool {
+    let wanted = if reject { "refused" } else { "allowed" };
     let session = match session().await {
         Ok(session) => session,
         Err(error) => {
-            log::warn!("no session bus to refuse hands-free sound: {error}");
+            log::warn!("no session bus, so call sound was not {wanted}: {error}");
             return false;
         }
     };
@@ -137,18 +138,15 @@ async fn set_reject(gateway: &str, reject: bool) -> bool {
     );
     match tokio::time::timeout(REJECT_LIMIT, set).await {
         Ok(Ok(_)) => {
-            log::info!(
-                "a paired device's call sound is {} here",
-                if reject { "refused" } else { "allowed" }
-            );
+            log::info!("a paired device's call sound is {wanted} here");
             true
         }
         Ok(Err(error)) => {
-            log::warn!("the hands-free link's call sound was not refused: {error}");
+            log::warn!("the hands-free link's call sound was not {wanted}: {error}");
             false
         }
         Err(_) => {
-            log::warn!("refusing the hands-free link's call sound took too long");
+            log::warn!("the hands-free link's call sound was not {wanted}: it took too long");
             false
         }
     }

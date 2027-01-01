@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::process::Command;
 use std::process::Stdio;
+use std::sync::atomic::AtomicU32;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use mars_link_audio::clock::monotonic_ns;
@@ -32,23 +34,23 @@ use common::read_record;
 use common::send_packet;
 use common::wait_until_linked;
 
+static RIGS: AtomicU32 = AtomicU32::new(0);
+
+fn of_its_own(name: &str) -> String {
+    let rig = RIGS.fetch_add(1, Ordering::Relaxed);
+    format!("{name}-{}-{rig}", std::process::id())
+}
+
 fn start(pipewire: Option<&Path>) -> (Running, String) {
-    common::spawn(
-        &format!(
-            "mars-link-sound-test-{}-{}",
-            std::process::id(),
-            pipewire.is_some()
-        ),
-        |daemon, state| {
-            daemon
-                .arg("--state")
-                .arg(state)
-                .env_remove(PIPEWIRE_FOR_TESTS);
-            if let Some(dir) = pipewire {
-                daemon.env(PIPEWIRE_FOR_TESTS, dir);
-            }
-        },
-    )
+    common::spawn(&of_its_own("mars-link-sound-test"), |daemon, state| {
+        daemon
+            .arg("--state")
+            .arg(state)
+            .env_remove(PIPEWIRE_FOR_TESTS);
+        if let Some(dir) = pipewire {
+            daemon.env(PIPEWIRE_FOR_TESTS, dir);
+        }
+    })
 }
 
 type SoundRow = (String, String, String, String, String, String);
@@ -229,8 +231,7 @@ impl Drop for PrivatePipeWire {
 
 impl PrivatePipeWire {
     fn start() -> Self {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("mars-link-pw-{}", std::process::id()));
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(of_its_own("mars-link-pw"));
         let pipewire_d = dir.join("config/pipewire/pipewire.conf.d");
         let wireplumber_d = dir.join("config/wireplumber/wireplumber.conf.d");
         for folder in [

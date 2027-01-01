@@ -1,6 +1,8 @@
 mod network;
 mod portal;
 mod status;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashSet;
 use std::env;
@@ -18,6 +20,7 @@ use std::time::SystemTime;
 
 use mars_link_core::NodeHandle;
 use mars_link_core::PairingUnavailable;
+use mars_link_core::lock;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -92,7 +95,12 @@ struct Shared {
     status: watch::Sender<SetupStatus>,
     pairing_code: watch::Sender<Option<String>>,
     run: Mutex<Option<Run>>,
-    starting: tokio::sync::Mutex<()>,
+    ended: Mutex<Option<Ended>>,
+    starting_or_ending: tokio::sync::Mutex<()>,
+}
+
+struct Ended {
+    cancel_pairing: bool,
 }
 
 struct RunSoFar {
@@ -132,7 +140,8 @@ impl Setup {
                 status: watch::Sender::new(SetupStatus::default()),
                 pairing_code: watch::Sender::new(None),
                 run: Mutex::new(None),
-                starting: tokio::sync::Mutex::new(()),
+                ended: Mutex::new(None),
+                starting_or_ending: tokio::sync::Mutex::new(()),
             }),
         };
         setup.clear_leftover().await;
@@ -148,10 +157,11 @@ impl Setup {
     }
 
     pub(crate) async fn start(&self) -> Result<String, SetupUnavailable> {
-        let _one_at_a_time = self.shared.starting.lock().await;
+        let _one_at_a_time = self.shared.starting_or_ending.lock().await;
         if self.run().is_some() {
             return self.pairing_code_for_setup().await.map(|(code, _)| code);
         }
+        self.tear_down_ended().await;
         let app_bytes = app_size(&self.shared.app).ok_or(SetupUnavailable::NoApp)?;
         let systemd = self
             .shared
@@ -179,7 +189,7 @@ impl Setup {
             .hand_over_to_setup(systemd.start(&self.shared.unit))
             .await;
         if let Err(error) = started {
-            tear_down(Arc::clone(&self.shared), opened_pairing).await;
+            self.tear_down(opened_pairing).await;
             return Err(SetupUnavailable::Unit(error));
         }
         log::info!("the setup network is starting");
@@ -211,12 +221,9 @@ impl Setup {
     }
 
     pub(crate) async fn shut_down(&self) {
-        let run = self.run().take();
-        if let Some(run) = run {
-            let opened_pairing = run.opened_pairing;
-            drop(run);
-            tear_down(Arc::clone(&self.shared), opened_pairing).await;
-        }
+        let _one_at_a_time = self.shared.starting_or_ending.lock().await;
+        self.stop();
+        self.tear_down_ended().await;
     }
 
     pub(crate) async fn devices_changed(&self) {
@@ -392,16 +399,47 @@ impl Setup {
     }
 
     fn finish(&self, closed: Closed, detail: String) {
-        let Some(run) = self.run().take() else {
+        let mut current = self.run();
+        let Some(run) = current.take() else {
             return;
         };
+        *lock(&self.shared.ended) = Some(Ended {
+            cancel_pairing: run.opened_pairing && closed != Closed::Paired,
+        });
+        drop(current);
         log::info!("the setup network closed: {}", closed.as_str());
         self.shared
             .status
             .send_replace(SetupStatus::off(closed, detail));
-        let cancel_pairing = run.opened_pairing && closed != Closed::Paired;
-        tokio::spawn(tear_down(Arc::clone(&self.shared), cancel_pairing));
+        let setup = self.clone();
+        tokio::spawn(async move {
+            let _one_at_a_time = setup.shared.starting_or_ending.lock().await;
+            setup.tear_down_ended().await;
+        });
         drop(run);
+    }
+
+    async fn tear_down_ended(&self) {
+        let ended = lock(&self.shared.ended).take();
+        if let Some(Ended { cancel_pairing }) = ended {
+            self.tear_down(cancel_pairing).await;
+        }
+    }
+
+    async fn tear_down(&self, cancel_pairing: bool) {
+        let shared = &self.shared;
+        if cancel_pairing {
+            shared.node.cancel_pairing().await.ok();
+            shared.pairing_code.send_replace(None);
+        }
+        if let Some(systemd) = &shared.systemd
+            && systemd.is_up(&shared.unit).await
+            && let Err(error) = systemd.stop(&shared.unit).await
+        {
+            log::warn!("the setup network stays up: {error}");
+        }
+        fs::remove_file(&shared.setup_file).ok();
+        shared.reach.take_back_from_setup().await;
     }
 
     fn run(&self) -> MutexGuard<'_, Option<Run>> {
@@ -409,20 +447,6 @@ impl Setup {
             .run
             .lock()
             .expect("nothing panics while holding the setup run")
-    }
-}
-
-async fn tear_down(shared: Arc<Shared>, cancel_pairing: bool) {
-    if let Some(systemd) = &shared.systemd
-        && systemd.is_up(&shared.unit).await
-        && let Err(error) = systemd.stop(&shared.unit).await
-    {
-        log::warn!("the setup network stays up: {error}");
-    }
-    fs::remove_file(&shared.setup_file).ok();
-    shared.reach.take_back_from_setup().await;
-    if cancel_pairing {
-        shared.node.cancel_pairing().await.ok();
     }
 }
 

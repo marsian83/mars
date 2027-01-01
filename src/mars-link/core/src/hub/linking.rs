@@ -146,6 +146,9 @@ impl Hub {
             session,
             reply,
         } = dialed;
+        if route.via() == Via::Network {
+            self.dialing.remove(&peer);
+        }
         if route == Route::Bluetooth && self.linked_otherwise(peer) {
             if let Some(reply) = reply {
                 reply.send(Err(LinkFailed::AlreadyLinked)).ok();
@@ -160,7 +163,6 @@ impl Hub {
             return;
         };
         if route.via() == Via::Network {
-            self.dialing.remove(&peer);
             pair.last_address = address.or(pair.last_address);
             self.save_pairs();
         }
