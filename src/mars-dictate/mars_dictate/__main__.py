@@ -47,7 +47,8 @@ def files(paths, speed=3.0):
     from .session import Session
 
     asr, cleaner, _ = load()
-    models = SimpleNamespace(asr=asr, get_cleaner=lambda until=None: cleaner, ready=threading.Event(), error=None)
+    models = SimpleNamespace(asr=asr, get_cleaner=lambda until=None: cleaner, ready=threading.Event(),
+                             loaded=lambda timeout: True, error=None)
     models.ready.set()
     for path in paths:
         audio = read_wav(path)
@@ -133,7 +134,9 @@ def word_list(args):
     """The personal word list (words.py): show it, add to it, take from it."""
     from . import words
     if args[:1] == ["add"] and len(args) == 3:
-        words.add(args[1], args[2])
+        if not words.add(args[1], args[2]):
+            print("nothing to add: a word is needed on both sides", file=sys.stderr)
+            return 1
         print(f"“{args[1]}” is written “{args[2]}” from now on")
     elif args[:1] == ["forget"] and len(args) == 2:
         if not words.forget(args[1]):

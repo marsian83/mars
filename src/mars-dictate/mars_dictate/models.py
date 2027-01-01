@@ -56,6 +56,15 @@ class Models:
             self.loading = threading.Thread(target=self._load_asr, daemon=True)
             self.loading.start()
 
+    def loaded(self, timeout):
+        """Whether speech to text is loaded, once a load under way is over: at most timeout
+        seconds, and no longer than it takes to fail (error says why)."""
+        with self.lock:
+            loading = self.loading
+        if loading:
+            loading.join(timeout)
+        return self.ready.is_set()
+
     def _load_asr(self):
         started = time.monotonic()
         try:

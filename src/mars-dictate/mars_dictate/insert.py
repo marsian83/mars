@@ -57,11 +57,16 @@ def _ask(request):
 
 def _commit(text):
     # empty text still goes: committing nothing is what clears the preedit
-    return all(_ask(b"\x01now\n" + part.encode()) for part in (list(_chunks(text)) or [""]))
+    parts = list(_chunks(text)) or [""]
+    for i, part in enumerate(parts):
+        if not _ask(b"\x01now\n" + part.encode()):
+            return "".join(parts[i:])
+    return None
 
 
 def commit(text, keyed_breaks=False):
-    """Into the active field at once (and the preedit goes). False: no field took it.
+    """Into the active field at once (and the preedit goes). Returns what no field took: None
+    when all of it went in, else the end of text still to type (what went in can't be taken back).
     keyed_breaks: line breaks go as Shift+Enter key presses, for fields that drop them
     from input-method text (VS Code and other Electron apps; checked 2026-11-12). Shift,
     because Enter alone sends in a chat box; Shift+Enter is a line break in them all. Not
@@ -71,10 +76,12 @@ def commit(text, keyed_breaks=False):
     lines = text.split("\n")
     for i, line in enumerate(lines):
         if i and not shift_enter():
-            return False
-        if (line or i == 0) and not _commit(line):
-            return False
-    return True
+            return "\n" + "\n".join(lines[i:])
+        if line or i == 0:
+            left = _commit(line)
+            if left is not None:
+                return "\n".join([left, *lines[i + 1:]])
+    return None
 
 
 def shift_enter():
@@ -183,9 +190,11 @@ def wtype(text):
 
 
 def type_text(text, keyed_breaks=False):
-    """Returns how it went in: 'commit', 'paste' or 'wtype' (or None if nothing could)."""
-    if commit(text, keyed_breaks):
+    """Returns how it went in: 'commit', 'paste' or 'wtype' (or None if nothing could). The
+    last two get only what commit left."""
+    left = commit(text, keyed_breaks)
+    if left is None:
         return "commit"
-    if paste(text):
+    if paste(left):
         return "paste"
-    return "wtype" if wtype(text) else None
+    return "wtype" if wtype(left) else None

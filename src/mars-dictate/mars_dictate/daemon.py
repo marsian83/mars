@@ -112,6 +112,7 @@ class Daemon:
             return
         hands_free = hands_free or (time.monotonic() - self.tapped < DOUBLE_TAP and settings.get("hands_free"))
         self.tapped = 0.0
+        self.dropped_for_memory = False  # the user needs it now, room or not
         self.models.ensure()
         session = Session(self.models, Recorder(on_level=indicator.level), on_live=self._live)
         session.into_field = settings.get("live") and insert.field_active()
@@ -155,9 +156,10 @@ class Daemon:
                 return  # key up: _work types the rest
             ready = session.take_ready()
             if ready:
-                if not insert.commit(ready, session.before is None):
+                left = insert.commit(ready, session.before is None)
+                if left is not None:
                     session.into_field = False  # focus left the field: the rest at key up
-                    session.handed += ready
+                    session.handed += left
                     return
                 session.shown = ""  # a commit clears the preedit
             rest = settle(session.shown, session.untyped())
@@ -235,22 +237,26 @@ class Daemon:
                 with session.live_lock:
                     rest = session.untyped()
                     rest += trail(session.before, session.typed_text + session.handed + rest)
-                    if session.into_field and insert.commit(rest, session.before is None):
+                    typed = session.typed_text + rest  # all of it, handed included
+                    left = insert.commit(rest, session.before is None) if session.into_field \
+                        else session.handed + rest
+                    if left is None:
                         via = "the field, live" if session.typed else "the field"
-                        typed = session.typed_text + rest
                         self.last = typed.strip() or self.last
                         self._keep(typed)
                         if settings.get("learn"):
                             threading.Thread(target=self._learn, args=(typed, self.dictations), daemon=True).start()
                     else:
-                        text = session.handed + rest
-                        via = insert.type_text(text, session.before is None) if text.strip() else "nothing heard"
-                        if text.strip() and via:
-                            self.last = text.strip()
-                            self._keep(text)
+                        if left.strip(" "):
+                            via = insert.type_text(left, session.before is None)
+                        else:  # focus left the field with everything already in it, or silence
+                            via = "the field, live" if typed.strip() else "nothing heard"
+                        if typed.strip() and via:
+                            self.last = typed.strip()
+                            self._keep(typed)
             except Exception as e:
                 log(f"dictation failed: {e}")
-                text, via, summary = "", None, ""
+                via, summary = None, ""
             self.working -= 1
             if not via:
                 indicator.show("failed")
@@ -288,7 +294,7 @@ class Daemon:
                 answer["error"] = "unavailable: speech to text was dropped for memory"
             else:
                 self.models.ensure()
-                if not self.models.ready.wait(HEAR_WAIT) or self.models.asr is None:
+                if not self.models.loaded(HEAR_WAIT) or self.models.asr is None:
                     answer["error"] = f"unavailable: {self.models.error or 'not loaded'}"
                 else:
                     try:

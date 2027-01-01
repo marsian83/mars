@@ -296,7 +296,7 @@ class Session:
         self.ended.set()
         self.loop.join()
         self.rec.stop()
-        if not self.models.ready.wait(timeout=180):
+        if not self.models.loaded(timeout=180):
             raise RuntimeError(f"models not ready: {self.models.error}")
         started = time.monotonic()
         self._pass(final=True)

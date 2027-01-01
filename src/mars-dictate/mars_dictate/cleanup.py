@@ -49,7 +49,8 @@ FILLER = re.compile(r"(?i)(,\s*)?(?<![\w'])(?:um+|uh+|uhm+|erm+|hmm+)(?![\w'])(\
 CORRECTION_RE = re.compile(rf"\b({CORRECTION})\b", re.I)
 # The recognizer often ends a sentence right before a correction ("five? Sorry, six"),
 # which the model reads as an apology: put it back into one clause ("five, sorry, six").
-SPLIT = re.compile(rf"[.?!]\s+((?:no[,.]?\s+)?(?:{CORRECTION}))\b[,.]?", re.I)
+_CUE = rf"\s+((?:no[,.]?\s+)?(?:{CORRECTION}))\b[,.]?"
+SPLIT = re.compile(rf"[.?!]{_CUE}", re.I)
 # Words cleanup may always remove: fillers, and the spoken scaffolding of a list
 REMOVABLE = {"um", "umm", "uh", "uhh", "hmm", "like", "no", "so", "and", "okay", "you", "know",
              "first", "second", "third", "fourth", "firstly", "secondly", "then", "next", "finally"}
@@ -57,8 +58,10 @@ NUMBERS = {w: str(i) for i, w in enumerate("zero one two three four five six sev
 
 
 
-_NUM = r"(?:\d[\d.,:]*|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|" \
-       r"(?:twen|thir|for|fif|six|seven|eigh|nine)t(?:y|een)(?:[- ]\w+)?|hundred|thousand|half|a few)"
+_TENS = r"(?:twen|thir|four|for|fif|six|seven|eigh|nine)t(?:y|een)"
+_ONES = r"zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
+# "sixty" before "six": the first that fits is taken, and the rest would pass for a unit
+_NUM = rf"(?:\d[\d.,:]*|{_TENS}(?:-\w+|(?: (?:{_TENS}|{_ONES})\b)+)?|{_ONES}|hundred|thousand|half|a few)"
 _DAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|tonight)"
 _MONTH = r"(?:january|february|march|april|may|june|july|august|september|october|november|december)"
 _UNIT = r"(?:\s?(?!(?:and|or|of|to|on|at|the|a|an|in|for|is|was|sorry|actually|no|wait)\b)[a-z%$€₹]+\b)?"
@@ -66,6 +69,9 @@ _KIND = rf"(?:{_NUM}(?:st|nd|rd|th)?{_UNIT}|{_DAY}|{_MONTH})"
 # "30 GB, sorry, 20 GB", "at three, I mean, four", "Tuesday, no wait, Wednesday"
 SIMPLE = re.compile(rf"\b(?P<a>{_KIND}),?\s+(?:no[,.]?\s+)?(?:sorry|i mean|actually|no wait|wait|no)"
                     rf"[,.]?\s+(?P<b>{_KIND})(?![\w-])", re.I)
+# "five? Sorry, six tomorrow.": from the question mark rejoin takes out to the full stop that
+# ends the sentence then (not one before another correction, which rejoin takes out too)
+ASKED = re.compile(rf"(\?{_CUE}(?:(?![.?!](?=\s|$)(?!{_CUE})).)*)\.(?=\s|$)", re.I)
 
 
 def _kind(phrase):
@@ -90,15 +96,11 @@ def fix_simple(text):
         if _kind(a) == "number" and ua and ua.group(2) and ub and not ub.group(2):
             return f"{b}{ua.group(1)}{ua.group(2)}"
         return b
-    joined = rejoin(text)
+    # rejoin makes the question mark a comma; the sentence is still a question
+    joined = rejoin(ASKED.sub(r"\1?", text))
     if not SIMPLE.search(joined):
         return text
-    out = SIMPLE.sub(swap, joined)
-    # "move it to five? Sorry, six tomorrow.": the question mark went with the corrected
-    # part (rejoin made it a comma); the sentence is still a question
-    if re.search(rf"\?\s+(?:no[,.]?\s+)?(?:{CORRECTION})\b", text, re.I):
-        out = re.sub(r"\.(\s|$)", r"?\1", out, count=1)
-    return out
+    return SIMPLE.sub(swap, joined)
 
 
 SENTENCE = re.compile(r"(?<=[.?!])\s+(?=\S)")

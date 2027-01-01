@@ -34,6 +34,9 @@ LOWER_TO = 0.4  # of each app's level, on wpctl's cubic scale: about -24 dB
 DELAY_S = 0.3   # held this long before anything is lowered (a shorter press is a tap)
 DOWN_S, UP_S, STEPS = 0.12, 0.4, 5  # the fades
 CHANGED = 0.02  # an app's level this far from where we put it: the user changed it
+# After pw-mon ends by itself (PipeWire restarts), before it's started again: twice as long
+# each time, up to AGAIN_MOST_S, until one has stayed up STAYED_S
+AGAIN_S, AGAIN_MOST_S, STAYED_S = 2, 60, 10
 SETTLE_S = 0.15  # after something's added, for the rest of it (a stream, then its links)
 STATE = DATA / "lowered.json"
 ENV = None  # set from insert.ENV on first use (no LD_PRELOAD in children)
@@ -188,24 +191,25 @@ def _scan():
         _watch()
 
 
-def _watch():
+def _watch(again=AGAIN_S):
     """pw-mon runs while a dictation lowers or an app is remembered at our level; each
     time something's added, a scan."""
     global _watcher
     wanted = not _leaving and (_active is not None or bool(_remembered))
-    if wanted and _watcher is None:
+    if wanted and (_watcher is None or _watcher.poll() is not None):
         try:
             _watcher = subprocess.Popen(["pw-mon", "-N"], stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL, env=_env(), text=True)
         except OSError:
             return
-        threading.Thread(target=_follow, args=(_watcher,), daemon=True).start()
+        threading.Thread(target=_follow, args=(_watcher, again), daemon=True).start()
     elif not wanted and _watcher is not None:
         _watcher.terminate()
         _watcher = None
 
 
-def _follow(proc):
+def _follow(proc, again):
+    started = time.monotonic()
     added = threading.Event()
 
     def read():
@@ -220,6 +224,7 @@ def _follow(proc):
                 fresh = False
                 if "Interface:Node" in line or "Interface:Link" in line:
                     added.set()
+        proc.stdout.close()
         added.set()  # ended
 
     threading.Thread(target=read, daemon=True).start()
@@ -230,6 +235,12 @@ def _follow(proc):
         added.clear()
         if proc.poll() is None and proc is _watcher:
             _scan()
+    if time.monotonic() - started >= STAYED_S:
+        again = AGAIN_S
+    time.sleep(again)
+    with _lock:
+        if proc is _watcher:  # not stopped by _watch, nor started again by it meanwhile
+            _watch(min(again * 2, AGAIN_MOST_S))
 
 
 def _restore():

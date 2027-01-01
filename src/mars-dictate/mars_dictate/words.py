@@ -133,13 +133,21 @@ def _save(table):
     _entries = None  # reloaded on next use
 
 
+def _as_kept(heard):
+    return " ".join(heard.lstrip("# \t").split()).lower()
+
+
 def add(heard, meant):
+    """Writes meant for heard from now on. False if there is nothing to hear: a line of the file
+    that starts with # is a comment, so heard goes in without it."""
+    key, meant = _as_kept(heard), " ".join(meant.split())
+    if not key or not meant:
+        return False
     with _lock:
         if _stale():
             _load()
-        table = dict(_entries)
-        table[heard.strip().lower()] = meant.strip()
-        _save(table)
+        _save({**dict(_entries), key: meant})
+        return True
 
 
 def forget(heard):
@@ -147,8 +155,8 @@ def forget(heard):
     with _lock:
         if _stale():
             _load()
-        key = heard.strip().lower()
-        table = {h: m for h, m in _entries if h != key and m.lower() != key}
+        key = _as_kept(heard)
+        table = {h: m for h, m in _entries if h != key and m.lower() != heard.strip().lower()}
         if len(table) == len(_entries):
             return False
         _save(table)

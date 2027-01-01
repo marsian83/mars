@@ -90,3 +90,7 @@ exact zeros, on the GPU too.
 
 Every prompt change goes through `tests/cases.txt` (`mars-dictate cases`) first, never straight
 into the prompt.
+
+## Tests
+
+`tests/run` checks the parts that need no model, microphone or desktop, on a made-up home.

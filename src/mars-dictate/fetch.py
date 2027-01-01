@@ -66,7 +66,10 @@ class Progress:
 def fetch(url, dest, size, progress):
     part = dest.with_name(dest.name + ".part")
     have = part.stat().st_size if part.exists() else 0
-    req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
+    if have and have == size:  # cut off just before the rename: a server refuses a range past the end
+        part.rename(dest)
+        return
+    req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have < size else {})
     with urllib.request.urlopen(req) as r:
         resumed = have and r.status == 206
         if not resumed:
