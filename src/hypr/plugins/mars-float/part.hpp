@@ -7,6 +7,8 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <variant>
 
 namespace mars_float {
@@ -66,6 +68,19 @@ namespace mars_float {
     inline bool isHalf(const Wish& wish) {
         const auto* PART = std::get_if<SPart>(&wish);
         return PART && PART->rows == eRows::BOTH;
+    }
+
+    inline std::string nameOf(const SPart& part) {
+        const std::string SIDE = part.side == eSide::LEFT ? "left" : "right";
+        return part.rows == eRows::BOTH ? SIDE : SIDE + (part.rows == eRows::TOP ? "-top" : "-bottom");
+    }
+
+    inline std::optional<SPart> partNamed(std::string_view name) {
+        for (const auto side : {eSide::LEFT, eSide::RIGHT})
+            for (const auto rows : {eRows::BOTH, eRows::TOP, eRows::BOTTOM})
+                if (const SPart PART{.side = side, .rows = rows}; nameOf(PART) == name)
+                    return PART;
+        return std::nullopt;
     }
 
     inline eSide opposite(eSide side) {

@@ -115,6 +115,10 @@ drawing is scaled. With `animations:enabled = false`, or the `windowsOut` / `win
 animation turned off, windows hide and come back at once. So does a window minimized as it
 opens, before anything of it was drawn: it never flashes up.
 
+- **An app from the dock into a place.** While the shell drags an icon out of the dock, the pointer asks
+  the edges for the same halves, quarters and whole screen, with the same outline. The app then opens in
+  that place, or around the pointer when none was shown.
+
 ## Lua
 
 - `hl.plugin.mars_float.minimize("0xADDRESS")` minimizes that window, as its app's own button
@@ -130,6 +134,14 @@ opens, before anything of it was drawn: it never flashes up.
 - `hl.plugin.mars_float.targets("0xADDRESS x,y,w,h\n...")` replaces where each window minimizes
   to: its app's dock icon, in global logical coordinates, one window per line. An empty string
   clears them. The shell calls it whenever the dock's layout changes; answers true.
+- `hl.plugin.mars_float.aim(true)` starts following the pointer for something that isn't a window yet, a
+  dragged dock icon; `aim(false)` stops. Escape stops it too and posts `marsfloat>>aim,off`. With `edges`
+  off it still answers where the pointer let go, without outlines.
+- `hl.plugin.mars_float.aimed()` ends it and answers where the button was let go, once, as
+  `KIND x,y,w,h WORKSPACE` (`../shared/mars_hypr/open_place.hpp`); empty when nothing was let go or the
+  screen there shows a fullscreen window.
+- `hl.plugin.mars_float.put("0xADDRESS", "KIND x,y,w,h WORKSPACE")` moves an open window to such a place,
+  bringing it back if it is minimized; answers whether it could.
 
 ## Cost
 
@@ -186,7 +198,11 @@ in Hyprland itself; the rest works.
 - `part.hpp`: halves and quarters as plain geometry, and what each arrow does. No Hyprland in it;
   `make test` checks it.
 - `halves.cpp`: which windows are in a half or a quarter, and keeping them there.
+- `edge_wish.cpp`: what the pointer asks for at a screen edge, and the outline that shows it.
 - `edge_drag.cpp`: a window dragged to an edge or out of its half.
+- `aim.cpp`: the same for something that isn't a window yet.
+- `put_in_place.cpp`: an open window sent to such a place.
+- `held_layer.cpp`: a drag out of the dock on an empty workspace.
 - `chooser.cpp`: SUPER+SHIFT+arrows.
 - `keys.hpp`: which key a key event is.
 - `outline.cpp`: the one or two outlines and their names.

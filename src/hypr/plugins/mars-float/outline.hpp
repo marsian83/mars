@@ -19,6 +19,8 @@ namespace mars_float::outline {
 
     SPlace placeLike(const PHLWINDOW& w, const PHLMONITOR& monitor, const CBox& box);
 
+    SPlace placeOn(const PHLMONITOR& monitor, const CBox& box);
+
     bool   shown(eWhich which);
     void   startFrom(eWhich which, const SPlace& place);
     void   moveTo(eWhich which, const SPlace& place);

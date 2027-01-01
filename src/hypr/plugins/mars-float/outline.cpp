@@ -425,6 +425,14 @@ void main() {
         return {.monitor = monitor, .box = box, .radius = w->presentation().rounding() + sc<float>(w->getFullWindowReservedArea().topLeft.x), .power = w->presentation().roundingPower()};
     }
 
+    // As a window with nothing set for it alone.
+    SPlace placeOn(const PHLMONITOR& monitor, const CBox& box) {
+        static auto PROUNDING = CConfigValue<Config::INTEGER>("decoration:rounding");
+        static auto PPOWER    = CConfigValue<Config::FLOAT>("decoration:rounding_power");
+        static auto PBORDER   = CConfigValue<Config::INTEGER>("general:border_size");
+        return {.monitor = monitor, .box = box, .radius = sc<float>(*PROUNDING + *PBORDER), .power = *PPOWER};
+    }
+
     bool shown(eWhich which) {
         return of(which).alpha.goal > 0;
     }

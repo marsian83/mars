@@ -11,6 +11,7 @@ namespace mars_float::halves {
     PHLWINDOW            windowIn(const PHLWORKSPACE& ws, const SPart& part, const PHLWINDOW& except);
     SSplit               splitOn(const PHLWORKSPACE& ws);
     CBox                 outerOf(const PHLWINDOW& w, const CBox& box);
+    // no window: one not open yet, whose own limits nobody knows
     CBox                 boxFor(const PHLWINDOW& w, const PHLWORKSPACE& ws, const SPart& part, const SSplit& split);
 
     void                 put(const PHLWINDOW& w, const SPart& part, const SSplit& split, const std::optional<CBox>& home = std::nullopt);

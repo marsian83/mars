@@ -33,8 +33,12 @@ namespace mars_float {
 
     }
 
+    bool isDialog(const PHLWINDOW& w) {
+        return w->suggestsFloat() || w->backend().parent() || w->backend().traits().modal;
+    }
+
     bool floatsOnItsOwn(const PHLWINDOW& w) {
-        return w->suggestsFloat() || w->backend().parent() || w->backend().traits().modal || hasOwnPlacementRule(w);
+        return isDialog(w) || hasOwnPlacementRule(w);
     }
 
     void placeArrival(const PHLWINDOW& w) {

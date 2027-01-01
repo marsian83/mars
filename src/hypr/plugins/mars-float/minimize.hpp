@@ -25,6 +25,7 @@ namespace mars_float {
     bool canMinimize(const PHLWINDOW& w);
     void minimize(const PHLWINDOW& w);
     void restoreMinimized(const PHLWINDOW& w, bool animate = false);
+    void restoreUnfilled(const PHLWINDOW& w);
     void hideMinimized(const PHLWINDOW& w);
     void restoreMinimizedOn(const PHLWORKSPACE& ws);
     void restoreEveryMinimized();

@@ -171,7 +171,7 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
 - `g_modes` is changed before a workspace leaves Floating, so what `keepFrontOnly` unfills there takes
   Hyprland's own path.
 
-## Halves and quarters (`halves.cpp`, `edge_drag.cpp`, `chooser.cpp`)
+## Halves and quarters (`halves.cpp`, `edge_wish.cpp`, `edge_drag.cpp`, `chooser.cpp`)
 
 - **A half is a floating window with a record** (`g_held`), never a tile or a fullscreen mode.
   Whether it still is one is asked, not announced: a window no longer at the box it was given (within
@@ -192,6 +192,29 @@ window rule `mars-floating-layout` in `hypr/.config/hypr/window-choices.lua`. Re
   release that follows gives no half.
 - **The chooser's own arrow reaches `onKey` before its shortcut.** So another key ends choosing from a
   0 ms timer, which the shortcut's `press()` calls off.
+
+## Aiming a dock icon (`aim.cpp`, `held_layer.cpp`)
+
+- The shell can't do this itself: a layer surface is told where the pointer is only inside its own
+  screen, and knows no window, half or usable area. So it says when an icon leaves the dock
+  (`aim(true)`), and core asks for the answer (`aimed()`) once the icon is let go.
+- **The place is read at the button's release**, in `onButton`, not when core asks: by then the pointer
+  has moved on. `aimed()` while still aiming answers nothing. That is what makes a drag Hyprland cut
+  short (below) come to nothing instead of opening an app.
+- **Hyprland keeps a held button on its surface only while `focusState()->surface()` is set.** With no
+  window on the workspace it isn't, so the dock got no more motion as soon as the pointer left it.
+  `held_layer` gives the pressed layer the focus state's surface (`rawSurfaceFocus`; the dock
+  takes no keys) until that button is up, and again whenever something clears it. It does so for any
+  layer, since it can't know which one a drag starts on.
+- **A layer that closes while a surface without keyboard has the focus makes Hyprland release every
+  button** (`refocusLastWindow`), which a client takes for a drop: an icon's name bubble fading out was
+  enough. `layer.closed` comes before that, so the held layer is put down there and taken up again
+  at the next motion.
+- **A window put in a place** (`put_in_place.cpp`) comes out of whatever it was in first: minimized,
+  maximized, fullscreen or tiled. A minimized one would otherwise fill the screen again a moment later.
+- **A window opened into a part** arrives with the tag `mars-opens-in:PART:0,0,W,H` that
+  mars-hyprskeleton gives it, W and H being the size it would have had (mars-hyprskeleton takes it off
+  again). `placeOpened` records that size as the window's own, or dragging it out would leave it the size of the half.
 
 ## Outlines (`outline.cpp`)
 

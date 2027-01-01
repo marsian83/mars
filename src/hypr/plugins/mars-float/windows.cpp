@@ -7,6 +7,7 @@
 #include "places.hpp"
 #include "screens.hpp"
 #include "mars_hypr/above_windows.hpp"
+#include "mars_hypr/open_place.hpp"
 
 namespace mars_float {
 
@@ -25,6 +26,17 @@ namespace mars_float {
             PHLWINDOW                   window;
             Fullscreen::eFullscreenMode fill;
         };
+
+        // The app was dragged out of the dock to there. Its splash or a dialog keeps its own size.
+        void openInPart(const PHLWINDOW& w) {
+            const auto OPENS = mars_hypr::partOpenedIn(w);
+            const auto PART  = OPENS ? partNamed(OPENS->name) : std::nullopt;
+            const auto AREA  = PART && !isDialog(w) ? usableArea(w) : std::nullopt;
+            if (!AREA)
+                return;
+            const CBox USUAL{goalBox(w).middle() - OPENS->usual / 2, OPENS->usual};
+            halves::put(w, *PART, halves::splitOn(w->m_workspace), clampInto(USUAL.copy().round(), *AREA));
+        }
 
         bool tiledHere(const PHLWINDOW& w) {
             return !w->isFloating() && (!w->isHidden() || w->grouping().group());
@@ -107,15 +119,21 @@ namespace mars_float {
             later(w, eLater::ARRIVED);
             return;
         }
-        if (isPinned(w) || floatsOnItsOwn(w))
+        if (isPinned(w))
             return;
+        if (floatsOnItsOwn(w)) {
+            openInPart(w);
+            return;
+        }
         markFloatedByMode(w, true);
         if (w->grouping().group())
             return;
         if (w->m_ruleApplicator->m_tagKeeper.isTagged(float_place::PLACED_BY_HAND_TAG, true))
             later(w, eLater::PLACED_BY_HAND);
-        else
+        else {
             placeArrival(w);
+            openInPart(w);
+        }
     }
 
     void settle(const PHLWINDOW& w, eArrival how) {

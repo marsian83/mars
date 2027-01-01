@@ -40,6 +40,14 @@ namespace {
         check("no odd pixel is lost", at(LEFT, ODD).w + GAP + at(RIGHT, ODD).w == AREA.w);
     }
 
+    void namesGoBothWays() {
+        for (const auto rows : {eRows::BOTH, eRows::TOP, eRows::BOTTOM})
+            for (const auto side : {eSide::LEFT, eSide::RIGHT})
+                check("a part is found by its name", partNamed(nameOf({side, rows})) == SPart{side, rows});
+        check("a quarter's name", nameOf({eSide::RIGHT, eRows::BOTTOM}) == "right-bottom");
+        check("no such part", !partNamed("whole") && !partNamed(""));
+    }
+
     void pullingAnEdge() {
         auto box = at(LEFT);
         box.w += 200;
@@ -110,6 +118,7 @@ namespace {
 
 int main() {
     halvesFillTheArea();
+    namesGoBothWays();
     pullingAnEdge();
     edges();
     arrows();

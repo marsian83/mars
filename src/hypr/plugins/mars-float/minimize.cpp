@@ -202,6 +202,13 @@ namespace mars_float {
         announce(w, false);
     }
 
+    void restoreUnfilled(const PHLWINDOW& w) {
+        restoreMinimized(w);
+        const auto FILL = takeRefill(w);
+        if (FILL && FILL->modes.internal == Fullscreen::FSMODE_FULLSCREEN)
+            tellNotFullscreen(w);
+    }
+
     void restoreMinimizedOn(const PHLWORKSPACE& ws) {
         restoreWhere([&](const PHLWINDOW& w) { return w->m_workspace == ws; });
     }

@@ -1,9 +1,12 @@
 #include "listen.hpp"
+#include "aim.hpp"
 #include "chooser.hpp"
 #include "edge_drag.hpp"
+#include "edge_wish.hpp"
 #include "expected.hpp"
 #include "filled.hpp"
 #include "halves.hpp"
+#include "held_layer.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
 #include "motion.hpp"
@@ -111,6 +114,8 @@ namespace mars_float {
         }
 
         void onButton(const IPointer::SButtonEvent& e) {
+            aim::onButton(e);
+            held_layer::onButton(e);
             if (e.state == WL_POINTER_BUTTON_STATE_RELEASED)
                 return;
             chooser::cancel();
@@ -185,7 +190,11 @@ namespace mars_float {
             auto& drag = g_layoutManager->dragController()->m_events;
             events.push_back(drag.motion.listen(when("a drag", [] { onDragged(); })));
             events.push_back(drag.ended.listen(when("a drag ending", [] { onDragEnded(); })));
-            events.push_back(bus.input.mouse.move.listen(when("pointer motion", [](Vector2D pos, Event::SCallbackInfo& info) { info.cancelled |= buttons::onMove(pos); })));
+            events.push_back(bus.input.mouse.move.listen(when("pointer motion", [](Vector2D pos, Event::SCallbackInfo& info) {
+                held_layer::onMove();
+                aim::onMove(pos);
+                info.cancelled |= buttons::onMove(pos);
+            })));
             events.push_back(bus.input.touch.down.listen(when("a touch", [](ITouch::SDownEvent e, Event::SCallbackInfo&) { stackTouched(e); })));
             events.push_back(bus.input.tablet.tip.listen(when("a pen tip", [](CTablet::STipEvent e, Event::SCallbackInfo&) {
                 if (e.in)
@@ -194,12 +203,16 @@ namespace mars_float {
             events.push_back(bus.input.keyboard.key.listen(when("a key", [](IKeyboard::SKeyEvent e, Event::SCallbackInfo& info) {
                 buttons::onKey(e);
                 edge_drag::onKey(e);
+                info.cancelled |= aim::onKey(e);
                 info.cancelled |= chooser::onKey(e);
             })));
             events.push_back(bus.monitor.layoutChanged.listen(when("a screen change", [] { fitEveryWindowLater(); })));
             events.push_back(bus.workspace.moveToMonitor.listen(when("a workspace changing screens", [](PHLWORKSPACE, PHLMONITOR) { fitEveryWindowLater(); })));
             events.push_back(bus.layer.opened.listen(when("a bar or the dock opening", [](PHLLS) { fitPushedLater(); })));
-            events.push_back(bus.layer.closed.listen(when("a bar or the dock closing", [](PHLLS) { halves::refitLater(); })));
+            events.push_back(bus.layer.closed.listen(when("a bar or the dock closing", [](PHLLS) {
+                held_layer::onLayerClosing();
+                halves::refitLater();
+            })));
             events.push_back(bus.config.props_refreshed.listen(when("a changed setting", [](bool) { halves::refitLater(); })));
             events.push_back(bus.workspace.active.listen(when("another workspace", [](PHLWORKSPACE) { chooser::cancel(); })));
             events.push_back(bus.workspace.createdLate.listen(when("a new workspace", [](PHLWORKSPACEREF ws) { followChoice(ws.lock()); })));
@@ -225,7 +238,7 @@ namespace mars_float {
         startLayering();
         listenToEvents(g_listening->events);
         buttons::start();
-        edge_drag::start();
+        edge_wish::start();
         chooser::start();
         for (const auto& w : Desktop::windowState()->windows())
             if (w && w->mapped())
@@ -239,7 +252,10 @@ namespace mars_float {
         forgetScreens();
         buttons::stop();
         chooser::stop();
+        aim::end();
+        held_layer::letGo();
         edge_drag::stop();
+        edge_wish::stop();
         outline::stop();
         halves::clear();
         stopLayering();

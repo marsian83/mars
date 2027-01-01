@@ -210,7 +210,8 @@ namespace mars_float::halves {
 
     CBox boxFor(const PHLWINDOW& w, const PHLWORKSPACE& ws, const SPart& part, const SSplit& split) {
         const auto GROUND = groundOf(ws);
-        return outerOf(w, boxOn(w, GROUND, part, withRoom(ws, split, GROUND)));
+        const auto SPLIT  = withRoom(ws, split, GROUND);
+        return w ? outerOf(w, boxOn(w, GROUND, part, SPLIT)) : boxOf(part, SPLIT, GROUND.area, GROUND.gap).round();
     }
 
     void put(const PHLWINDOW& w, const SPart& part, const SSplit& split, const std::optional<CBox>& home) {

@@ -1,15 +1,18 @@
 // mars-float: workspaces chosen in `workspaces` float their windows; off, the plugin listens to nothing but its option.
 #include "common.hpp"
+#include "aim.hpp"
 #include "chooser.hpp"
 #include "expected.hpp"
 #include "filled.hpp"
 #include "halves.hpp"
+#include "held_layer.hpp"
 #include "listen.hpp"
 #include "minimize.hpp"
 #include "modes.hpp"
 #include "motion.hpp"
 #include "outline.hpp"
 #include "places.hpp"
+#include "put_in_place.hpp"
 #include "window_buttons.hpp"
 #include "windows.hpp"
 #include "mars_hypr/motion.hpp"
@@ -64,6 +67,8 @@ namespace mars_float {
             dropExpected();
             buttons::hideAll();
             chooser::cancel();
+            aim::end();
+            held_layer::letGo();
             outline::stop();
             halves::clear();
             restoreEveryMinimized();
@@ -109,6 +114,33 @@ namespace mars_float {
             if (!g_broken)
                 guarded("choosing a place", [&] { took = chooser::press(ARROW); });
             lua_pushboolean(L, took);
+            return 1;
+        }
+
+        // aim(true) once an app's icon is out of the dock, aim(false) when it is back over it
+        int luaAim(lua_State* L) {
+            const bool ON = lua_toboolean(L, 1);
+            if (!g_broken)
+                guarded("aiming an app", [&] { ON ? aim::begin() : aim::end(); });
+            return 0;
+        }
+
+        // where it was let go, for reserve() or put(); "" when that was called off
+        int luaAimed(lua_State* L) {
+            std::string place;
+            if (!g_broken)
+                guarded("reading where an app was let go", [&] { place = aim::taken(); });
+            lua_pushlstring(L, place.data(), place.size());
+            return 1;
+        }
+
+        int luaPut(lua_State* L) {
+            const char* const PLACE  = luaL_checkstring(L, 2);
+            const auto        WINDOW = windowNamed(luaL_checkstring(L, 1));
+            bool              done   = false;
+            if (WINDOW && !g_broken)
+                guarded("putting a window in a place", [&] { done = putInPlace(WINDOW, PLACE); });
+            lua_pushboolean(L, done);
             return 1;
         }
 
@@ -169,6 +201,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     addLua("floats", luaFloats);
     addLua("choose", luaChoose);
     addLua("targets", luaTargets);
+    addLua("aim", luaAim);
+    addLua("aimed", luaAimed);
+    addLua("put", luaPut);
 
     g_optionListener = Event::bus()->m_events.config.props_refreshed.listen([](const bool) {
         if (!g_broken)

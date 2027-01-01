@@ -6,6 +6,7 @@
 
 namespace mars_float {
 
+    bool isDialog(const PHLWINDOW& w);
     bool floatsOnItsOwn(const PHLWINDOW& w);
     void placeArrival(const PHLWINDOW& w);
     bool whereItStepped(const PHLWINDOW& w, const CBox& box);
