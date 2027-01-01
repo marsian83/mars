@@ -23,8 +23,7 @@ Page {
         const tuning = panel.tuningOf(device)
         if (!tuning || (tuning.preset === "flat" && !tuning.edited))
             return mic ? "No voice effects" : "No tuning"
-        const preset = tuning.preset === null ? "Custom" : names.presets[tuning.preset] ?? tuning.preset
-        return tuning.edited && tuning.preset !== null ? preset + ", Edited" : preset
+        return names.presetLine(tuning)
     }
 
     component Level: VolumeRow {

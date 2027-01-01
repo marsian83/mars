@@ -1,23 +1,11 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-WindowDialog {
+RequestDialog {
     id: dialog
 
-    property string notice: ""
-    property bool sending: false
     readonly property bool filled: current.text !== "" && fresh.text !== "" && again.text !== ""
 
-    function ask(): void {
-        clearAll()
-        open()
-    }
-    function clearAll(): void {
-        notice = ""
-        current.clear()
-        fresh.clear()
-        again.clear()
-    }
     function submit(): void {
         if (!filled || sending)
             return
@@ -28,18 +16,17 @@ WindowDialog {
             shake()
             return
         }
-        notice = ""
-        sending = true
-        Core.call("users.password", { old: current.text, new: fresh.text }, (ok, reply) => dialog.answered(ok, reply))
+        send("users.password", { old: current.text, new: fresh.text })
     }
-    function answered(ok: bool, reply: var): void {
-        sending = false
-        if (ok) {
-            clearAll()
-            close()
-            return
-        }
-        notice = Format.failure(reply)
+
+    title: "Change password"
+    firstFocus: current
+    onEmptied: {
+        current.clear()
+        fresh.clear()
+        again.clear()
+    }
+    onRefused: reply => {
         if (reply.code === "wrong_password") {
             current.clear()
             current.focusField()
@@ -48,12 +35,7 @@ WindowDialog {
             again.clear()
             fresh.focusField()
         }
-        shake()
     }
-
-    title: "Change password"
-    firstFocus: current
-    onDismissed: clearAll()
 
     Txt {
         width: parent.width

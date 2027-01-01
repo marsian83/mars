@@ -23,7 +23,7 @@ SettingsPage {
     aside: AllowPortDialog {
         id: portDialog
         objectName: "firewall.allowPort"
-        onRefusedLate: reply => page.showFailure("firewall.allow", Format.failure(reply))
+        page: page
     }
     subpages: OtherNetworksPage {
         page: page

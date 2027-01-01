@@ -84,8 +84,9 @@ Facts the code can't show:
   recording row's red sub line and the recorder stays on: the next keys are the user's next try
   (`recordingAt`: the combo being replaced, -1 for a new one; keys already on this shortcut are
   refused by the page, "KEYS is already here."). Edits call
-  Core themselves, not `run()`: a `bad_request` is a refusal that belongs under the row, a
-  `failed` one means the file was written but Hyprland didn't apply it. One recorder records at
+  Core themselves, not `run()`: a `failed` one means the file was written but Hyprland didn't
+  apply it. Every edit's failure goes in the banner: recording has ended by then, so no row is
+  left to show it. One recorder records at
   a time (`recordingKey`); the inhibitor under it is one per window, the host's (`KeyGrab`), so
   the dialog's recorder and a row's can't clash. A refusal goes when recording stops; only the
   newest key press's answer counts. Any row action ends a recording first and the row buttons

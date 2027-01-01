@@ -32,12 +32,8 @@ SettingsPage {
     function removeAnswered(ok: bool, reply: var): void {
         if (ok)
             stepBack()
-        else
-            showRefusal("printers.remove", reply)
-    }
-    function showRefusal(thing: string, reply: var): void {
-        if (reply.code !== "canceled")
-            showFailure(thing, Format.failure(reply))
+        else if (reply.code !== "canceled")
+            showFailure("printers.remove", Format.failure(reply))
     }
 
     onPrintersChanged: {
@@ -51,10 +47,7 @@ SettingsPage {
 
     aside: [
         Menu { id: menu },
-        AddPrinterDialog {
-            id: adding
-            onRefusedLate: reply => page.showRefusal("printers.add", reply)
-        },
+        AddPrinterDialog { id: adding; page: page },
         ConfirmDialog { id: removing }
     ]
     subpages: PrinterPage { page: page }

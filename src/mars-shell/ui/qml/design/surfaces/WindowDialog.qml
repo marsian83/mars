@@ -15,6 +15,7 @@ FocusScope {
     property alias buttons: buttonRow.data
     property alias leading: leadingRow.data
     signal dismissed()
+    signal gone()
 
     readonly property int underMenus: 900
     readonly property int buttonsAbove: 18
@@ -104,6 +105,7 @@ FocusScope {
         height: implicitHeight
         fitsCard: true
         holdAt: Qt.point(0.5, 0.5)
+        onGone: dialog.gone()
         Glass {
             id: glass
             padded: true

@@ -1,50 +1,20 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-WindowDialog {
+RequestDialog {
     id: dialog
 
-    property string notice: ""
-    property bool sending: false
-    property int opening: 0
     readonly property bool filled: address.text.trim() !== ""
 
-    signal refusedLate(var reply)
-
-    function ask(): void {
-        opening += 1
-        sending = false
-        notice = ""
-        address.clear()
-        open()
-    }
     function submit(): void {
         if (!filled || sending)
             return
-        notice = ""
-        sending = true
-        const sentIn = opening
-        Core.call("printers.add", { address: address.text }, (ok, reply) => dialog.answered(sentIn, ok, reply))
-    }
-    function answered(sentIn: int, ok: bool, reply: var): void {
-        if (!isOpen || sentIn !== opening) {
-            if (!ok)
-                refusedLate(reply)
-            return
-        }
-        sending = false
-        if (ok) {
-            close()
-            return
-        }
-        if (reply.code === "canceled")
-            return
-        notice = Format.failure(reply)
-        shake()
+        send("printers.add", { address: address.text })
     }
 
     title: "Add a printer by address"
     firstFocus: address
+    onEmptied: address.clear()
 
     Txt {
         width: parent.width

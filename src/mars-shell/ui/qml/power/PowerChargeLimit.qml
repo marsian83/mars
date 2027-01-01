@@ -12,7 +12,12 @@ Column {
     readonly property int shownLimit: dragLimit >= 0 ? dragLimit : (limitState.limit ?? 100)
     readonly property bool once: dragLimit < 0 && !!limitState.once
 
-    function reset(): void { dragLimit = -1 }
+    function reset(): void {
+        if (commit.running)
+            return
+        dragLimit = -1
+        slider.value = Qt.binding(() => chargeLimit.shownLimit)
+    }
 
     width: parent.width
     visible: !!limitState.supported
@@ -24,8 +29,7 @@ Column {
         interval: chargeLimit.debounceMs
         onTriggered: Core.call("power.limit", { value: chargeLimit.dragLimit }, (ok, r) => {
             chargeLimit.panel.reply("limit")(ok, r)
-            chargeLimit.dragLimit = -1
-            slider.value = Qt.binding(() => chargeLimit.shownLimit)
+            chargeLimit.reset()
         })
     }
 

@@ -14,7 +14,6 @@ SettingsPage {
     readonly property HeldPick firstPick: HeldPick { inEffect: page.users.first ?? page.lastUsed }
     readonly property int lastUsed: -1
     property int pictureRound: 0
-    readonly property string myPicture: !me || me.picture === "" ? "" : pictureRound > 0 ? `${me.picture}?${pictureRound}` : me.picture
 
     onOthersChanged: order.follow(others.map(person => String(person.uid)))
     Component.onCompleted: order.follow(others.map(person => String(person.uid)))
@@ -46,9 +45,9 @@ SettingsPage {
         commit: text => page.rename(text)
     }
     aside: [
-        ChangePasswordDialog { id: passwordDialog },
-        AddAccountDialog { id: addDialog },
-        SetPasswordDialog { id: setPasswordDialog },
+        ChangePasswordDialog { id: passwordDialog; page: page },
+        AddAccountDialog { id: addDialog; page: page },
+        SetPasswordDialog { id: setPasswordDialog; page: page },
         Menu { id: menu },
         RemoveAccountDialog {
             id: removeDialog
@@ -69,7 +68,8 @@ SettingsPage {
             id: hero
             name: Format.personName(page.me)
             about: [page.me?.full_name ? page.me.name : "", page.amAdmin ? "Administrator" : ""].filter(part => part !== "").join(" · ")
-            picture: page.myPicture
+            picture: page.me?.picture ?? ""
+            pictureRound: page.pictureRound
             choosing: pictureChoice.running
             renaming: nameEdit.editing
             editInset: nameEdit.field.pad
@@ -94,7 +94,7 @@ SettingsPage {
                 canManage: page.amAdmin
                 accordion: opening
                 onAdminAsked: (on, done) => page.run("users.set_admin", { uid: person.uid, on: on }, done)
-                onPasswordAsked: setPasswordDialog.ask(person.uid, row.shownName)
+                onPasswordAsked: setPasswordDialog.askFor(person.uid, row.shownName)
                 onRemoveAsked: removeDialog.ask(person.uid, row.shownName, person.name, person.home)
             }
         }

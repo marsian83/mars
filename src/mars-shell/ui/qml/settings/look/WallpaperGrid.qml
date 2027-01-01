@@ -44,7 +44,7 @@ WallpaperTiles {
         onReadyChanged: if (ready) thumb.loaded()
         width: grid.tileWidth
         height: grid.tileHeight
-        source: thumb.reply ? "file://" + thumb.reply.path : ""
+        source: Tokens.fileUrl(thumb.reply?.path)
         colours: grid.colours
         recolour: grid.recolours(picture)
         favourable: true
@@ -107,7 +107,7 @@ WallpaperTiles {
             }
             onLostChanged: if (lost) shippedThumb.lost()
             onReadyChanged: if (ready) shippedThumb.loaded()
-            source: shippedThumb.reply ? "file://" + shippedThumb.reply.path : ""
+            source: Tokens.fileUrl(shippedThumb.reply?.path)
             colours: grid.colours
             recolour: grid.shippedRecoloured
             strength: grid.defaultStrength

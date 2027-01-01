@@ -1,30 +1,15 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-WindowDialog {
+RequestDialog {
     id: dialog
 
-    property string notice: ""
-    property bool sending: false
     property bool nameTyped: false
     property bool admin: false
     readonly property bool filled: userName.text !== "" && newPassword.text !== "" && again.text !== ""
 
-    function ask(): void {
-        clearAll()
-        open()
-    }
-    function clearAll(): void {
-        notice = ""
-        nameTyped = false
-        admin = false
-        fullName.clear()
-        userName.clear()
-        newPassword.clear()
-        again.clear()
-    }
     function suggestedName(full: string): string {
-        const words = full.toLowerCase().normalize("NFD").match(/[a-z0-9]+/g) ?? []
+        const words = Format.plain(full).match(/[a-z0-9]+/g) ?? []
         return (words[0] ?? "").replace(/^[0-9]+/, "")
     }
     function submit(): void {
@@ -37,25 +22,19 @@ WindowDialog {
             shake()
             return
         }
-        notice = ""
-        sending = true
-        const asked = { full_name: fullName.text, name: userName.text, password: newPassword.text, admin: dialog.admin }
-        Core.call("users.add", asked, (ok, reply) => dialog.answered(ok, reply))
-    }
-    function answered(ok: bool, reply: var): void {
-        sending = false
-        if (ok) {
-            clearAll()
-            close()
-            return
-        }
-        notice = Format.failure(reply)
-        shake()
+        send("users.add", { full_name: fullName.text, name: userName.text, password: newPassword.text, admin: admin })
     }
 
     title: "Add someone"
     firstFocus: fullName
-    onDismissed: clearAll()
+    onEmptied: {
+        nameTyped = false
+        admin = false
+        fullName.clear()
+        userName.clear()
+        newPassword.clear()
+        again.clear()
+    }
 
     Field {
         id: fullName

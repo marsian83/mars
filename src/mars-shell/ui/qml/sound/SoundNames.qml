@@ -62,6 +62,12 @@ QtObject {
 
     readonly property var logUnits: ["Hz", "ms", "ratio", "q"]
 
+    function presetLine(tuning: var): string {
+        if (tuning.preset === null)
+            return "Custom"
+        const preset = presets[tuning.preset] ?? tuning.preset
+        return tuning.edited ? preset + ", Edited" : preset
+    }
     function unitOf(kind: string, key: string): string {
         return (kindUnits[kind] ?? {})[key] ?? units[key] ?? "dB"
     }

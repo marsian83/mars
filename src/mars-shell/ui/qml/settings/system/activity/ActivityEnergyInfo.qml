@@ -28,8 +28,8 @@ Column {
         width: info.width - 2 * info.padding
         role: "sub"
         wrapMode: Text.Wrap
-        text: (info.meters.length === 1 ? `One meter on this laptop measures power: ${info.meters[0]}.`
-              : `${info.meters.length === 2 ? "Two meters" : "Its meters"} on this laptop measure power: ${info.meters.join(" and ")}.`)
+        text: (info.meters.length === 1 ? `One meter on this computer measures power: ${info.meters[0]}.`
+              : `${info.meters.length === 2 ? "Two meters" : "Its meters"} on this computer measure power: ${info.meters.join(" and ")}.`)
               + " Everything else here is shared out from what they measure."
     }
     Column {

@@ -16,11 +16,8 @@ Page {
     readonly property var boostRange: [0, 24]
 
     function tuningLine(): string {
-        if (!tuning || tuning.rack.length === 0)
-            return "Off"
-        const preset = names.presets[tuning.preset] ?? tuning.preset
-        const on = tuning.rack.filter(stage => stage.on).map(stage => (names.kinds[stage.kind] ?? stage.kind).toLowerCase())
-        return `${tuning.edited ? preset + ", Edited" : preset} · ${on.join(", ")}`
+        const on = (tuning?.rack ?? []).filter(stage => stage.on).map(stage => (names.kinds[stage.kind] ?? stage.kind).toLowerCase())
+        return on.length === 0 ? "Off" : `${names.presetLine(tuning)} · ${on.join(", ")}`
     }
 
     ScrollBox {

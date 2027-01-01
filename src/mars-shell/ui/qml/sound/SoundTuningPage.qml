@@ -23,7 +23,7 @@ Page {
 
     function status(): string {
         if (effects.missing && effects.missing.length)
-            return "Effects need swh-plugins, which isn't installed. setup.sh installs it."
+            return "Effects can't run because their plugins are missing. Reinstall the packages swh-plugins and noise-suppression-for-voice."
         if (effects.failed)
             return effects.failed
         if (!effectsOn)

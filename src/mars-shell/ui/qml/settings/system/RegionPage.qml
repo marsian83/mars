@@ -65,7 +65,7 @@ SettingsPage {
         }
         SettingsRow {
             title: "Clock"
-            sub: "In the bar and on the lock screen"
+            sub: "Everywhere Mars shows a time"
             trail: Component {
                 Segmented {
                     readonly property var wall: Format.wallClock(Clock.minute, page.region.offset ?? 0)

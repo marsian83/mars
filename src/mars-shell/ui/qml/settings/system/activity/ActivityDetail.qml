@@ -41,7 +41,7 @@ Column {
         width: opened.width - x - Tokens.pad
         role: "caption"
         wrapMode: Text.Wrap
-        text: "Share of what the laptop is using right now."
+        text: "Share of what this computer is using right now."
     }
     Column {
         width: opened.width

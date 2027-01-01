@@ -32,10 +32,8 @@ The Security pages of Settings (the rest of Settings: ../CONTEXT.md). Facts the 
 - "When the computer starts, show" is there only with two or more people who can sign in, and is an
   administrator's (`users.set_first`).
 - Removing asks what becomes of their files, and keeps them unless told otherwise.
-- The password dialogs (Change password, Set a new password, Add someone) call core themselves and show a failure in
-  their own line, not the page banner: the banner sits behind the dialog's scrim, and a wrong
-  password clears and refocuses its field. The passwords live only in the fields until sent,
-  and are cleared when the dialog closes.
+- A wrong password clears and refocuses its field. The passwords live only in the fields until
+  sent, and are cleared once the dialog has faded out (`RequestDialog`, design/PARTS.md).
 - Your picture's file keeps its path when it changes (accounts-daemon's copy), so after a pick
   the page adds a round number to the URL to load it again.
 - A suggested user name is the first word of the full name, until the user name is typed in.

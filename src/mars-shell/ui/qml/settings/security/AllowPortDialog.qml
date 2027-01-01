@@ -1,53 +1,26 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-WindowDialog {
+RequestDialog {
     id: dialog
 
-    property string notice: ""
-    property bool sending: false
-    property int opening: 0
     property string protocol: "tcp"
     readonly property bool filled: ports.text.trim() !== ""
     readonly property var protocols: [{ key: "tcp", name: "TCP" }, { key: "udp", name: "UDP" }, { key: "both", name: "Both" }]
 
-    signal refusedLate(var reply)
-
-    function ask(): void {
-        opening += 1
-        sending = false
-        notice = ""
-        protocol = "tcp"
-        ports.clear()
-        portName.clear()
-        open()
-    }
     function submit(): void {
         if (!filled || sending)
             return
-        notice = ""
-        sending = true
-        const sentIn = opening
-        const asked = { ports: ports.text.trim(), name: portName.text.trim(), protocol: protocol }
-        Core.call("firewall.allow", asked, (ok, reply) => dialog.answered(sentIn, ok, reply))
-    }
-    function answered(sentIn: int, ok: bool, reply: var): void {
-        if (!isOpen || sentIn !== opening) {
-            if (!ok)
-                refusedLate(reply)
-            return
-        }
-        sending = false
-        if (ok) {
-            close()
-            return
-        }
-        notice = Format.failure(reply)
-        shake()
+        send("firewall.allow", { ports: ports.text.trim(), name: portName.text.trim(), protocol: protocol })
     }
 
     title: "Allow a port"
     firstFocus: ports
+    onEmptied: {
+        protocol = "tcp"
+        ports.clear()
+        portName.clear()
+    }
 
     Txt {
         width: parent.width

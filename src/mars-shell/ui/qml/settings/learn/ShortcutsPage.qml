@@ -126,23 +126,18 @@ SearchedGroups {
             done(ok, reply)
             if (then)
                 then(ok, reply)
-            page.edited(key, ok, reply)
+            page.edited(ok, reply)
         }))
     }
     function turnOnOff(on: bool, then: var): void {
         const binding = opened
         edit(binding.key, on ? "hypr.shortcut_reset" : "hypr.shortcut_set", on ? { id: binding.id } : { id: binding.id, keys: [] }, then)
     }
-    function edited(key: string, ok: bool, reply: var): void {
-        if (ok) {
-            if (refusedKey === key)
-                refuse("", "")
+    function edited(ok: bool, reply: var): void {
+        if (ok)
             showBindings(reply)
-        } else if (reply.code === "bad_request" && key !== "") {
-            refuse(key, Format.failure(reply))
-        } else {
+        else
             showFailure(notices, reply.code === "failed" ? "Saved, but Hyprland didn't take it yet. It applies the next time Hyprland reloads." : Format.failure(reply))
-        }
     }
     function askName(binding: var, modifiers: var, keycode: int): void {
         const ask = ++nameAsks
