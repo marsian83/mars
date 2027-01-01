@@ -13,7 +13,7 @@
 # - The keys run it through mars-core (mars-shell screenshot), so the privacy indicator knows
 #   its captures as Mars's own; run by anything else, they show as that app's.
 
-mode=region clipboard=0
+mode=region clipboard=0 window=()
 for arg; do
   case $arg in
     region | window | screen) mode=$arg ;;
@@ -32,6 +32,20 @@ failed() {
   exit 1
 }
 
+# The window a point is in, the one in front, on three lines: its process, its title as in a URL, and
+# where in it the point is. A browser may have more of the page there than fits on the screen, and
+# mars-core asks it. Minimized windows keep their place and are hidden; a maximized one can have
+# others over it.
+window_at() {
+  local shown
+  shown=$(hyprctl -j monitors | jq -c '[.[] | .activeWorkspace.name, .specialWorkspace.name]')
+  hyprctl -j clients | jq -r --argjson shown "$shown" --argjson x "$1" --argjson y "$2" '
+    map(select((.hidden | not) and (.pinned or (.workspace.name as $name | $shown | index($name)))
+      and .at[0] <= $x and $x < .at[0] + .size[0] and .at[1] <= $y and $y < .at[1] + .size[1]))
+    | sort_by((.pinned | not), .fullscreen < 2, (.floating | not), .focusHistoryID)[0] // empty
+    | .pid, (.title[0:300] | @uri), "\($x - .at[0]),\($y - .at[1])"'
+}
+
 run=${XDG_RUNTIME_DIR:-/tmp}
 exec 9>"$run/mars-screenshot.lock"
 if ! flock -n 9; then
@@ -42,6 +56,7 @@ read -r at _ </proc/uptime # later than any other shot's: only one is here at a 
 
 if [ "$mode" = screen ]; then
   target=(-o "$(hyprctl -j monitors | jq -r '.[] | select(.focused) | .name')")
+  mapfile -t window < <(hyprctl -j activewindow | jq -r 'select(.pid) | .pid, (.title[0:300] | @uri)')
 else
   # hyprpicker -r -z -d is just a frozen copy of the screen (no colour picker, no zoom lens).
   # Children close fd 9 so a stray one can't keep the lock.
@@ -66,6 +81,8 @@ else
   fi
   [ -n "$geometry" ] || exit 0 # Esc or cancelled
   target=(-g "$geometry")
+  IFS=', x' read -r left top width height <<<"$geometry"
+  mapfile -t window < <(window_at $((left + width / 2)) $((top + height / 2)))
   sleep 0.03 # one frame for slurp's overlay to leave the screen
 fi
 
@@ -135,5 +152,5 @@ exec 8>&-
 [ "$copied" = 0 ] || failed "Couldn't copy the picture, it is in $file"
 # mars-core posts the notification, so a click on it can open the picture.
 if [ "$clipboard" = 1 ]; then kept=copied; else kept=saved; fi
-"${MARS_PREFIX:-/usr}/bin/mars-shell-send" send capture taken "$kept" "$file" ||
+"${MARS_PREFIX:-/usr}/bin/mars-shell-send" send capture taken "$kept" "$file" "${window[@]}" ||
   notify-send -a Screenshot -h boolean:x-mars-own:true -h boolean:suppress-sound:true -i "$file" "Screenshot $kept"

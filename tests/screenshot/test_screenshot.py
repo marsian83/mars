@@ -1,4 +1,5 @@
 import fcntl
+import json
 import os
 import resource
 import shutil
@@ -35,7 +36,9 @@ STUBS = {
     "grim": GRIM.replace("%SIZE%", str(PICTURE_BYTES)),
     "hyprpicker": 'echo $$ >"$RIG/freeze"\nexec sleep 30',
     "hyprctl": """[ "$1" = layers ] && [ -s "$RIG/freeze" ] && echo 'namespace: hyprpicker'
-[ "$2" = monitors ] && echo '[{"name":"A-1","focused":true,"activeWorkspace":{"id":1}}]'
+[ "$2" = monitors ] && echo '[{"name":"A-1","focused":true,"activeWorkspace":{"id":1,"name":"1"},"specialWorkspace":{"name":""}}]'
+[ "$2" = clients ] && [ -e "$RIG/windows" ] && cat "$RIG/windows"
+[ "$2" = activewindow ] && [ -e "$RIG/windows" ] && jq '.[0]' "$RIG/windows"
 true""",
     "slurp": "echo '10,20 300x200'",
     "pkill": "true",
@@ -140,6 +143,31 @@ class Screenshot(unittest.TestCase):
         self.assert_whole(self.pictures / name, 1)
         self.assertEqual(self.read("clipboard"), ["Picture 1 "])
         self.assertEqual(self.last_told(), f"send capture taken saved {self.pictures / name}")
+
+    def windows(self, *windows):
+        base = {"hidden": False, "pinned": False, "floating": False, "fullscreen": 0, "focusHistoryID": 0,
+                "workspace": {"name": "1"}, "at": [0, 0], "size": [800, 600]}
+        (self.rig / "windows").write_text(json.dumps([base | window for window in windows]))
+
+    def told_of(self, *args):
+        self.assertEqual(self.start(*args).wait(WAIT_SECONDS), 0)
+        return self.last_told().split(".png")[1]
+
+    def test_the_shell_hears_which_window_the_middle_of_a_region_is_in(self):
+        self.windows({"pid": 1, "title": "Behind", "focusHistoryID": 1},
+                     {"pid": 2, "title": "A page, 100%", "at": [100, 100]},
+                     {"pid": 3, "title": "Minimized", "hidden": True, "floating": True},
+                     {"pid": 4, "title": "Elsewhere", "workspace": {"name": "2"}, "floating": True},
+                     {"pid": 5, "title": "Beside", "at": [161, 0], "floating": True})
+        self.assertEqual(self.told_of("region"), " 2 A%20page%2C%20100%25 60,20")
+
+    def test_a_window_without_a_title_still_gets_its_notification(self):
+        self.windows({"pid": 7, "title": ""})
+        self.assertEqual(self.told_of("region"), " 7  160,120")
+
+    def test_a_shot_of_the_screen_names_the_window_in_use(self):
+        self.windows({"pid": 7, "title": "Page"})
+        self.assertEqual(self.told_of("screen"), " 7 Page")
 
     def test_a_second_shot_during_the_first_is_taken_and_reaches_the_clipboard_last(self):
         self.hold(1)
