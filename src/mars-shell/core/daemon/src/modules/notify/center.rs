@@ -381,14 +381,17 @@ impl Center {
         self.history_newest_first.iter().any(|note| note.id == id)
     }
 
-    pub(super) fn set_panel_open(&mut self, shown: bool) {
-        if shown && !self.panel_open {
-            self.toasts.clear();
-        }
+    pub(super) fn set_panel_open(&mut self, shown: bool) -> Vec<Out> {
+        let out = if shown && !self.panel_open {
+            self.dismiss_all()
+        } else {
+            Vec::new()
+        };
         if !shown && self.panel_open {
             self.unseen.all_seen();
         }
         self.panel_open = shown;
+        out
     }
 
     fn closed(&mut self, id: u32, reason: CloseReason, out: &mut Vec<Out>) {

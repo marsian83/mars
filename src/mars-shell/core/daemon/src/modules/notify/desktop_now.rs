@@ -1,17 +1,17 @@
 use std::time::Instant;
 
-use serde_json::Value;
+use jiff::tz::TimeZone;
 
 use super::center::Asking;
 use super::holds::{Game, Screens};
 use super::runner::Runner;
 use crate::hub::Hub;
+use crate::util::machine_zone::{REGION_TOPIC, machine_zone};
 
 const GAMEMODE_TOPIC: &str = "gamemode";
 const ARRANGEMENT_TOPIC: &str = "arrangement";
 const CAPTURE_TOPIC: &str = "capture";
 const RECORD_TOPIC: &str = "record";
-const REGION_TOPIC: &str = "region";
 const SESSION_TOPIC: &str = "session";
 pub(super) const TOPICS: [&str; 6] = [
     GAMEMODE_TOPIC,
@@ -28,7 +28,7 @@ pub(super) struct DesktopNow {
     game: Game,
     screens: Screens,
     screens_known: bool,
-    time_zone: Option<String>,
+    zone: TimeZone,
 }
 
 impl DesktopNow {
@@ -50,8 +50,7 @@ impl DesktopNow {
                 topic(ARRANGEMENT_TOPIC).as_ref(),
             ),
             screens_known: looked && said(RECORD_TOPIC) && said(ARRANGEMENT_TOPIC),
-            time_zone: topic(REGION_TOPIC)
-                .and_then(|region: Value| region["time_zone"].as_str().map(String::from)),
+            zone: machine_zone(hub),
         }
     }
 }

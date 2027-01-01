@@ -149,6 +149,121 @@ fn forget_the_code(function: &str, answer: &mut Value) {
 }
 
 #[test]
+fn a_link_in_a_body_is_kept_with_the_text_beside_it() {
+    for (body, shown) in [
+        (
+            r#"<a href="https://x.example">x</a> Tom &amp; Jerry"#,
+            r#"<a href="https://x.example">x</a> Tom &amp; Jerry"#,
+        ),
+        (
+            "<b>New</b> <a class='x' href='HTTPS://x.example/?a=1&amp;b=2'>here</a >",
+            r#"<b>New</b> <a href="HTTPS://x.example/?a=1&b=2">here</a>"#,
+        ),
+        (
+            r#"<a href="http&#58;//x.example">x</a>"#,
+            r#"<a href="http://x.example">x</a>"#,
+        ),
+        (
+            r#"<a href="mailto:bob@x.example">Bob</a>"#,
+            r#"<a href="mailto:bob@x.example">Bob</a>"#,
+        ),
+        (r#"<a href="https://x.example"/>later"#, "later"),
+    ] {
+        assert_eq!(markup::sanitize(body), shown);
+    }
+}
+
+#[test]
+fn a_quote_in_a_links_address_cannot_end_it_early() {
+    for (body, shown) in [
+        (
+            r#"<a href='https://good.example/"x'>t</a>"#,
+            r#"<a href="https://good.example/%22x">t</a>"#,
+        ),
+        (
+            r#"<a href="https://good.example/'x&quot;y">t</a>"#,
+            r#"<a href="https://good.example/%27x%22y">t</a>"#,
+        ),
+    ] {
+        assert_eq!(markup::sanitize(body), shown);
+    }
+}
+
+#[test]
+fn a_link_that_is_not_to_the_web_or_a_mail_address_is_only_words() {
+    for address in [
+        "\"file:///etc/passwd\"",
+        "'smb://host/share'",
+        "\"SMB://host/share\"",
+        "\"JavaScript:alert(1)\"",
+        "\"java&#115;cript:alert(1)\"",
+        "\"&#x66;ile:///etc/passwd\"",
+        "\" https://x.example\"",
+        "\"ht\ttps://x.example\"",
+        "\"ht&#10;tps://x.example\"",
+        "\"https://x.example/<br>y\"",
+        "\"https&#x7f;://x.example\"",
+        "\"https:x.example\"",
+        "\"//host/share\"",
+        "\"/etc/passwd\"",
+        "\"\"",
+        "https://x.example",
+        "file:///etc/passwd",
+    ] {
+        let body = format!("<b>see</b> <a href={address}>https://bank.example</a>");
+        assert_eq!(
+            markup::sanitize(&body),
+            "see https://bank.example",
+            "{body}"
+        );
+    }
+    for tag in ["A", "area", "b", "font"] {
+        let body = format!(r#"<{tag} href="https://x.example">t</{tag}>"#);
+        assert_eq!(markup::sanitize(&body), "t", "{body}");
+    }
+    assert_eq!(
+        markup::sanitize(r#"<a HREF="https://x.example">t</a>"#),
+        "t"
+    );
+}
+
+#[test]
+fn what_xml_hides_from_a_reader_never_reaches_the_card() {
+    let link = r#"<a href="file:///etc/passwd">Click</a>"#;
+    for (body, shown) in [
+        (format!("<b>a</b><!-- > {link} -->"), "<b>a</b>"),
+        (format!("<b>a</b><?x > {link} ?>"), "<b>a</b>"),
+        ("<b>a</b><!DOCTYPE x>".to_string(), "<b>a</b>"),
+        (
+            format!("<b>a</b><![CDATA[{link}]]>"),
+            "<b>a</b>&lt;a href=&quot;file:///etc/passwd&quot;&gt;Click&lt;/a&gt;",
+        ),
+        ("<p>x</p><![CDATA[ & y]]>".to_string(), "x &amp; y"),
+        ("<p>x</p><!-- > y -->".to_string(), "x"),
+    ] {
+        assert_eq!(markup::sanitize(&body), shown, "{body}");
+    }
+    for body in [
+        format!("<!x > {link} >"),
+        format!("<!-- > {link}"),
+        format!("<![CDATA[ > {link}"),
+        format!("<!-- c --> & {link}"),
+    ] {
+        assert!(!markup::sanitize(&body).contains('<'), "{body}");
+    }
+}
+
+#[test]
+fn text_beside_an_unknown_tag_is_not_escaped_twice() {
+    for (body, shown) in [
+        ("<p>Tom &amp; Jerry</p> &lt;3", "Tom &amp; Jerry &lt;3"),
+        ("<a>Tom &amp; Jerry</a>", "Tom &amp; Jerry"),
+    ] {
+        assert_eq!(markup::sanitize(body), shown);
+    }
+}
+
+#[test]
 fn the_notify_python_goldens_hold() {
     let mut lines = GOLDENS.lines();
     let dir = env::temp_dir().join(format!("mars-core-apps-{}", process::id()));
@@ -557,18 +672,22 @@ fn a_note_its_app_closed_while_held_back_is_dropped() {
 }
 
 #[test]
-fn opening_the_center_takes_the_toasts_without_closing_them() {
+fn opening_the_center_takes_the_toasts_and_closes_only_the_transient_ones() {
     let t0 = Instant::now();
     let mut c = center(false);
     let mut n = note(0, NORMAL);
     n.transient = true;
+    let (kept, _) = arrive(&mut c, note(0, NORMAL), 0, None, t0);
     let (id, _) = arrive(&mut c, n.clone(), 0, None, t0);
-    c.set_panel_open(true);
-    assert!(toast_ids(&c).is_empty());
-    assert!(
-        c.ids.is_live(id),
-        "the transient one stays live: never closed (a suspicious spot, kept)"
+    assert_eq!(
+        c.set_panel_open(true),
+        [Out::Closed {
+            id,
+            reason: CloseReason::Dismissed
+        }]
     );
+    assert!(toast_ids(&c).is_empty());
+    assert!(c.ids.is_live(kept) && !c.ids.is_live(id));
     let (shown_id, out) = arrive(&mut c, n, 0, None, t0);
     assert_eq!(
         out,

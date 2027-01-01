@@ -1,22 +1,14 @@
 use std::io;
 use std::time::Instant;
 
-use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
 use super::runner::Runner;
-
-const REGION_TOPIC: &str = "region";
+use crate::util::machine_zone::machine_zone;
 
 impl Runner {
     pub(super) fn wall_time(&self) -> Zoned {
-        let chosen = self
-            .ctx
-            .hub
-            .get(REGION_TOPIC)
-            .and_then(|region| TimeZone::get(region["time_zone"].as_str()?).ok());
-        let zone = chosen.unwrap_or_else(TimeZone::system);
-        Timestamp::now().to_zoned(zone)
+        Timestamp::now().to_zoned(machine_zone(&self.ctx.hub))
     }
 
     pub(super) async fn tell_time(&mut self, wall: &Zoned) {

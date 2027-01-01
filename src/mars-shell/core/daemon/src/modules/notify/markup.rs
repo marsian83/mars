@@ -18,11 +18,7 @@ pub(super) fn sanitize(body: &str) -> String {
     let text = IMG.replace_all(body, "");
     let text = BR.replace_all(&text, "\n");
     let text = join_lines(py::strip(&text));
-    if pango_accepts(&text) {
-        text
-    } else {
-        escape(&drop_tags(&text))
-    }
+    well_formed(&text).unwrap_or_else(|| escape(&drop_tags(&text)))
 }
 
 fn join_lines(text: &str) -> String {
@@ -86,28 +82,51 @@ const TAGS: [&str; 11] = [
     "markup", "span", "b", "big", "i", "s", "sub", "sup", "small", "tt", "u",
 ];
 
-fn pango_accepts(text: &str) -> bool {
-    let lead = text.trim_start_matches(XML_SPACE);
+const LINK: &str = "a";
+const LINK_ADDRESS: &str = "href";
+const LINK_STARTS: [&str; 3] = ["http://", "https://", "mailto:"];
+
+const ROOT_START: &str = "<markup>";
+const ROOT_END: &str = "</markup>";
+const CDATA_START: &str = "<![CDATA[";
+const CDATA_END: &str = "]]>";
+
+fn well_formed(text: &str) -> Option<String> {
+    let has_root = text.trim_start_matches(XML_SPACE).starts_with(ROOT_START);
     let owned;
-    let doc = if lead.starts_with("<markup>") {
+    let doc = if has_root {
         text
     } else {
-        owned = format!("<markup>{text}</markup>");
+        owned = format!("{ROOT_START}{text}{ROOT_END}");
         &owned
     };
-    Parser {
+    let mut parser = Parser {
         bytes: doc.as_bytes(),
         at: 0,
         text: doc,
+        shown: String::with_capacity(doc.len()),
+        words: String::new(),
+        knows_every_tag: true,
+    };
+    parser.document()?;
+    if !parser.knows_every_tag {
+        return Some(parser.words);
     }
-    .document()
-    .is_some()
+    let shown = parser.shown;
+    Some(if has_root {
+        shown
+    } else {
+        shown[ROOT_START.len()..shown.len() - ROOT_END.len()].to_string()
+    })
 }
 
 struct Parser<'a> {
     bytes: &'a [u8],
     at: usize,
     text: &'a str,
+    shown: String,
+    words: String,
+    knows_every_tag: bool,
 }
 
 enum Markup {
@@ -179,11 +198,13 @@ impl Parser<'_> {
     fn markup(&mut self, open: &[String]) -> Option<Markup> {
         if self.starts("<!--") {
             self.skip_past("-->")?;
-        } else if self.starts("<![CDATA[") {
+        } else if self.starts(CDATA_START) {
             if open.is_empty() {
                 return None;
             }
-            self.skip_past("]]>")?;
+            let from = self.at + CDATA_START.len();
+            self.skip_past(CDATA_END)?;
+            self.say(&escape(&self.text[from..self.at - CDATA_END.len()]));
         } else if self.starts("<?") {
             self.skip_past("?>")?;
         } else if self.starts("<!") {
@@ -191,12 +212,31 @@ impl Parser<'_> {
         } else if self.starts("</") {
             return Some(Markup::Closing);
         } else {
+            let from = self.at;
             self.at += 1;
             let tag = self.open_tag()?;
-            pango_element(&tag.name, &tag.attributes)?;
+            self.show(&tag, &self.text[from..self.at]);
             return Some(Markup::Opened(tag));
         }
         Some(Markup::Skipped)
+    }
+
+    fn say(&mut self, words: &str) {
+        self.shown.push_str(words);
+        self.words.push_str(words);
+    }
+
+    fn show(&mut self, tag: &OpenTag, as_sent: &str) {
+        if let Some(address) = link_address(tag) {
+            if !tag.self_closing {
+                write!(self.shown, "<{LINK} {LINK_ADDRESS}=\"{address}\">")
+                    .expect("writing to a String can't fail");
+            }
+        } else if pango_element(&tag.name, &tag.attributes).is_some() {
+            self.shown.push_str(as_sent);
+        } else {
+            self.knows_every_tag = false;
+        }
     }
 
     fn close(&mut self, open: &mut Vec<String>) -> Option<()> {
@@ -207,6 +247,7 @@ impl Parser<'_> {
             return None;
         }
         self.at += 1;
+        write!(self.shown, "</{name}>").expect("writing to a String can't fail");
         Some(())
     }
 
@@ -214,7 +255,9 @@ impl Parser<'_> {
         let end = self.text[self.at..]
             .find('<')
             .map_or(self.bytes.len(), |offset| self.at + offset);
-        entities(&self.text[self.at..end])?;
+        let words = &self.text[self.at..end];
+        entities(words)?;
+        self.say(words);
         self.at = end;
         Some(())
     }
@@ -336,6 +379,20 @@ fn character_reference(entity: &str) -> Option<u32> {
         return None;
     }
     decimal.parse().ok()
+}
+
+fn link_address(tag: &OpenTag) -> Option<String> {
+    if tag.name != LINK {
+        return None;
+    }
+    let (_, address) = tag
+        .attributes
+        .iter()
+        .find(|(attribute, _)| attribute == LINK_ADDRESS)?;
+    let lowered = address.to_ascii_lowercase();
+    let opens = LINK_STARTS.iter().any(|start| lowered.starts_with(start));
+    let unbroken = !address.contains(|c: char| c.is_whitespace() || c.is_control());
+    (opens && unbroken).then(|| address.replace('"', "%22").replace('\'', "%27"))
 }
 
 fn pango_element(name: &str, attrs: &[(String, String)]) -> Option<()> {

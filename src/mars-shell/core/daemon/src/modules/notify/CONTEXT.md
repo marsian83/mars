@@ -79,7 +79,7 @@ asks for an app's words, `Holds::others_see_the_screen`. Mars's fixed words (the
 and stay. So a reminder on a shared screen is "Reminder" with its time and buttons.
 
 `x-mars-own` is a convenience, not a security boundary: any program on the session bus can send it, as
-it can send any app name. The scripts that do: `mars-app`, `mars-hypr-plugins`, `mars-plugins-repair`,
+it can send any app name. The scripts that do: `mars-app`, `mars-hypr-plugins`,
 `mars-screen-lock`, `mars-screenshot`, `mars-sleep`, `mars-toggle-screen-record`, `mars-power-bench`,
 `mars-desktop-recover`, `setup.sh`, mars-undo, mars-dictate, and the installers of mars-camera,
 mars-dictate, mars-inbox and mars-link; mars-link's own notices and core's hotspot doorbell too.
@@ -192,7 +192,7 @@ toast or a sound, and is not replayed.
 - While the pointer is on the toasts they wait; once it leaves, each gets max(1.5 s, half its
   whole timeout), not half of what was left.
 - A toast hidden while under the pointer gets no "leave", so the hover ends with the last toast.
-- Opening the center takes the toasts away without closing transient ones (they stay live).
+- Opening the center takes the toasts away as if their time was up: transient ones are closed.
 - A transient note that shows nowhere is closed at once.
 - A choice of `stays` drops the timer, as a timeout of 0 does.
 - The history keeps 50; the oldest is closed with reason 1 (expired): nobody dismissed it, and
@@ -247,12 +247,19 @@ out at the hooks (`pictures_at_hooks`), so the sweep after each turn keeps it.
 ## The body
 
 `<img>` dropped, each run of space holding a `<br>` or line break made one `\n`, then kept as
-markup if Pango would accept it, else made plain text (tags dropped, the rest escaped). Each
-break stays one `\n`, because Qt's line cap counts every line. "Would Pango accept it" is GMarkup's
+markup if Pango would accept it, links to http, https and mailto allowed too. Well-formed markup
+with any other tag, attribute or link loses all its tags; what isn't well-formed is escaped as well.
+Each break stays one `\n`, because Qt's line cap counts every line. "Would Pango accept it" is GMarkup's
 well-formedness (entities, nesting, names, attributes) plus Pango's own tags and `<span>`
-attributes; Pango wraps the text in `<markup>` unless it starts with that tag. Pango has no
-`<a>`, so a body with a link becomes plain text today. Colour names are CSS's;
+attributes; Pango wraps the text in `<markup>` unless it starts with that tag. Colour names are CSS's;
 Pango's own table is X11's, a superset.
+
+The card shows the body as Qt's StyledText, which is no XML reader, so what is checked here is
+written again for it:
+- It knows no comment, CDATA or `<?..?>`, and shows a link inside one. They are left out, CDATA's
+  words kept as escaped text.
+- It ends an attribute at either quote, whichever began it, and hands the address on with its
+  entities undecoded. A link is written as its `href` alone, quotes percent-encoded and `&` left bare.
 
 ## One-time codes
 

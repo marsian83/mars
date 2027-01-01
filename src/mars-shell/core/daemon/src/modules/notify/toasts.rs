@@ -85,13 +85,6 @@ impl Toasts {
             .map(|toast| &mut toast.note)
     }
 
-    pub(super) fn clear(&mut self) {
-        if !self.oldest_first.is_empty() {
-            self.oldest_first.clear();
-            self.hovered = false;
-        }
-    }
-
     #[must_use]
     pub(super) fn due(&self, now: Instant) -> Vec<u32> {
         self.oldest_first

@@ -8,6 +8,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::task::{self, JoinHandle};
 
 use crate::mailbox::{CmdError, Reply};
+use crate::util::disk_space::is_disk_full;
 
 type Write = Box<dyn FnOnce(&Path) -> io::Result<()> + Send>;
 type Turn = OwnedMutexGuard<()>;
@@ -128,7 +129,7 @@ impl Writer {
 
 fn not_saved(error: &io::Error) -> CmdError {
     let why = match error.kind() {
-        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => "The disk is full".into(),
+        _ if is_disk_full(error) => "The disk is full".into(),
         io::ErrorKind::ReadOnlyFilesystem => "The disk can't be written to".into(),
         _ => format!("It couldn't be saved ({error})"),
     };

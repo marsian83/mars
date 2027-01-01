@@ -139,7 +139,8 @@ impl Runner {
         self.keep_time().await;
         self.follow_the_desktop().await;
         self.center_shown = shown_rx.borrow().contains(CENTER_SURFACE);
-        self.center.set_panel_open(self.center_shown);
+        let out = self.center.set_panel_open(self.center_shown);
+        self.apply(out).await;
         self.list_the_chosen();
         self.publish();
         self.set_alarm()?;
@@ -163,7 +164,8 @@ impl Runner {
                     let shown = shown_rx.borrow().contains(CENTER_SURFACE);
                     if shown != self.center_shown {
                         self.center_shown = shown;
-                        self.center.set_panel_open(shown);
+                        let out = self.center.set_panel_open(shown);
+                        self.apply(out).await;
                     }
                 }
                 _ = followed.changed_topics() => {
