@@ -164,9 +164,9 @@ pub(super) async fn run_job<S: InstallSteps>(steps: Arc<S>, job: Job, sink: Even
             run,
             result: open_terminal(steps, &mars, close, requester, run, &sink).await,
         },
-        Job::Lock { requester, mars } => Event::Locked {
+        Job::Lock { requester } => Event::Locked {
             requester,
-            result: steps.lock(&mars).await,
+            result: steps.lock().await,
         },
         Job::Repair { run, mars, order } => Event::Repaired {
             run,

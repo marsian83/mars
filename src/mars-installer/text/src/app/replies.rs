@@ -96,8 +96,10 @@ impl Flow {
             }
             Pending::Unlock => {
                 self.repair.secret.clear();
-                self.repair.secret_problem = Some(words::reply_words(refused));
-                return;
+                if self.step == Step::RepairUnlock {
+                    self.repair.secret_problem = Some(words::reply_words(refused));
+                    return;
+                }
             }
             Pending::Unfinished => self.unfinished.warned = false,
             Pending::Restart => self.repair.restarting = false,

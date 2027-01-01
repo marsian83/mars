@@ -17,7 +17,7 @@ use crate::units;
 
 const READ_TIMEOUT: Duration = Duration::from_mins(1);
 const XFS_TIMEOUT: Duration = Duration::from_mins(10);
-const XFS_DIRTY_LOG: i32 = 2;
+const XFS_DIRTY_LOG: &str = "valuable metadata changes in a log";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ExtSuper {
@@ -155,11 +155,10 @@ pub(crate) fn estimated_ext_floor(superblock: &ExtSuper) -> u64 {
 pub(crate) async fn xfs_log_is_clean<R: Runner>(runner: &R, device: &str) -> Option<bool> {
     let call = ToolCall::new(XFS_REPAIR, &["-n", device], XFS_TIMEOUT);
     let ran = run_bytes(runner, &call).await?;
-    match ran.exit_code {
-        0 => Some(true),
-        XFS_DIRTY_LOG => Some(false),
-        _ => None,
+    if ran.stderr.contains(XFS_DIRTY_LOG) {
+        return Some(false);
     }
+    (ran.exit_code == 0).then_some(true)
 }
 
 #[cfg(test)]

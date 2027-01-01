@@ -31,6 +31,7 @@ pub use first_login::ZSHRC;
 pub use first_login::settings_toml;
 pub use install_run::InstallRun;
 pub use keyboard::Keyboard;
+pub(crate) use keyboard::console_keymap;
 pub use layout::Encryption;
 pub use layout::EspPlace;
 pub use layout::InstalledDisk;

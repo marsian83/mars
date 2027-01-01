@@ -90,13 +90,13 @@ impl Install {
         if repair.looking || repair.occupied() {
             return refuse(requester, RequestRefusal::Busy);
         }
-        let Some(mars) = repair.unlocked.clone() else {
+        if repair.unlocked.is_none() {
             let mut effects = self.close_repair();
             effects.push(reply_ok(requester));
             return effects;
-        };
+        }
         self.waiting = Some(BusyKind::Lock);
-        vec![Effect::Start(Job::Lock { requester, mars })]
+        vec![Effect::Start(Job::Lock { requester })]
     }
 
     pub(super) fn locked(

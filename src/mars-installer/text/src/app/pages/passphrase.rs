@@ -138,7 +138,12 @@ impl Flow {
         let Some(edited_at) = self.passphrase.edited_at else {
             return;
         };
-        if self.ticks.wrapping_sub(edited_at) >= SETTLE_TICKS {
+        if self.ticks.wrapping_sub(edited_at) < SETTLE_TICKS {
+            return;
+        }
+        if self.strength().is_some() {
+            self.passphrase.edited_at = None;
+        } else {
             self.measure_passphrase();
         }
     }

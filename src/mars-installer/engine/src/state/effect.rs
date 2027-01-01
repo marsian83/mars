@@ -165,7 +165,6 @@ pub(super) enum Job {
     },
     Lock {
         requester: Requester,
-        mars: UnlockedMars,
     },
 }
 

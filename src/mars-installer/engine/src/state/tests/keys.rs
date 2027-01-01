@@ -231,6 +231,21 @@ fn cancelling_after_a_failed_key_change_rolls_back() {
 }
 
 #[test]
+fn a_keyboard_read_during_a_rollback_enrols_no_key() {
+    let mut driver = Driver::asking(true);
+    driver.steps_pass(&[Step::Format]);
+    let keyboard = needed_answers().into_iter().next().unwrap();
+    driver.send(Command::Answer(keyboard));
+    driver.send(passphrase(STRONG));
+    driver.send(Command::Cancel);
+    let effects = driver.event(Event::KeymapRead {
+        keymap: "us".to_owned(),
+        typable: Some(TypableSet::printable_ascii()),
+    });
+    assert!(key_changes(&effects).is_empty());
+}
+
+#[test]
 fn a_recovery_key_arriving_after_a_failure_is_not_shown() {
     let mut driver = Driver::asking(true).answered();
     driver.send(passphrase(STRONG));

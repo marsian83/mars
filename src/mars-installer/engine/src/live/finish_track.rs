@@ -173,6 +173,7 @@ impl LiveSteps {
             let installed = session.installed(&erased)?;
             let expected = Expected {
                 console_keymap: &installed.console_keymap,
+                vconsole_conf: true,
                 packages: &installed.packages,
                 swap: installed.swap,
                 windows_esp: windows_esp.as_ref(),

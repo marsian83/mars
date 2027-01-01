@@ -39,7 +39,7 @@ pub trait RepairSteps: Send + Sync + 'static {
         opened_on: VtSink<'_>,
         close: TerminalClose,
     ) -> impl Future<Output = Result<(), StepError>> + Send;
-    fn lock(&self, mars: &UnlockedMars) -> impl Future<Output = Result<(), StepError>> + Send;
+    fn lock(&self) -> impl Future<Output = Result<(), StepError>> + Send;
 }
 
 #[derive(Debug)]

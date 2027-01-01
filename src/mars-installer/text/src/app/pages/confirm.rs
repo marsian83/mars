@@ -128,7 +128,9 @@ impl Flow {
 
     pub(in crate::app) fn confirm_key(&mut self, key: &Key) {
         match (self.confirm.focus, key) {
-            (_, Key::Tab | Key::BackTab | Key::Up | Key::Down) if self.asks_tick() => {
+            (_, Key::Tab | Key::BackTab | Key::Up | Key::Down)
+                if self.asks_tick() && self.typed_word().is_some() =>
+            {
                 self.confirm.focus = match self.confirm.focus {
                     ConfirmFocus::Word => ConfirmFocus::Tick,
                     ConfirmFocus::Tick => ConfirmFocus::Word,
@@ -209,7 +211,12 @@ impl Flow {
             && (!self.asks_tick() || self.confirm.tick);
         let mut hints = Vec::new();
         if self.asks_tick() {
-            hints.push(Hint::new(keys::TAB, keys::TICK));
+            let key = if word.is_some() {
+                keys::TAB
+            } else {
+                keys::SPACE
+            };
+            hints.push(Hint::new(key, keys::TICK));
         }
         Page {
             title,

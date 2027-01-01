@@ -115,7 +115,7 @@ impl RepairSteps for FixtureSteps {
         Ok(())
     }
 
-    async fn lock(&self, _mars: &UnlockedMars) -> Result<(), StepError> {
+    async fn lock(&self) -> Result<(), StepError> {
         time::sleep(self.timing.tick()).await;
         Ok(())
     }

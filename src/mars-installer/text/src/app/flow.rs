@@ -388,7 +388,7 @@ impl Flow {
 
     fn entered(&mut self) {
         match self.step {
-            Step::Wifi => self.effects.push(Effect::Wifi(WifiCommand::Watch(true))),
+            Step::Wifi => self.wifi_entered(),
             Step::Passphrase => self.passphrase_entered(),
             Step::Confirm => self.confirm_entered(),
             Step::Disk => self.disk_settle(),
@@ -407,5 +407,9 @@ impl Flow {
 impl Flow {
     pub(crate) fn account(&self) -> &AccountForm {
         &self.account
+    }
+
+    pub(crate) fn find_radio(&mut self) {
+        self.catalog.wifi = true;
     }
 }

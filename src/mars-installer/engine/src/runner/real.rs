@@ -75,7 +75,10 @@ impl Runner for RealRunner {
 
 async fn collect(child: &mut Child, call: &ToolCall<'_>) -> io::Result<Collected> {
     if let (Some(mut stdin), Some(input)) = (child.stdin.take(), call.input.as_ref()) {
-        stdin.write_all(input.as_bytes()).await?;
+        match stdin.write_all(input.as_bytes()).await {
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
+            written => written?,
+        }
     }
     let mut stdout = child.stdout.take().expect("stdout is always piped");
     let mut stderr = child.stderr.take().expect("stderr is always piped");

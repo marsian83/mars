@@ -175,6 +175,18 @@ fn an_unencrypted_mars_opens_without_a_secret() {
 }
 
 #[test]
+fn an_unencrypted_mars_that_does_not_open_says_why_on_the_list() {
+    let mut rig = found_list();
+    rig.press(&Key::Down);
+    rig.press(&Key::Enter);
+    let unlock = rig.last_sent();
+    rig.hear(json!({"t": "reply", "id": unlock["id"], "refused": {"code": "disk_gone"}}));
+    let text = rig.text();
+    assert!(text.contains("Mars on the Example Stick"), "{text}");
+    assert!(text.contains("That disk is gone."), "{text}");
+}
+
+#[test]
 fn the_actions_list_every_repair_and_leave() {
     let mut rig = at_actions(false);
     let screen = rig.screen(Look::FULL);

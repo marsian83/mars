@@ -103,7 +103,7 @@ impl Worker {
         let sight = match self.look().await {
             Ok(Some(sight)) => sight,
             Ok(None) => return self.tell(WifiNews::NoDevice),
-            Err(_) => return,
+            Err(_) => return self.tell(WifiNews::NoAnswer),
         };
         let station = &sight.station;
         if sight.found.is_empty() && station.scanning {

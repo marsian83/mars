@@ -61,6 +61,7 @@ pub struct CheckFailed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Expected<'install> {
     pub console_keymap: &'install str,
+    pub vconsole_conf: bool,
     pub packages: &'install [String],
     pub swap: Option<SwapFile>,
     pub windows_esp: Option<&'install EspWritten>,
@@ -389,7 +390,7 @@ impl<R: Runner, D: Devices> Checks<'_, R, D> {
             .map_err(|error| failures::host_file_failed(&copy, &error, self.effect()))?;
         let listed = listed?;
         let keymap_file = format!("{}.map", self.expected.console_keymap);
-        let mut has_conf = false;
+        let mut has_conf = !self.expected.vconsole_conf;
         let mut has_keymap = false;
         for path in listed
             .lines()

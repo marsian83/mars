@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use mars_install_proto::Answer;
 use mars_install_proto::AnswerProblem;
+use mars_install_proto::BusyKind;
 use mars_install_proto::EngineMsg;
 use mars_install_proto::Phase;
 use mars_install_proto::RequestRefusal;
@@ -128,7 +129,7 @@ impl Install {
     }
 
     pub(super) fn converge_keys(&mut self) -> Vec<Effect> {
-        let asking = matches!(self.phase, Phase::Asking | Phase::Writing);
+        let asking = matches!(self.phase, Phase::Asking | Phase::Writing) && !self.rolling_back();
         let Some(work) = self.work.as_mut() else {
             return Vec::new();
         };
@@ -162,6 +163,7 @@ impl Install {
             return Vec::new();
         };
         let ready = self.phase == Phase::Writing
+            && !self.rolling_back()
             && work.finish_pressed
             && work.has_finished(Step::WriteImage)
             && !work.keys.busy();
@@ -179,5 +181,9 @@ impl Install {
         };
         self.phase = Phase::Applying;
         vec![Effect::Start(job)]
+    }
+
+    fn rolling_back(&self) -> bool {
+        self.waiting == Some(BusyKind::Rollback)
     }
 }

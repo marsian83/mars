@@ -43,7 +43,9 @@ either way, so there is no boot entry for it.
   While the page is shown it lists the first station's networks every 5 s from
   `GetManagedObjects` and `GetOrderedNetworks` (open and psk only, one row per name), asks
   for a scan, and switches on a device that is off. No station, or no iwd, reads "No Wi-Fi
-  found."; every call has a time limit and the bus is opened again once it is lost.
+  found."; every call has a time limit and the bus is opened again once it is lost. When the
+  highlighted network leaves the list the highlight goes to the first row, and the next Space
+  only accepts that: it never joins a network the person hadn't highlighted.
 - `main.rs`: three threads (keys, engine reader, Wi-Fi) feed one channel; the main loop
   draws, waits up to 100 ms for an event, ticks, and reconnects every second while the engine
   is gone.

@@ -1,6 +1,7 @@
 mod repair;
 mod screens;
 mod typing;
+mod wifi;
 
 use std::collections::HashMap;
 use std::mem;
@@ -256,12 +257,16 @@ pub(super) fn plan(word: &str, bitlocker: bool) -> Value {
 }
 
 pub(super) fn at_confirm(bitlocker: bool) -> Rig {
+    at_confirm_of(plan("ERASE", bitlocker))
+}
+
+pub(super) fn at_confirm_of(plan: Value) -> Rig {
     let mut rig = Rig::windows_laptop();
     rig.press(&Key::Enter);
     rig.accept();
     rig.press(&Key::Enter);
     let sent = rig.last_sent();
-    rig.hear(plan("ERASE", bitlocker));
+    rig.hear(plan);
     rig.hear(json!({"t": "reply", "id": sent["id"]}));
     rig
 }

@@ -1,3 +1,5 @@
+use std::mem;
+
 use mars_install_proto::Answer;
 use mars_install_proto::Request;
 use zeroize::Zeroizing;
@@ -34,7 +36,8 @@ pub(crate) struct WifiForm {
     pub(crate) failed: Option<(String, JoinResult)>,
     pub(crate) asking: Option<String>,
     pub(crate) password: TextField,
-    pub(crate) at: usize,
+    pub(crate) at: Option<Network>,
+    pub(crate) moved_itself: bool,
 }
 
 impl WifiForm {
@@ -44,11 +47,17 @@ impl WifiForm {
                 self.networks = networks;
                 self.listed = true;
                 self.no_wifi = false;
+                self.keep_at_shown();
             }
             WifiNews::NoDevice => {
                 self.networks.clear();
                 self.listed = true;
                 self.no_wifi = true;
+            }
+            WifiNews::NoAnswer => {
+                if !self.listed {
+                    self.hear(WifiNews::NoDevice);
+                }
             }
             WifiNews::Joined(result) => self.joined(result),
         }
@@ -64,6 +73,23 @@ impl WifiForm {
             }
             JoinResult::Stopped => {}
             failure => self.failed = tried.map(|ssid| (ssid, failure)),
+        }
+        self.keep_at_shown();
+    }
+
+    fn stop_asking(&mut self) {
+        self.asking = None;
+        self.password.clear();
+        self.keep_at_shown();
+    }
+
+    fn keep_at_shown(&mut self) {
+        let shown = self.shown();
+        if let Some(listed) = shown.iter().find(|network| self.is_at(network)) {
+            self.at = Some((*listed).clone());
+        } else if let Some(first) = shown.first() {
+            let first = (*first).clone();
+            self.moved_itself = self.at.replace(first).is_some();
         }
     }
 
@@ -92,8 +118,41 @@ impl WifiForm {
                 .cmp(&left.connected)
                 .then(right.bars.cmp(&left.bars))
         });
+        let kept = shown
+            .iter()
+            .copied()
+            .find(|network| self.is_at(network))
+            .or_else(|| self.at.as_ref().filter(|network| self.holds(network)));
         shown.truncate(ROWS_SHOWN);
+        if let Some(kept) = kept
+            && !shown.contains(&kept)
+        {
+            shown.truncate(ROWS_SHOWN - 1);
+            shown.push(kept);
+        }
         shown
+    }
+
+    fn is_at(&self, network: &Network) -> bool {
+        self.at.as_ref().is_some_and(|at| at.ssid == network.ssid)
+    }
+
+    fn holds(&self, network: &Network) -> bool {
+        let ssid = network.ssid.as_str();
+        self.asking.as_deref() == Some(ssid)
+            || self.joining.as_deref() == Some(ssid)
+            || self.failure_of(ssid).is_some()
+    }
+
+    fn move_to(&mut self, next: impl FnOnce(usize) -> usize) {
+        let shown = self.shown();
+        let to = shown
+            .iter()
+            .position(|network| self.is_at(network))
+            .map_or(0, next)
+            .min(shown.len().saturating_sub(1));
+        self.at = shown.get(to).map(|network| (*network).clone());
+        self.moved_itself = false;
     }
 
     #[must_use]
@@ -103,6 +162,11 @@ impl WifiForm {
 }
 
 impl Flow {
+    pub(in crate::app) fn wifi_entered(&mut self) {
+        self.wifi.moved_itself = false;
+        self.effects.push(Effect::Wifi(WifiCommand::Watch(true)));
+    }
+
     pub(in crate::app) fn wifi_key(&mut self, key: &Key) {
         if self.wifi.joining.is_some() {
             if matches!(key, Key::Escape) {
@@ -113,31 +177,31 @@ impl Flow {
         if self.wifi.asking.is_some() {
             match key {
                 Key::Enter => self.join_asked(),
-                Key::Escape => {
-                    self.wifi.asking = None;
-                    self.wifi.password.clear();
-                }
+                Key::Escape => self.wifi.stop_asking(),
                 _ => {
                     self.wifi.password.edit(key);
                 }
             }
             return;
         }
-        let count = self.wifi.shown().len();
         match key {
-            Key::Up | Key::BackTab => self.wifi.at = self.wifi.at.saturating_sub(1),
-            Key::Down | Key::Tab => self.wifi.at = (self.wifi.at + 1).min(count.saturating_sub(1)),
+            Key::Up | Key::BackTab => self.wifi.move_to(|at| at.saturating_sub(1)),
+            Key::Down | Key::Tab => self.wifi.move_to(|at| at + 1),
             Key::Char(' ') => self.pick_network(),
             _ => {}
         }
     }
 
     fn pick_network(&mut self) {
+        if mem::take(&mut self.wifi.moved_itself) {
+            return;
+        }
         let Some(network) = self
             .wifi
             .shown()
-            .get(self.wifi.at)
-            .map(|network| (*network).clone())
+            .into_iter()
+            .find(|network| self.wifi.is_at(network))
+            .cloned()
         else {
             return;
         };
@@ -217,7 +281,7 @@ impl Flow {
             rows.push(Row::text(&line, Tone::Quiet));
             return rows;
         }
-        for (at, network) in shown.into_iter().enumerate() {
+        for network in shown {
             let asked = self.wifi.asking.as_deref() == Some(network.ssid.as_str());
             let mark = if network.connected { "(*) " } else { "( ) " };
             rows.push(
@@ -228,7 +292,7 @@ impl Flow {
                     ]),
                     self.network_sub(network, asked).indented(SUB_INDENT),
                 ])
-                .focused_if(at == self.wifi.at && !asked),
+                .focused_if(self.wifi.is_at(network) && !asked),
             );
             if asked {
                 let note = self

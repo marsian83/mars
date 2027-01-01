@@ -374,6 +374,32 @@ fn filesystems_that_cannot_shrink_say_so() {
 }
 
 #[test]
+fn an_xfs_with_a_log_to_replay_is_unclean_and_a_damaged_one_cannot_be_told() {
+    let checked = |exit_code: i32, stderr: &str| {
+        let mut rig = Rig::new(vec![linux_disk(vec![root_part(XFS)])]);
+        rig.runner
+            .complain("/usr/bin/xfs_repair -n /dev/vda2", exit_code, stderr);
+        scanned(&mut rig)
+    };
+    let unclean = Refusal::LinuxUnclean {
+        device: "/dev/vda2".to_owned(),
+    };
+    for exit_code in [0, 1] {
+        let dirty = checked(
+            exit_code,
+            "ALERT: The filesystem has valuable metadata changes in a log which is being\n\
+             ignored because the -n option was used.  Expect spurious inconsistencies\n",
+        );
+        assert!(every_option_refused_with(&dirty, &unclean), "{exit_code}");
+    }
+    let damaged = checked(1, "bad primary superblock - bad magic number !!!\n");
+    let unknown = Refusal::CantTell {
+        what: "/dev/vda2".to_owned(),
+    };
+    assert!(every_option_refused_with(&damaged, &unknown));
+}
+
+#[test]
 fn encrypted_and_lvm_partitions_cannot_shrink() {
     let luks = refused_shrink(
         linux_disk(vec![part(2, 513, 50 * 1024, LUKS_TYPE, "crypt", LUKS)]),
@@ -500,6 +526,163 @@ fn a_neighbour_linux_is_named_by_its_os_release() {
         })
     );
     assert_eq!(why(&free_option(&vda)), None);
+}
+
+fn btrfs_neighbour(files: &[(&str, &str)]) -> Disk {
+    let mut rig = Rig::new(vec![linux_disk(vec![root_part(beside_support::BTRFS)])]);
+    rig.btrfs("/dev/vda2", "AAAA-1", 1, 0, 1000, 2000);
+    rig.neighbour_root("/dev/vda2", "btrfs", files);
+    scanned(&mut rig)
+}
+
+#[test]
+fn a_btrfs_neighbour_is_read_from_the_subvolume_that_holds_its_system() {
+    for subvolume in ["@", "root", "@rootfs"] {
+        let release = format!("{subvolume}/etc/os-release");
+        let vda = btrfs_neighbour(&[
+            ("@home/alice/notes.txt", "a file Alice keeps"),
+            (release.as_str(), "PRETTY_NAME=\"Test Linux 1\"\n"),
+        ]);
+        let root = vda
+            .partitions
+            .iter()
+            .find(|partition| partition.number == Some(2))
+            .unwrap();
+        assert_eq!(
+            root.system.as_ref().map(|system| system.name.as_str()),
+            Some("Test Linux 1"),
+            "{subvolume}"
+        );
+        assert_eq!(why(&free_option(&vda)), None);
+    }
+}
+
+#[test]
+fn every_system_on_a_btrfs_neighbour_is_checked_for_our_partition_labels() {
+    let vda = btrfs_neighbour(&[
+        ("@/etc/os-release", "PRETTY_NAME=\"Test Linux 1\"\n"),
+        ("@other/etc/os-release", "PRETTY_NAME=\"Test Linux 2\"\n"),
+        (
+            "@other/etc/fstab",
+            "PARTLABEL=mars-efi /boot vfat defaults 0 2\n",
+        ),
+    ]);
+    assert!(every_option_refused_with(&vda, &Refusal::NameCollision));
+}
+
+fn swap_file(signature: &str) -> String {
+    format!("{}{signature:\0<10}", "\0".repeat(4086))
+}
+
+#[test]
+fn a_hibernated_swap_file_beside_a_btrfs_system_refuses_every_option() {
+    let swap_file = swap_file("S1SUSPEND");
+    let vda = btrfs_neighbour(&[
+        ("@/etc/os-release", "PRETTY_NAME=\"Test Linux 1\"\n"),
+        ("@/etc/fstab", "/swapfile none swap defaults 0 0\n"),
+        ("@/swapfile", swap_file.as_str()),
+    ]);
+    let hibernated = Refusal::LinuxHibernated {
+        device: "/dev/vda2".to_owned(),
+    };
+    assert!(every_option_refused_with(&vda, &hibernated));
+}
+
+fn btrfs_with_swap_mounted(swap_mount: &str, on_top: &[(&str, &str)]) -> Disk {
+    let fstab = format!(
+        "UUID=AAAA-1 / btrfs subvol=/@ 0 0\n{swap_mount}\n/swap/swapfile none swap defaults 0 0\n"
+    );
+    let mut files = vec![
+        ("@/etc/os-release", "PRETTY_NAME=\"Test Linux 1\"\n"),
+        ("@/etc/fstab", fstab.as_str()),
+        ("@/swap/under-the-mount", ""),
+        ("@swap/notes.txt", "a file Alice keeps"),
+    ];
+    files.extend(on_top);
+    btrfs_neighbour(&files)
+}
+
+#[test]
+fn a_swap_file_in_a_subvolume_of_its_own_is_found_through_its_mount() {
+    let mount = "UUID=AAAA-1 /swap btrfs noatime,subvol=/@swap 0 0";
+    let hibernated = swap_file("S1SUSPEND");
+    let vda = btrfs_with_swap_mounted(mount, &[("@swap/swapfile", hibernated.as_str())]);
+    let refusal = Refusal::LinuxHibernated {
+        device: "/dev/vda2".to_owned(),
+    };
+    assert!(every_option_refused_with(&vda, &refusal));
+
+    let awake = swap_file("SWAPSPACE2");
+    let vda = btrfs_with_swap_mounted(mount, &[("@swap/swapfile", awake.as_str())]);
+    assert_eq!(why(&free_option(&vda)), None);
+}
+
+#[test]
+fn a_swap_file_on_a_mount_that_is_not_found_cannot_be_told() {
+    let unknown = Refusal::CantTell {
+        what: "/dev/vda2".to_owned(),
+    };
+    for mount in [
+        "UUID=BBBB-2 /swap btrfs subvol=/@swap 0 0",
+        "UUID=AAAA-1 /swap btrfs subvol=/@gone 0 0",
+        "UUID=AAAA-1 /swap btrfs subvolid=259 0 0",
+    ] {
+        let vda = btrfs_with_swap_mounted(mount, &[]);
+        assert!(every_option_refused_with(&vda, &unknown), "{mount}");
+    }
+}
+
+#[test]
+fn a_deleted_swap_file_still_listed_keeps_the_free_space_option() {
+    let vda = btrfs_with_swap_mounted("UUID=AAAA-1 /swap btrfs subvol=/@swap 0 0", &[]);
+    assert_eq!(why(&free_option(&vda)), None);
+    let vda = btrfs_neighbour(&[
+        ("@/etc/os-release", "PRETTY_NAME=\"Test Linux 1\"\n"),
+        ("@/etc/fstab", "/swapfile none swap defaults 0 0\n"),
+    ]);
+    assert_eq!(why(&free_option(&vda)), None);
+}
+
+fn ext4_with_swap_file(fstab: &str, on_top: &[(&str, &str)]) -> Disk {
+    let mut rig = Rig::new(vec![linux_disk(vec![root_part(EXT4)])]);
+    clean_ext(&mut rig, "/dev/vda2");
+    let mut files = vec![
+        ("etc/os-release", "PRETTY_NAME=\"Test Linux 1\"\n"),
+        ("etc/fstab", fstab),
+        ("home/under-the-mount", ""),
+    ];
+    files.extend(on_top);
+    rig.neighbour_root("/dev/vda2", "ext4", &files);
+    scanned(&mut rig)
+}
+
+#[test]
+fn a_swap_file_on_another_partition_than_an_ext4_root_cannot_be_told() {
+    let vda = ext4_with_swap_file(
+        "UUID=AAAA-1 / ext4 defaults 0 1\nUUID=BBBB-2 /home ext4 defaults 0 2\n\
+         /home/swapfile none swap defaults 0 0\n",
+        &[],
+    );
+    let unknown = Refusal::CantTell {
+        what: "/dev/vda2".to_owned(),
+    };
+    assert!(every_option_refused_with(&vda, &unknown));
+}
+
+#[test]
+fn a_swap_file_on_an_ext4_root_is_read_there() {
+    let fstab = "UUID=AAAA-1 / ext4 defaults 0 1\nUUID=BBBB-2 /home ext4 defaults 0 2\n\
+                 /swapfile none swap defaults 0 0\n";
+    let awake = swap_file("SWAPSPACE2");
+    let vda = ext4_with_swap_file(fstab, &[("swapfile", awake.as_str())]);
+    assert_eq!(why(&free_option(&vda)), None);
+
+    let hibernated = swap_file("S1SUSPEND");
+    let vda = ext4_with_swap_file(fstab, &[("swapfile", hibernated.as_str())]);
+    let refusal = Refusal::LinuxHibernated {
+        device: "/dev/vda2".to_owned(),
+    };
+    assert!(every_option_refused_with(&vda, &refusal));
 }
 
 #[test]

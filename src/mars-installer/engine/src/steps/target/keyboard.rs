@@ -1,5 +1,7 @@
 use std::fmt::Write;
 
+const HOOK_DEFAULT_KEYMAP: &str = "us";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keyboard {
     pub console_keymap: String,
@@ -84,6 +86,16 @@ impl<'keyboard> XkbField<'keyboard> {
     }
 }
 
+pub(crate) fn console_keymap(vconsole_conf: &str) -> &str {
+    vconsole_conf
+        .lines()
+        .rev()
+        .find_map(|line| line.trim().strip_prefix("KEYMAP="))
+        .map(|keymap| keymap.trim_matches(['"', '\'']))
+        .filter(|keymap| !keymap.is_empty())
+        .unwrap_or(HOOK_DEFAULT_KEYMAP)
+}
+
 fn is_xkb_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || "_-+,:()".contains(character)
 }
@@ -108,6 +120,17 @@ mod tests {
             german().vconsole_conf(),
             "KEYMAP=de-latin1\nXKBLAYOUT=de\nXKBMODEL=pc105\nXKBOPTIONS=caps:escape\n"
         );
+    }
+
+    #[test]
+    fn the_console_keymap_is_the_one_the_boot_image_gets() {
+        assert_eq!(console_keymap(&german().vconsole_conf()), "de-latin1");
+        assert_eq!(console_keymap("KEYMAP='de'\n"), "de");
+        assert_eq!(console_keymap("KEYMAP=\"de\"\n"), "de");
+        assert_eq!(console_keymap("KEYMAP=de\nKEYMAP=fr\n"), "fr");
+        for unnamed in ["", "XKBLAYOUT=de\n", "KEYMAP=\n", "#KEYMAP=de\n"] {
+            assert_eq!(console_keymap(unnamed), "us", "{unnamed:?}");
+        }
     }
 
     #[test]

@@ -247,7 +247,8 @@ impl Install {
     }
 
     fn take_command(&mut self, requester: Requester, command: Command) -> Vec<Effect> {
-        if self.waiting.is_some() && validity::waits_for_engine(command.kind()) {
+        let engine_waits = self.waiting.is_some() || self.restart_after_log;
+        if engine_waits && validity::waits_for_engine(command.kind()) {
             return refuse(requester, RequestRefusal::Busy);
         }
         if !validity::accepts(self, command.kind()) {

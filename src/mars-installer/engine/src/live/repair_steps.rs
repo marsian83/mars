@@ -172,10 +172,9 @@ impl RepairSteps for LiveSteps {
         Ok(())
     }
 
-    async fn lock(&self, unlocked: &UnlockedMars) -> Result<(), StepError> {
-        let mars = repair_disk::the_mars(&self.ctx, &unlocked.disk).await?;
+    async fn lock(&self) -> Result<(), StepError> {
         self.released().await?;
-        self.log.line(&format!("closed Mars on {}", mars.view.path));
+        self.log.line("closed Mars");
         Ok(())
     }
 }

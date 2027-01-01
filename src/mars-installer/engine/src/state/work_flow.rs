@@ -216,9 +216,11 @@ impl Install {
             effects.push(reply_ok(requester));
             return effects;
         }
-        let Some(work) = &self.work else {
+        let run = self.next_run();
+        let Some(work) = self.work.as_mut() else {
             return refuse(requester, RequestRefusal::WrongState);
         };
+        work.run = run;
         let job = Job::RollBack {
             requester,
             install: Arc::clone(&work.install),

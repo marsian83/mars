@@ -1,10 +1,13 @@
+use serde_json::Value;
 use serde_json::json;
 
 use super::Rig;
 use super::at_account;
 use super::at_confirm;
+use super::at_confirm_of;
 use super::at_keyboard;
 use super::at_passphrase;
+use super::plan;
 use crate::input::Key;
 
 #[test]
@@ -58,6 +61,24 @@ fn bitlocker_needs_the_tick_as_well_as_the_word() {
     rig.press(&Key::Enter);
     let confirm = rig.last_sent();
     assert_eq!(confirm["typed"], "ERASE");
+    assert_eq!(confirm["bitlocker_key_ack"], true);
+}
+
+#[test]
+fn a_plan_that_asks_only_for_the_tick_keeps_the_focus_on_it() {
+    let mut free = plan("ERASE", true);
+    free["plan"]["typed_word"] = Value::Null;
+    let mut rig = at_confirm_of(free);
+    assert!(rig.text().contains("Space Tick"));
+    rig.press(&Key::Tab);
+    rig.press(&Key::Char(' '));
+    assert!(
+        rig.text()
+            .contains("[x] I have Windows' BitLocker recovery key")
+    );
+    rig.press(&Key::Enter);
+    let confirm = rig.last_sent();
+    assert_eq!(confirm["typed"], "");
     assert_eq!(confirm["bitlocker_key_ack"], true);
 }
 
@@ -182,6 +203,21 @@ fn a_weak_untypable_passphrase_shows_both_warnings_and_accepts_both() {
     assert_eq!(answer["value"], "pässwörd");
     assert_eq!(answer["accept_weak"], true);
     assert_eq!(answer["accept_untypable"], true);
+}
+
+#[test]
+fn a_warning_shown_right_after_typing_stays_until_the_second_enter() {
+    let mut rig = typed_passphrase("violet");
+    strength(&mut rig, true, &[]);
+    rig.press(&Key::Backspace);
+    rig.press(&Key::Char('t'));
+    rig.press(&Key::Enter);
+    for _ in 0..2 {
+        rig.flow.tick(super::wall());
+    }
+    assert!(rig.text().contains("could guess a weak passphrase"));
+    rig.press(&Key::Enter);
+    assert_eq!(rig.last_sent()["answer"]["accept_weak"], true);
 }
 
 #[test]

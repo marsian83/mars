@@ -33,7 +33,6 @@ use crate::steps::firmware_entry;
 use crate::steps::target;
 use crate::steps::target::EspPlace;
 use crate::steps::target::InstallRun;
-use crate::steps::target::TargetSystem;
 use crate::steps::target::boot_files;
 use crate::steps::target::layout;
 use crate::steps::target::layout::ESP_MOUNT_POINT;
@@ -68,9 +67,12 @@ impl LiveSteps {
             ),
             None => None,
         };
-        let console_keymap = console_keymap(target).await;
+        let vconsole_conf = tokio::fs::read_to_string(target.host_path(VCONSOLE))
+            .await
+            .unwrap_or_default();
         let expected = Expected {
-            console_keymap: &console_keymap,
+            console_keymap: target::console_keymap(&vconsole_conf),
+            vconsole_conf: !vconsole_conf.is_empty(),
             packages: &[],
             swap: None,
             windows_esp: on_windows_esp.as_ref(),
@@ -218,17 +220,6 @@ pub(super) async fn mounts_the_found_partitions(writable: &Writable) -> Result<(
             format!("this Mars doesn't mount the partitions found on its disk: {why}"),
         )
     })
-}
-
-async fn console_keymap(target: &TargetSystem) -> String {
-    let vconsole = tokio::fs::read_to_string(target.host_path(VCONSOLE))
-        .await
-        .unwrap_or_default();
-    vconsole
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("KEYMAP="))
-        .map(|keymap| keymap.trim_matches('"').to_owned())
-        .unwrap_or_default()
 }
 
 async fn entry_names(folder: &Path) -> Vec<String> {

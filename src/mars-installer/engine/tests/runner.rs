@@ -57,6 +57,16 @@ fn two_secrets_go_on_two_descriptors() {
 }
 
 #[test]
+fn a_tool_that_ends_without_reading_its_input_keeps_its_exit_code_and_words() {
+    let more_than_a_pipe_holds = "y".repeat(1024 * 1024);
+    let call = ToolCall::new(CAT, &["/no-such-file"], QUICK).with_input(more_than_a_pipe_holds);
+    let output = runtime().block_on(RealRunner.run(&call)).unwrap();
+    assert_eq!(output.exit_code, 1);
+    let words = String::from_utf8(output.stderr).unwrap();
+    assert!(words.contains("/no-such-file"), "{words}");
+}
+
+#[test]
 fn a_secret_printed_by_the_tool_comes_back_locked() {
     let call = ToolCall::new(CAT, &[], QUICK)
         .with_input("cbdefghi-jklnrtuv\n".to_owned())

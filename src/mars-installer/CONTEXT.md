@@ -41,6 +41,11 @@ set and `rustfmt.toml` here are copies of that workspace's.
   (`scan::unmount_if_mounted`, read from mountinfo). An unmount that fails after a neighbour was
   read leaves its Linux root "can't tell"; one that fails after an error is added to that error's
   `stderr_tail` (`noting_cleanup`), never dropped.
+- A Btrfs neighbour with no system at its mount root is read from every top-level folder that has
+  an os-release (`@`, `root`, `@rootfs`): the first names it, and the facts of all count.
+- A neighbour's swap file is looked up through the fstab line that mounts the file's folder: on
+  its root filesystem, or in a Btrfs subvolume beside it (`subvol=`). On any other mount it is
+  "can't tell"; a file that is gone isn't hibernated.
 - The live medium is found by whichever the boot left: the device mounted at `/run/archiso/bootmnt`
   (the ISO 9660 volume, or a file-copy stick's FAT partition; also behind a dm mapping, as the tree
   shows it under the stick), the one mounted at `/run/archiso/img_dev` (the partition holding the
@@ -151,7 +156,8 @@ set and `rustfmt.toml` here are copies of that workspace's.
   it in `fixture/`; the real adapter over `steps/` implements the same trait.
 - `validity::accepts` is the one table of which command each phase accepts; everything else is
   `wrong_state`. While the engine waits on a job of its own (`state.busy`: a rollback, an
-  unfinished-install action, an unlock or lock, a power action) all but `log_report` get `busy`.
+  unfinished-install action, an unlock or lock, a power action, a restart that waits for a log
+  save) all but `log_report` get `busy`.
 - `start` runs the medium check (`InstallSteps::medium_check`) beside the first scan; its result is
   `state.medium`. Confirm refuses `medium_unchecked` while it runs and `medium_failed` after it
   failed, so no phase waits on it.
@@ -174,8 +180,8 @@ set and `rustfmt.toml` here are copies of that workspace's.
   failure retries the whole track or cancels with a rollback; a failed key change keeps the copy
   running and retries only the keys (or cancels with a rollback); a failure from Apply on retries
   from that step and can't be cancelled; a failure before the copy track can only be left. Each
-  failure gives the work a new run, so the older run's events (`RunId`), such as a late recovery
-  key, are ignored.
+  failure and each rollback gives the work a new run, so the older run's events (`RunId`), such as
+  a late recovery key, are ignored; no key or finish job starts while a rollback runs.
 - `answer_values` is what the engine recorded, never a secret. `wifi{copy_profile: true}` is
   answered only once iwd was asked which network is connected: its name becomes `wifi_ssid`, or the
   answer is refused `not_connected`; apply copies that named network's iwd profile and fails with
@@ -450,6 +456,8 @@ the state carries `repair` (absent outside repair) and the phase `repairing`.
     kernel-modules-hook kept is not) and, among several (`linux-lts` beside), the one whose preset
     builds `mars.efi`;
   - a splash theme the person chose stays; the swap file is neither made again nor checked;
+  - the keymap checked is the system's own `vconsole.conf`'s (`us` when it names none, as
+    mkinitcpio does), and the image needs that file only when the system has one;
   - the checks leave out what normal use changes (key slots, splash, swap file, packages, update
     stamps) and allow what use and undo leave: `@old-*`, `@undone-*` and other top-level subvolumes
     beside the layout's, fstab lines beside ours (ours must all be there, compared field by field),

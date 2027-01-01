@@ -291,6 +291,22 @@ fn cancel_while_asking_stops_the_copy_and_rolls_back() {
 }
 
 #[test]
+fn a_copy_that_ended_just_before_cancel_starts_nothing_during_the_rollback() {
+    let mut driver = Driver::writing();
+    driver.steps_pass(&[Step::Format]);
+    driver.step(Step::WriteImage, StepNews::Started);
+    let run = driver.run();
+    driver.send(Command::Cancel);
+    let effects = driver.event(Event::Step {
+        run,
+        step: Step::WriteImage,
+        news: StepNews::Done,
+    });
+    assert!(jobs(&effects).is_empty());
+    assert_eq!(driver.phase(), Phase::Writing);
+}
+
+#[test]
 fn a_failed_rollback_is_a_failure_that_only_saves_the_log() {
     let mut driver = Driver::asking(false);
     driver.send(Command::Cancel);

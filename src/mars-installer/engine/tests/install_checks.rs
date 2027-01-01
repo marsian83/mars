@@ -361,6 +361,7 @@ impl Install {
         };
         let expected = Expected {
             console_keymap: "us",
+            vconsole_conf: true,
             packages: &self.packages,
             swap,
             windows_esp: None,
@@ -606,6 +607,7 @@ fn checks_only_read() {
     };
     let expected = Expected {
         console_keymap: "us",
+        vconsole_conf: true,
         packages: &install.packages,
         swap: Some(SwapFile { bytes: SWAP_BYTES }),
         windows_esp: None,
@@ -739,6 +741,45 @@ fn repair_fails_on_a_boot_entry_that_is_not_mars_s() {
         .block_on(install.check_in(Scope::Repair))
         .unwrap_err();
     assert_eq!(failed.check, Check::Loader);
+}
+
+#[test]
+fn a_boot_image_needs_its_vconsole_conf_only_when_the_system_has_one() {
+    let install = Install::used(None);
+    let mut runner = install.runner();
+    runner.reply(
+        &format!(
+            "/usr/bin/lsinitcpio -l {}/initrd-check",
+            install.run.path().display()
+        ),
+        0,
+        "usr/share/kbd/keymaps/i386/qwerty/us.map.gz\n",
+    );
+    let context = support::context(runner, Some(install.table()), install.work.path());
+    let run = InstallRun {
+        folder: install.run.path().display().to_string(),
+    };
+    let check_with_conf = |vconsole_conf| {
+        let expected = Expected {
+            console_keymap: "us",
+            vconsole_conf,
+            packages: &[],
+            swap: None,
+            windows_esp: None,
+            scope: Scope::Repair,
+        };
+        runtime()
+            .block_on(check_install(
+                &context,
+                &install.target(),
+                &run,
+                &install.disk,
+                &expected,
+            ))
+            .map_err(|failed| failed.check)
+    };
+    assert_eq!(check_with_conf(false), Ok(()));
+    assert_eq!(check_with_conf(true), Err(Check::StartupKeymap));
 }
 
 #[test]

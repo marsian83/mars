@@ -33,6 +33,7 @@ pub(crate) enum WifiCommand {
 pub(crate) enum WifiNews {
     Listed(Vec<Network>),
     NoDevice,
+    NoAnswer,
     Joined(JoinResult),
 }
 
