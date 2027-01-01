@@ -332,7 +332,7 @@
   :root .ia-module--stocks .stocks-module__chart-area-row .stocks-module__chart svg [stroke="#5b9e4d"] {
     stroke: var(--mars-green) !important;
   }
-  :root .ia-module--stocks .stocks-module__chart-area-row .stocks-module__chart svg [stroke="#5b9e4d"] [fill="#5b9e4d"] {
+  :root .ia-module--stocks .stocks-module__chart-area-row .stocks-module__chart svg [fill="#5b9e4d"] {
     fill: var(--mars-green) !important;
   }
   :root .ia-module--stocks.decrease .color-coded {

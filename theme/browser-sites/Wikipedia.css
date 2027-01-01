@@ -603,7 +603,6 @@
   .vector-feature-night-mode-enabled .mw-parser-output .note-info,
   .skin-invert .mw-parser-output .note-info,
   .notheme .mw-parser-output .note-info {
-    filter: brightness(0) invert(0.7) !important;
     color: var(--mars-fg) !important;
     background-color: color-mix(in srgb, var(--mars-accent-dim) 20%, transparent) !important;
   }
@@ -611,7 +610,6 @@
   .vector-feature-night-mode-enabled .mw-parser-output .note-warn,
   .skin-invert .mw-parser-output .note-warn,
   .notheme .mw-parser-output .note-warn {
-    filter: brightness(0) invert(0.7) !important;
     color: var(--mars-fg) !important;
     background-color: color-mix(in srgb, var(--mars-yellow) 20%, transparent) !important;
   }
@@ -1013,23 +1011,7 @@
   html.skin-theme-clientpref-night .skin-invert-image img,
   html.skin-theme-clientpref-os .skin-invert-image img,
   html.skin-theme-clientpref-night .skin-invert,
-  html.skin-theme-clientpref-os .skin-invert,
-  html.skin-theme-clientpref-night .oo-ui-iconElement-icon:not(
-      .oo-ui-image-progressive,
-      .oo-ui-image-destructive,
-      .oo-ui-checkboxInputWidget-checkIcon,
-      .oo-ui-image-invert,
-      .mw-no-invert
-    ),
-  html.skin-theme-clientpref-os .oo-ui-iconElement-icon:not(
-      .oo-ui-image-progressive,
-      .oo-ui-image-destructive,
-      .oo-ui-checkboxInputWidget-checkIcon,
-      .oo-ui-image-invert,
-      .mw-no-invert
-    ),
-  html.skin-theme-clientpref-night .oo-ui-indicatorElement-indicator,
-  html.skin-theme-clientpref-os .oo-ui-indicatorElement-indicator {
+  html.skin-theme-clientpref-os .skin-invert {
     filter: none !important;
   }
   .hatnote:not(.notheme),
@@ -1276,12 +1258,10 @@
     filter: brightness(0) invert(0.7) !important;
   }
   :root:has(.central-featured) .mw-parser-output .note-info {
-    filter: brightness(0) invert(0.7) !important;
     color: var(--mars-fg) !important;
     background-color: color-mix(in srgb, var(--mars-accent-dim) 20%, transparent) !important;
   }
   :root:has(.central-featured) .mw-parser-output .note-warn {
-    filter: brightness(0) invert(0.7) !important;
     color: var(--mars-fg) !important;
     background-color: color-mix(in srgb, var(--mars-yellow) 20%, transparent) !important;
   }
