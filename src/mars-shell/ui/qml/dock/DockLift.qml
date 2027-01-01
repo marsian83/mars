@@ -1,37 +1,22 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-LayerSurface {
+DockLiftSurface {
     id: lift
 
     required property DockDrag drag
     required property real dockTop
-    readonly property bool settled: !across.running && !along.running && !fade.running && face.still
-    readonly property int riseFree: Tokens.dockRemoveRise + Tokens.dockIcon
-    readonly property int riseCeiling: Tokens.chipHeight + 2 * Tokens.gap
+    readonly property bool settled: !across.running && !along.running && !fade.running && copy.still
+    readonly property alias left: copy.x
+    readonly property alias top: copy.y
+    readonly property alias seen: fade.value
+    readonly property alias told: tell.value
 
-    name: "dock-lift"
-    layer: LayerSurface.Top
-    anchors: LayerSurface.AnchorBottom | LayerSurface.AnchorLeft | LayerSurface.AnchorRight
-    exclusiveZone: -1
-    keyboard: LayerSurface.KeyboardNone
-    inputTransparent: true
     shown: drag.active
-    implicitHeight: Tokens.dockRoomAbove + Tokens.dockSlab + Tokens.dockEdge
-
-    function heldAlong(): real {
-        const raw = drag.origin.y + drag.travel.y
-        const rise = drag.origin.y - raw
-        if (rise <= riseFree)
-            return raw
-        const give = drag.origin.y - (riseCeiling - dockTop) - riseFree
-        const extra = give * (rise - riseFree) / (give + rise - riseFree)
-        return drag.origin.y - (riseFree + extra)
-    }
 
     function follow(): void {
         across.jump(drag.origin.x + drag.travel.x)
-        along.jump(heldAlong())
+        along.jump(drag.origin.y + drag.travel.y)
         fade.jump(1)
     }
 
@@ -96,31 +81,16 @@ LayerSurface {
     Spring {
         id: tell
         feel: Feels.fade
-        target: lift.drag.removing ? 1 : 0
+        target: lift.drag.placing && !lift.drag.vanishing ? 1 : 0
     }
 
-    Item {
+    DockCopy {
         id: copy
         x: across.value
         y: lift.dockTop + along.value
-        width: Tokens.dockIcon
-        height: Tokens.dockIcon
         opacity: fade.value
-
-        DockIcon {
-            id: face
-            anchors.fill: parent
-            icon: lift.drag.app?.icon ?? ""
-            windows: lift.drag.app?.windows ?? []
-            pointed: lift.drag.held
-            removing: lift.drag.removing || lift.drag.vanishing
-        }
-        StatusPill {
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: -height - Tokens.gap
-            text: "Remove"
-            opacity: tell.value
-            visible: opacity > 0
-        }
+        drag: lift.drag
+        told: tell.value
+        bounds: Qt.size(lift.width, lift.height)
     }
 }

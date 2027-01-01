@@ -74,30 +74,23 @@ show or what a click does to a window; it only draws and asks.
 ## Dragging icons
 
 `DockDrag` holds one drag at a time; `DockSlab` measures and moves, `DockSlot` carries the
-handler, `DockLift` draws the lifted icon.
+handler, `DockLift` draws the lifted icon (`DockCopy`) and `DockLiftElsewhere` draws it on the other screens.
 
 - A slot's `DragHandler` starts after the system's drag distance, so a tap, a right-click and the
   popup work as before. A drag hushes the popup, suspends the pointed icon's swell, dim and pull
   (`pointedApp` is empty while `DockDrag.active`) and keeps the popup closed. A drag that ends in
-  an ungrab (`CancelGrabExclusive`) lands home like a drop that changed nothing. The dock
-  surfaces take no keyboard, so Escape never reaches a drag.
-- The lifted icon is a copy drawn by `DockLift`, a surface of its own (`dock-lift`, like the
-  popup full width and `dockRoomAbove` above the dock, no input), mapped only while a drag from
-  the row is on. The dock's own surface is only as tall as the slab and its shadow, and making it
-  taller for a drag would be a size round trip with the compositor at the first frame of every
-  drag. The slot's own icon stays in place until the copy's first frame (`copyDrawn`), then
-  hides. The pointer grab of the press keeps the handler fed outside the dock surface. The copy's
-  place is the icon's place in the dock's surface at the press plus the pointer's travel since
+  an ungrab (`CancelGrabExclusive`) lands home like a drop that changed nothing.
+- The lifted icon is a copy on a surface of its own (`dock-lift`, the whole screen, no input), mapped
+  only while a drag from the row is on: the dock's own surface is only as tall as the slab, and
+  making it taller for a drag would be a size round trip with the compositor at the first frame of
+  every drag. The slot's own icon stays in place until the copy's first frame (`copyDrawn`), then
+  hides. The pointer grab of the press keeps the handler fed outside the dock surface, also on another
+  screen. The copy's place is the icon's place in the dock's surface at the press plus the pointer's travel since
   (the grab offset is kept), written with `jump()`: not its place in the slab, which shifts under
-  the pointer when the row grows or shrinks mid-drag. Sideways it tracks the pointer one to one so
-  the gap follows the finger, but the upward rise is held: past `riseFree` it rubber-bands toward a
-  ceiling (`riseCeiling`, room for the Remove pill) it never passes, so the surface is only as tall
-  as it needs and the icon can't be dragged up off it and vanish. The raw travel still drives
-  `removing` and the gap, so removal triggers at `dockRemoveRise` whatever the copy is drawn at. On let-go two springs (`ARRIVE`) carry it
+  the pointer when the row grows or shrinks mid-drag. On let-go two springs (`ARRIVE`) carry it
   to `landingAt`, which follows the slot while the row still lays out, and the copy drops the
   pointed size so the hand-back doesn't jump. The drag ends when copy and springs rest.
-- The copy draws `DockDrag.app`, the dragged app as core last listed it: an unpin takes the app
-  off the list while the copy is still fading.
+- The copy draws `DockDrag.app`, the dragged app as core last listed it.
 - Only kept apps (`pinned`) have an order. `gap` is the index among the other live icons where
   the dragged one would sit, from where the copy's centre passes the others' resting centres. A
   kept icon's gap stops after the last kept one; a running un-kept icon gets a gap before a kept
@@ -106,19 +99,39 @@ handler, `DockLift` draws the lifted icon.
   the kept ones is kept only by dropping it further left or from its menu.
 - Others make room by sliding (`DockSlot.shift` on `GLIDE`, a `Translate`), never by relayout:
   the carried icon's room stays where it was and each icon after it closes up by `room`, each one
-  at or after the gap opens `room`. Dragging up past `dockRemoveRise` above the slab (kept icons
-  only) is `removing`: the gap goes home, the copy dims and says Remove (`StatusPill`).
-- Let-go: a changed gap reorders the model at once (`droppedOrder` is the shown order until
+  at or after the gap opens `room`.
+- Let-go in the row: a changed gap reorders the model at once (`droppedOrder` is the shown order until
   core's answer to the last `dock.pin {app, index}` arrives, then core's list rules again, which
   is also the way back when core refuses; an earlier drop's answer leaves the newer order be) and
   the copy lands on the new place. `sync` keeps every icon drawn where it was across a reorder
-  (`keepPlaces`), so a move, ours or core's, glides. A removal sends `dock.unpin`; an app with no
-  window here fades out where it was lifted while its room closes (`Reveal`), and its slot stays
-  hidden until it is gone (`vanished`; core refusing, or listing it as running, shows it again),
-  one with windows lands back and glides to its running place when core's list moves it. The
-  index is among the kept icons shown, which core maps to the settings list.
+  (`keepPlaces`), so a move, ours or core's, glides. The index is among the kept icons shown, which
+  core maps to the settings list.
 - `dock.slots` is not sent while `DockDrag.active` (`iconsAtRest` is null) and goes out once
   everything rests (`resting` includes the slide spring).
-- An app leaving the list mid-drag ends the drag unless it is the removal; so do the dock hiding
-  and its output or window changing. A list republished mid-drag re-measures (`followList`), and
-  the gap is found again from where the pointer is as the row lays out (`followRow`).
+- An app leaving the list mid-drag ends the drag; so do the dock hiding, changing screens or its window
+  changing. A list republished mid-drag re-measures (`followList`), and the gap is found again from
+  where the pointer is as the row lays out (`followRow`). Once the icon has been out of the dock, lists
+  wait until it is let go (below).
+
+## Pulling an icon out
+
+- Past `dockPullOut` from the slab the drag is `placing`: the gap goes home, the copy says "Open here"
+  and core is told to aim (`dock.aim`). It ends within `dockPullBack`, so the edge of the two doesn't
+  flicker. A pull-out never takes the app off the dock; that is only in the right-click menu.
+- The outline, the halves and what is under the pointer are mars-float's
+  (`src/hypr/plugins/mars-float/CONTEXT.md`, "Aiming a dock icon"): the shell only says when.
+- Let-go asks `dock.open_where_let_go`. The copy stays where it is until core answers: opened, it fades
+  as the app's launch card grows out of it (`from` is the copy's box); not opened, it flies home.
+- Escape reaches the plugin, not the dock, which takes no keyboard: `dock.events`' `dock.drag_called_off`
+  sends the copy home with the button still down.
+- Core answers as soon as the place is taken, before the app has started: an app on the bus can take
+  seconds to answer, and the copy would lie over its card that long.
+- Moving the pointer to another screen makes that one the focused output, and its workspace may not
+  float, both of which would take the dock away mid-drag. So the dock's output (`DockSurface`) and
+  its state (`Dock`) hold still from the first time the icon leaves the dock (`leftDock`). An icon brought
+  back and dropped in the row lets go of both at once, or the row would show core's old order first.
+- The copy is drawn once per screen, each surface at the same global place, so it can lie across two.
+  The surfaces on the other screens exist only from the first time an icon leaves the dock to the drag's end.
+  Their model is text, so a list of screens sent again with the same names doesn't rebuild them: a surface
+  closing mid-drag can cost the drag its button (mars-float's CONTEXT.md).
+- "Open here" shows only on the screen the icon's middle is on.

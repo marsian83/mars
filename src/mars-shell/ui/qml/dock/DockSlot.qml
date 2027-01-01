@@ -13,10 +13,9 @@ Reveal {
     required property DockDrag drag
     property real shift: 0
     property bool liftCancelled: false
-    property bool vanished: false
     readonly property bool isPointed: index === pointedAt
     readonly property bool carried: drag.appId === appId
-    readonly property bool hidden: vanished || (carried && drag.copyDrawn)
+    readonly property bool hidden: carried && drag.copyDrawn && !drag.placing
     readonly property real drawnX: x + slide.value
     property var drawnApp: ({ id: appId, name: "", icon: "", pinned: false, windows: [] })
     readonly property bool resting: (revealed || (!open && share === 0)) && !slide.running
@@ -46,11 +45,15 @@ Reveal {
     }
 
     onAppChanged: {
-        if (!app)
-            return
-        drawnApp = app
-        if (!app.pinned)
-            vanished = false
+        if (app)
+            drawnApp = app
+    }
+    onHiddenChanged: {
+        const wanted = hidden ? 0 : 1
+        if (drag.leftDock && carried)
+            presence.target = wanted
+        else
+            presence.jump(wanted)
     }
     onLeavingChanged: if (leaving) open = false
     onShareChanged: if (leaving && share === 0) gone()
@@ -68,6 +71,13 @@ Reveal {
         target: slot.shift
     }
 
+    Spring {
+        id: presence
+        feel: Feels.fade
+        value: 1
+        target: 1
+    }
+
     Item {
         width: Tokens.dockIcon + Tokens.gap
         height: Tokens.dockIcon
@@ -76,8 +86,8 @@ Reveal {
         DockIcon {
             id: face
             x: Tokens.gap / 2
-            visible: !slot.hidden
-            opacity: slot.share
+            visible: opacity > 0
+            opacity: slot.share * presence.value
             icon: slot.drawnApp.icon ?? ""
             windows: slot.drawnApp.windows
             pressed: tap.pressed

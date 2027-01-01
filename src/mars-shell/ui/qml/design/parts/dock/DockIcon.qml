@@ -8,7 +8,6 @@ Item {
     required property var windows
     property bool pressed: false
     property bool pointed: false
-    property bool removing: false
     property int slotsFromPointed: 0
     property string flashing: ""
     readonly property bool otherPointed: slotsFromPointed !== 0
@@ -53,7 +52,7 @@ Item {
         id: shade
         essential: true
         feel: Feels.glide
-        target: dockIcon.removing ? Tokens.dockRemovingAlpha : dockIcon.otherPointed ? Tokens.dockUnpointedAlpha : 1
+        target: dockIcon.otherPointed ? Tokens.dockUnpointedAlpha : 1
     }
 
     Item {

@@ -630,8 +630,7 @@ How an icon is fitted: src/design/CONTEXT.md, "App icons".
 
 `DockIcon` is an app's icon in the dock: it sinks to `PRESS_SCALE` on `PRESS` and comes back on
 `SNAP`, and draws its window marks (`DockMarks`) under it, outside its
-own box. `removing` dims it to `dockRemovingAlpha` while it is dragged off to be
-removed. `DockEdgeLight` is the light on the slab's edge by the pointed
+own box. `DockEdgeLight` is the light on the slab's edge by the pointed
 icon. `DockIcon.flash(address)` passes a light over the icon once (`DockFlash`, on
 `SWEEP`), which lands in that window's mark (`DockMarkLight`). Both are made for the flash and gone
 after it, so an icon at rest holds only empty `Loader`s, one of its own and one per mark; with Reduce motion the light only

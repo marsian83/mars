@@ -444,7 +444,7 @@ or dialog, or, that hidden by then, to the nearest scope still showing: with not
   glyph sits about 1 px high. The glyph turns about its centre while `turning`.
 - `StatusPill`: a word saying a state, drawn quiet as a chip and taking no press (the Store row's
   "Skipped", where a button would be). `tone` ("attention") colours it and its word at full strength. Anything that acts is a button, never this.
-- `DropCover` turns any area into a drop target while `live`: an accent tint and edge, a pill
+- `DropCover` turns any area into a drop target while `live`: an accent tint and edge, a `DropPill`
   naming the target, and "Drop to send to NAME" (or its `offer`) while the drag is over it.
   `shownOnlyUnderDrag` keeps it unseen until then, for a target that is always live.
   A bar icon that takes drags through a shelf sets `BarModule.dropReady`.

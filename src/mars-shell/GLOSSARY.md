@@ -1261,6 +1261,14 @@ _Avoid_: ghost, floating icon
 The room the others make in the dock's row where a dragged icon would land.
 _Avoid_: hole, slot (that is an icon's place in the row)
 
+**Pull out**:
+Dragging an icon out of the dock onto the screen, to open its app there.
+_Avoid_: tear off, launch drag
+
+**Place**:
+Where a pulled-out app opens: a half, a quarter, the whole screen, or around the pointer.
+_Avoid_: target, zone, snap area
+
 ## Window switcher
 
 **Window switcher**:

@@ -24,22 +24,12 @@ Item {
         border.color: Theme.alpha(Theme.accent, Tokens.dropEdgeAlpha)
         Behavior on color { ColorAnimation { duration: Tokens.stateMs } }
     }
-    RoundedBox {
+    DropPill {
         visible: cover.drawn
         anchors.centerIn: parent
-        width: Math.min(cover.width, words.implicitWidth + 2 * Tokens.dropPillPadX)
-        height: words.implicitHeight + 2 * Tokens.dropPillPadY
-        radius: height / 2
-        color: cover.hot ? Theme.accent : Theme.alpha(Theme.bg, Tokens.stickyAlpha)
-        Txt {
-            id: words
-            anchors.centerIn: parent
-            width: Math.min(implicitWidth, cover.width - 2 * Tokens.dropPillPadX)
-            elide: Text.ElideRight
-            role: "strong"
-            color: cover.hot ? Theme.bg : Theme.fg
-            text: cover.hot ? cover.offer : cover.name
-        }
+        widest: cover.width
+        hot: cover.hot
+        text: cover.hot ? cover.offer : cover.name
     }
     DropArea {
         id: target

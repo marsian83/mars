@@ -22,7 +22,7 @@ Glass {
     signal laidOut()
     signal hushAsked()
     signal keepAsked(string app, int index)
-    signal removeAsked(string app)
+    signal openAsked(string id, point at)
 
     width: row.implicitWidth + 2 * side
     height: Tokens.dockSlab
@@ -228,10 +228,17 @@ Glass {
         hushAsked()
     }
 
+    function outOfDock(): bool {
+        const centre = Qt.point(drag.origin.x + drag.travel.x + Tokens.dockIcon / 2, drag.origin.y + drag.travel.y + Tokens.dockIcon / 2)
+        const away = Math.max(y - centre.y, centre.y - (y + height), x - centre.x, centre.x - (x + width))
+        return away > (drag.placing ? Tokens.dockPullBack : Tokens.dockPullOut)
+    }
+
     function liftMoved(dx: real, dy: real): void {
         if (!drag.held)
             return
         drag.travel = Qt.point(dx, dy)
+        drag.placing = outOfDock()
         followRow()
     }
 
@@ -239,34 +246,46 @@ Glass {
         if (!drag.held)
             return
         const id = drag.appId
-        const removes = dropped && drag.removing
-        const leaves = removes && (appOf(id)?.windows.length ?? 0) === 0
-        const keepAt = dropped && !removes && drag.gap !== drag.home ? drag.gap : -1
+        const opens = dropped && drag.placing
+        const keepAt = dropped && drag.gap !== drag.home ? drag.gap : -1
         drag.held = false
+        if (opens) {
+            openAsked(id, Qt.point(drag.origin.x + drag.travel.x, drag.origin.y + drag.travel.y))
+            return
+        }
+        if (dropped)
+            drag.leftDock = false
         if (keepAt >= 0) {
             droppedOrder = orderWith(id, keepAt)
             sync(false)
             keepAsked(id, keepAt)
-        } else if (removes) {
-            const removed = slotFor(id)
-            if (removed && leaves)
-                removed.vanished = true
-            removeAsked(id)
         }
+        flyHome()
+    }
+
+    function flyHome(): void {
         row.forceLayout()
-        const placed = slotFor(id)
-        drag.land(placed ? restingPlace(placed) : drag.origin, leaves)
+        const placed = slotFor(drag.appId)
+        drag.land(placed ? restingPlace(placed) : drag.origin)
+    }
+
+    function letGoAnswered(opened: bool): void {
+        if (!drag.active || drag.held || drag.landing)
+            return
+        if (opened)
+            drag.vanish()
+        else
+            flyHome()
+    }
+
+    function callOff(): void {
+        if (drag.placing)
+            liftOver(false)
     }
 
     function orderAnswered(): void {
         droppedOrder = null
         sync(true)
-    }
-
-    function removalRefused(id: string): void {
-        const slot = slotFor(id)
-        if (slot)
-            slot.vanished = false
     }
 
     function followList(): void {

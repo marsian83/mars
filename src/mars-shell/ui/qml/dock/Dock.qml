@@ -8,7 +8,8 @@ QtObject {
     property bool tucked: false
     property bool covered: false
     readonly property Topic topic: Topic { name: Core.catalog.indexOf("dock") >= 0 ? "dock" : "" }
-    readonly property var state: standIn ?? topic.data
+    readonly property var told: standIn ?? topic.data
+    property var state: ({})
     readonly property bool floating: !!dock.state.shown
     readonly property bool shown: floating && !tucked
     property bool made: false
@@ -41,6 +42,14 @@ QtObject {
     }
     function close(): void {
         tucked = true
+    }
+
+    readonly property Binding follows: Binding {
+        target: dock
+        property: "state"
+        value: dock.told
+        when: !(dock.surface?.carrying ?? false)
+        restoreMode: Binding.RestoreNone
     }
 
     readonly property Connections away: Connections {

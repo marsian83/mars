@@ -10,6 +10,7 @@ LayerSurface {
     property bool covered: false
     readonly property real slabWidth: slab.width
     readonly property var surfaces: [surface, popup, menu, lift]
+    readonly property bool carrying: dockDrag.leftDock
     readonly property var monitor: monitors.list.find(row => row.id === surface.screenName) ?? null
     property string sentSlots: ""
     property bool raised: false
@@ -18,7 +19,6 @@ LayerSurface {
     name: "dock"
     layer: LayerSurface.Top
     anchors: LayerSurface.AnchorBottom | LayerSurface.AnchorLeft | LayerSurface.AnchorRight
-    output: Shell.focusedOutput
     keyboard: LayerSurface.KeyboardNone
     exclusiveZone: wanted ? Tokens.dockSlab + Tokens.dockEdge : 0
     shown: wanted || edge.shown
@@ -71,12 +71,16 @@ LayerSurface {
         })
     }
 
-    function remove(app: string): void {
-        const logged = Core.logged("dock: unpin")
-        Core.call("dock.unpin", { app: app }, (ok, error) => {
-            logged(ok, error)
-            if (!ok)
-                slab.removalRefused(app)
+    function openWhereLetGo(app: string, at: point): void {
+        const logged = Core.logged("dock: open_where_let_go")
+        const args = { app: app }
+        const lift = dockDrag.begun
+        if (monitor)
+            args.from = [monitor.x + at.x, monitor.y + screenSize.height - height + at.y, Tokens.dockIcon, Tokens.dockIcon]
+        Core.call("dock.open_where_let_go", args, (ok, reply) => {
+            logged(ok, reply)
+            if (lift === dockDrag.begun)
+                slab.letGoAnswered(ok && reply.opened)
         })
     }
 
@@ -145,13 +149,33 @@ LayerSurface {
         apps: surface.apps
     }
 
-    DockDrag { id: dockDrag }
+    Binding {
+        target: surface
+        property: "output"
+        value: Shell.focusedOutput
+        when: !dockDrag.leftDock
+        restoreMode: Binding.RestoreNone
+    }
+    Topic {
+        name: dockDrag.placing && Core.catalog.indexOf("dock.events") >= 0 ? "dock.events" : ""
+        onEvent: name => { if (name === "dock.drag_called_off") slab.callOff() }
+    }
+
+    DockDrag {
+        id: dockDrag
+        onPlacingChanged: surface.act("aim", { on: placing })
+    }
 
     DockLift {
         id: lift
         output: surface.output
         drag: dockDrag
         dockTop: lift.height - surface.height
+    }
+
+    DockLiftElsewhere {
+        carried: lift
+        rows: monitors.list
     }
 
     DockPopup {
@@ -194,7 +218,7 @@ LayerSurface {
         pointedApp: surface.raised && !dockDrag.active ? pointer.pointedApp : ""
         onHushAsked: pointer.hush()
         onKeepAsked: (app, index) => surface.keep(app, index)
-        onRemoveAsked: app => surface.remove(app)
+        onOpenAsked: (app, at) => surface.openWhereLetGo(app, at)
         onActivated: app => surface.activate(app)
         onAsked: (app, icon) => {
             pointer.hush()
