@@ -5,11 +5,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import support
 from fakes_hotspot_power import RootedOs
 
 power = support.load("power")
+mars_files = support.shared("mars_files")
 
 PROFILE = "/sys/firmware/acpi/platform_profile"
 CHOICES = "/sys/firmware/acpi/platform_profile_choices"
@@ -53,6 +55,14 @@ class HibernateAfter(PowerCase):
     KEPT = "/etc/systemd/sleep.conf.d/zz-mars-hibernate.conf"
     REFUSED_TIME = "refused: not a time to hibernate after"
 
+    def setUp(self):
+        super().setUp()
+        real_written = mars_files.written
+        rooted = mock.patch.object(mars_files, "written",
+                                   lambda path, *args: real_written(self.fs.at(path), *args))
+        rooted.start()
+        self.addCleanup(rooted.stop)
+
     def kept(self):
         """The settings systemd-sleep reads from the file: everything but its comment."""
         return [line for line in self.fs.read(self.KEPT).splitlines() if not line.startswith("#")]
@@ -73,6 +83,22 @@ class HibernateAfter(PowerCase):
         folder = os.path.dirname(self.fs.at(self.KEPT))
         self.assertEqual(os.listdir(folder), [os.path.basename(self.KEPT)])
         self.assertEqual(os.stat(self.fs.at(self.KEPT)).st_mode & 0o777, 0o644)
+
+    def test_a_kept_time_outlasts_a_power_cut(self):
+        steps = []
+        fsync, replace = os.fsync, os.replace
+
+        def synced(fd):
+            steps.append(("synced", os.path.isdir(f"/proc/self/fd/{fd}")))
+            fsync(fd)
+
+        def replaced(source, target):
+            steps.append(("replaced", os.path.basename(target)))
+            replace(source, target)
+
+        with mock.patch.object(os, "fsync", synced), mock.patch.object(os, "replace", replaced):
+            self.assertEqual(self.ask("hibernate-after 7200\n"), "ok")
+        self.assertEqual(steps, [("synced", False), ("replaced", os.path.basename(self.KEPT)), ("synced", True)])
 
     def test_anything_else_is_refused_and_keeps_the_time_there_was(self):
         self.ask("hibernate-after 7200\n")

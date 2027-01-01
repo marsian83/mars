@@ -53,22 +53,36 @@ class Request(unittest.TestCase):
     def test_an_asker_that_hung_up_before_the_answer_is_no_failure(self):
         script = ("import sys; sys.path.append(sys.argv[1]); import mars_socket\n"
                   "mars_socket.serve(lambda line: sys.stdin.buffer.read() and '' or line * 9, 64)")
+        argv = ["-c", script, os.path.dirname(mars_socket.__file__)]
         for asker_waits in (True, False):
             with self.subTest(asker_waits=asker_waits):
-                ours, theirs = socket.socketpair()
-                with ours, theirs:
-                    helper = subprocess.Popen(
-                        [sys.executable, "-I", "-c", script, os.path.dirname(mars_socket.__file__)],
-                        stdin=theirs, stdout=theirs, stderr=subprocess.PIPE)
-                    theirs.close()
-                    ours.sendall(b"status\n")
+                self.assertEqual(self.asked(argv, asker_waits), b"status\n" * 9 + b"\n" if asker_waits else None)
+
+    def test_every_helper_with_a_socket_outlasts_an_asker_that_hung_up(self):
+        for helper, *args in (["power"], ["fingerprint", "serve"], ["tripwire", "serve"], ["locale"]):
+            for asker_waits in (True, False):
+                with self.subTest(helper=helper, asker_waits=asker_waits):
+                    said = self.asked([str(support.HELPERS / helper), *args], asker_waits)
                     if asker_waits:
-                        ours.shutdown(socket.SHUT_WR)
-                        self.assertEqual(ours.recv(4096), b"status\n" * 9 + b"\n")
-                    else:
-                        ours.close()
-                    _, err = helper.communicate(timeout=20)
-                self.assertEqual((helper.returncode, err), (0, b""))
+                        self.assertTrue(said.startswith(b"refused"), said)
+
+    def asked(self, argv: list[str], asker_waits: bool) -> bytes | None:
+        """What a helper run on a socket answers a request it refuses, and that it ends well."""
+        said = None
+        ours, theirs = socket.socketpair()
+        with ours, theirs:
+            helper = subprocess.Popen([sys.executable, "-I", "-B", *argv],
+                                      stdin=theirs, stdout=theirs, stderr=subprocess.PIPE)
+            theirs.close()
+            ours.sendall(b"status\n")
+            if asker_waits:
+                ours.shutdown(socket.SHUT_WR)
+                said = ours.recv(4096)
+            else:
+                ours.close()
+            _, err = helper.communicate(timeout=20)
+        self.assertEqual((helper.returncode, err), (0, b""))
+        return said
 
 
 class Asking(unittest.TestCase):

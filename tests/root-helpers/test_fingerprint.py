@@ -3,6 +3,7 @@ import io
 import os
 import pwd
 import re
+import signal
 import socket
 import stat
 import subprocess
@@ -16,7 +17,7 @@ from unittest import mock
 from xml.etree import ElementTree
 
 import support
-from fakes_hotspot_power import Commands
+from fakes_hotspot_power import REAL_POPEN, Commands
 
 fingerprint = support.load("fingerprint")
 GATE = support.HELPERS / "fingerprint-gate"
@@ -85,7 +86,7 @@ class FingerprintCase(unittest.TestCase):
                 f"{key}={value}\n" for key, value in self.session.items())),
         })
         self.in_cgroup(f"/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/mars-core.service")
-        installed = self.commands.installed()
+        installed = self.commands.installed(answered=True)
         installed.__enter__()
         self.addCleanup(installed.__exit__, None, None, None)
 
@@ -471,6 +472,22 @@ class Switching(FingerprintCase):
         self.assertEqual(self.pkchecks(), [])
         self.assertFalse(self.pam.exists())
 
+    def test_a_caller_that_leaves_ends_the_ask_and_writes_nothing(self):
+        asker = REAL_POPEN(["sleep", "0.3"])
+        pidfd = os.pidfd_open(asker.pid)
+        self.addCleanup(os.close, pidfd)
+        self.addCleanup(asker.wait)
+        asks = []
+
+        def unanswered(argv, **kwargs):
+            asks.append(REAL_POPEN(["sleep", "30"], **kwargs))
+            return asks[-1]
+        with mock.patch.object(subprocess, "Popen", unanswered):
+            said = self.asked_by("admin-prompts on\n", fingerprint.Caller(asker.pid, os.getuid(), pidfd))
+        self.assertEqual(said, "denied")
+        self.assertEqual([ask.returncode for ask in asks], [-signal.SIGTERM])
+        self.assertFalse(self.pam.exists())
+
     def test_a_pid_of_another_user_is_denied(self):
         pidfd = os.pidfd_open(1)
         self.addCleanup(os.close, pidfd)
@@ -484,22 +501,12 @@ class Switching(FingerprintCase):
         self.assertEqual(fingerprint.answer("admin-prompts on\n", unnamed), "denied")
         self.assertFalse(self.pam.exists())
 
-    def test_the_peer_is_named_by_pid_uid_and_a_pidfd_of_its_own(self):
-        ours, theirs = socket.socketpair()
-        self.addCleanup(ours.close)
-        self.addCleanup(theirs.close)
-        with mock.patch.object(sys, "stdin", ours):
-            caller = fingerprint.peer()
-        self.addCleanup(os.close, caller.pidfd)
-        self.assertEqual((caller.pid, caller.uid), (os.getpid(), os.getuid()))
-        self.assertEqual(fingerprint.pid_of(caller.pidfd), os.getpid())
-
     def test_without_so_peerpidfd_the_caller_is_denied(self):
         ours, theirs = socket.socketpair()
         self.addCleanup(ours.close)
         self.addCleanup(theirs.close)
         with mock.patch.object(sys, "stdin", ours), \
-                mock.patch.object(fingerprint, "SO_PEERPIDFD", 0x7fff):
+                mock.patch.object(support.shared(), "SO_PEERPIDFD", 0x7fff):
             self.assertEqual(fingerprint.answer("admin-prompts on\n", fingerprint.peer), "denied")
         self.assertEqual(self.pkchecks(), [])
         self.assertFalse(self.pam.exists())

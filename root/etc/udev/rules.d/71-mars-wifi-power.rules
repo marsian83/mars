@@ -1,4 +1,6 @@
 # Wi-Fi power save on battery, off on the charger (/usr/lib/mars/root/wifi-power-save decides).
 # Installed to /etc/udev/rules.d by setup.sh.
 SUBSYSTEM=="power_supply", ACTION=="add|change", ATTR{type}=="Mains", RUN+="/usr/lib/mars/root/wifi-power-save"
+# a battery can show up after the Wi-Fi, and not every laptop has a Mains supply to say so
+SUBSYSTEM=="power_supply", ACTION=="add", ATTR{type}=="Battery", RUN+="/usr/lib/mars/root/wifi-power-save"
 SUBSYSTEM=="net", ACTION=="add", ENV{DEVTYPE}=="wlan", RUN+="/usr/lib/mars/root/wifi-power-save"

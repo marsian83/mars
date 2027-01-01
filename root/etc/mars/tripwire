@@ -64,7 +64,7 @@ import time
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from mars_files import locked, written  # noqa: E402
-from mars_socket import peer_uid, request  # noqa: E402
+from mars_socket import peer_uid, serve  # noqa: E402
 
 PASSWD = "/etc/passwd"
 GROUP = "/etc/group"
@@ -447,8 +447,8 @@ def main(args: list[str]) -> int:
     if args == ["scan"]:
         return scan()
     if args == ["serve"]:
-        line = request(REQUEST_BYTES, whole_line=True, within=REQUEST_WITHIN_SECONDS, encoding="utf-8")
-        print(answer(line, peer_uid))
+        serve(lambda line: answer(line, peer_uid), REQUEST_BYTES, whole_line=True,
+              within=REQUEST_WITHIN_SECONDS, encoding="utf-8")
         return 0
     if len(args) == 3 and args[0] == "add":
         return add(args[1], args[2])

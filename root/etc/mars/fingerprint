@@ -58,10 +58,8 @@ The guard is pam_exec asking for the password (expose_authtok, read by pam_unix'
 try_first_pass): a closed conversation ends the stack there, before system-auth's pam_unix and
 pam_faillock count a failure. Every jump is taken on success only.
 
-The caller is the process at the socket's other end, named as /usr/lib/mars/root/firewall names it:
-SO_PEERCRED's pid and uid, SO_PEERPIDFD's pidfd, the start time and real uid read by pid, then
-the pidfd checked to still be that pid and alive. pkcheck asks polkit about it by pid, start
-time and uid. A caller that can't be named so is denied.
+The request is read, the caller named and polkit asked about it as mars_socket.py (beside this
+file) says: a caller that can't be named for certain is denied.
 """
 
 import contextlib
@@ -69,16 +67,15 @@ import fcntl
 import os
 import re
 import secrets
-import select
-import signal
-import socket
 import stat
-import struct
 import subprocess
 import sys
 import time
 from collections.abc import Callable
 from typing import NamedTuple
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from mars_socket import Caller, alive, authorized, peer, pid_of, serve, subject  # noqa: E402
 
 STACK = """\
 #%PAM-1.0 written by /etc/mars/fingerprint (Settings > Fingerprint, Approve administrator prompts)
@@ -121,9 +118,6 @@ LID_SHUT = "refused: the lid is shut"
 NOT_AT_THE_SEAT = "refused: no unlocked session of yours at the seat"
 NOT_FROM_THE_SESSION = "refused: not asked from your session at the seat"
 REQUEST_BYTES = 64
-REQUEST_WITHIN_SECONDS = 5
-STARTTIME_FIELD = 19
-SO_PEERPIDFD = getattr(socket, "SO_PEERPIDFD", 77)
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 os.environ.update(PATH="/usr/bin", LC_ALL="C")
 
@@ -265,55 +259,6 @@ def flag_written(uid: int, binding: str) -> str:
     return OK
 
 
-class Caller(NamedTuple):
-    pid: int
-    uid: int
-    pidfd: int
-
-
-def start_time(pid: int) -> str:
-    with open(f"/proc/{pid}/stat", encoding="ascii") as listed:
-        return listed.read().rpartition(")")[2].split()[STARTTIME_FIELD]
-
-
-def proc_field(path: str, wanted: str) -> str:
-    """The value of a "Key:\tvalue" line of a /proc file, or ""."""
-    with open(path, encoding="utf-8", errors="replace") as listed:
-        for line in listed:
-            key, _, value = line.partition(":")
-            if key == wanted:
-                return value.strip()
-    return ""
-
-
-def pid_of(pidfd: int) -> int:
-    return int(proc_field(f"/proc/self/fdinfo/{pidfd}", "Pid") or -1)
-
-
-def real_uid(pid: int) -> int:
-    return int(proc_field(f"/proc/{pid}/status", "Uid").split()[0])
-
-
-def alive(pidfd: int) -> bool:
-    poller = select.poll()
-    poller.register(pidfd, select.POLLIN)
-    return not poller.poll(0)
-
-
-def subject(caller: Caller) -> str | None:
-    """pkcheck's PID,START,UID for the caller, or None when what /proc says may not be its."""
-    try:
-        if pid_of(caller.pidfd) != caller.pid:
-            return None
-        start = start_time(caller.pid)
-        uid = real_uid(caller.pid)
-    except (OSError, IndexError, ValueError):
-        return None
-    if uid != caller.uid or not alive(caller.pidfd):
-        return None
-    return f"{caller.pid},{start},{caller.uid}"
-
-
 def lid_shut() -> bool:
     try:
         lids = os.listdir(LIDS)
@@ -436,15 +381,6 @@ def offer_for(named: Caller) -> str:
     return flag_written(named.uid, f"{named.pid} {pidfd_id}")
 
 
-def authorized(action: str, caller: Caller) -> bool:
-    named = subject(caller)
-    if named is None:
-        return False
-    check = subprocess.run(["pkcheck", "--action-id", action, "--process", named,
-                            "--allow-user-interaction"], capture_output=True, check=False)
-    return check.returncode == 0
-
-
 @contextlib.contextmanager
 def locked():
     """One change to /etc/pam.d/polkit-1 at a time, from the socket and root/apply.sh alike:
@@ -487,22 +423,6 @@ def answer(request: str, caller: Callable[[], Caller]) -> str:
     return changed(change, caller)
 
 
-def peer() -> Caller:
-    """The process at the other end of stdin, the connection systemd handed over."""
-    with socket.socket(fileno=os.dup(sys.stdin.fileno())) as connection:
-        creds = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-        pidfd = connection.getsockopt(socket.SOL_SOCKET, SO_PEERPIDFD)
-    pid, uid, _ = struct.unpack("3i", creds)
-    return Caller(pid, uid, pidfd)
-
-
-def request() -> str:
-    signal.alarm(REQUEST_WITHIN_SECONDS)
-    line = sys.stdin.buffer.readline(REQUEST_BYTES)
-    signal.alarm(0)
-    return line.decode("ascii", "replace")
-
-
 def stale(found: PamFile) -> bool:
     """Mars's polkit-1 is there and isn't STACK."""
     return found.marked is not None and found.marked != STACK
@@ -522,7 +442,7 @@ def apply() -> int:
 
 def main(args: list[str]) -> int:
     if args == ["serve"]:
-        print(answer(request(), peer))
+        serve(lambda line: answer(line, peer), REQUEST_BYTES)
         return 0
     if args == ["check"]:
         if stale(read_pam()):

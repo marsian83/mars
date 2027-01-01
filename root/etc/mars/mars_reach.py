@@ -28,12 +28,13 @@ should ("seed"). One that can't be read is an error, never "nobody chose": no ta
 
 import ipaddress
 import json
-import os
 import re
 import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
+
+import mars_files
 
 CHOICES = "/var/lib/mars/firewall-choices.json"
 TABLE = "inet mars_firewall"
@@ -94,13 +95,7 @@ def write(choices: Choices) -> None:
     kept = {"trusted": [{"id": key, "name": name} for key, name in sorted(choices.trusted.items())],
             "apps": choices.apps, "ports": choices.ports, "rules": choices.rules}
     Path(CHOICES).parent.mkdir(parents=True, exist_ok=True)
-    fresh = f"{CHOICES}.new"
-    with open(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w",
-              encoding="utf-8") as file:
-        json.dump(kept, file, ensure_ascii=False, indent=1)
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(fresh, CHOICES)
+    mars_files.written(CHOICES, json.dumps(kept, ensure_ascii=False, indent=1), 0o600)
 
 
 def port_range(text: str) -> tuple[int, int] | None:

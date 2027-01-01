@@ -35,6 +35,10 @@ import os
 import re
 import sys
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+import mars_files  # noqa: E402
+from mars_socket import serve  # noqa: E402
+
 PROFILE = "/sys/firmware/acpi/platform_profile"
 PROFILE_CHOICES = "/sys/firmware/acpi/platform_profile_choices"
 SETTABLE_LIMIT = "charge_control_end_threshold"
@@ -112,13 +116,9 @@ def hibernates(after: str) -> str:
         line = f"HibernateDelaySec={after}"
     else:
         return "refused: not a time to hibernate after"
-    fresh = f"{HIBERNATE_FILE}.new"
     try:
         os.makedirs(os.path.dirname(HIBERNATE_FILE), mode=0o755, exist_ok=True)
-        with open(fresh, "w", encoding="ascii") as chosen:
-            chosen.write(f"{HIBERNATE_HEAD}{line}\n")
-        os.chmod(fresh, 0o644)
-        os.replace(fresh, HIBERNATE_FILE)
+        mars_files.written(HIBERNATE_FILE, f"{HIBERNATE_HEAD}{line}\n", 0o644)
     except OSError as error:
         return error.strerror
     return "ok"
@@ -134,4 +134,4 @@ def answer(request: str) -> str:
 
 
 if __name__ == "__main__":
-    print(answer(sys.stdin.buffer.readline(REQUEST_BYTES).decode("ascii", "replace")))
+    serve(answer, REQUEST_BYTES)

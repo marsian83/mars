@@ -523,6 +523,19 @@ class Drivers(unittest.TestCase):
         self.assertIsNone(self.read("off"))
         self.assertFalse(self.masked())
 
+    def test_on_by_hand_leaves_the_mask_while_a_kernel_has_no_module(self):
+        for why in ("no_module", "by_hand"):
+            with self.subTest(why=why):
+                self.helper.mask_on(why)
+                self.machine.without_module.add("7.3.6-zen1-1-zen")
+                self.assertEqual(self.main("on"), (1, ""))
+                self.assertEqual(self.read("off")["why"], why)
+                self.assertTrue(self.masked())
+                self.machine.without_module.clear()
+                self.assertEqual(self.main("on")[0], 0)
+                self.assertIsNone(self.read("off"))
+                self.assertFalse(self.masked())
+
     def test_trying_again_starts_a_new_trial_that_goes_back_like_the_first(self):
         for why in ("unkept", "session_failed", "by_hand"):
             self.helper.mask_on(why)

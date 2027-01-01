@@ -1751,8 +1751,9 @@ class BuildUnit(StoreCase):
         self.assertNotIn("bob", helper.BUILD_SCRIPT)
 
     def test_a_build_reaches_the_internet_and_the_dns_servers_but_no_other_local_address(self):
-        helper = self.rig().helper
-        helper.RESOLV = Path(tempfile.mkdtemp(prefix="mars-resolv-")) / "resolv.conf"
+        rig = self.rig()
+        helper = rig.helper
+        helper.RESOLV = rig.root.path / "resolv.conf"
         helper.RESOLV.write_text("# made by hand\nnameserver 127.0.0.53\nnameserver fe80::1%wlan0\n"
                                  "nameserver bob; x\nnameserver not-an-address\nsearch lan\n")
         box = helper.build_command(1, "bob", TOOL)

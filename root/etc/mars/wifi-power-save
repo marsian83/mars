@@ -1,16 +1,23 @@
 #!/bin/sh
 # Wi-Fi power save follows the power source: on while on battery, off on the charger.
 # Run by udev (root/etc/udev/rules.d/71-mars-wifi-power.rules) when the charger goes in or
-# out and when a Wi-Fi interface appears.
+# out and when a battery or a Wi-Fi interface appears.
 #
 # With power save on, the radio sleeps in the gaps where no data is flowing and wakes for
 # the access point's beacons (about ten a second) to ask whether anything is waiting. While
 # data flows (a download, a call, a stream) it stays awake, so speed is the same; the cost
 # is a few milliseconds on the first packet after a quiet gap. The driver leaves it off by
 # default. Measured idle, on battery (2026-11-12): 6.2 W -> 5.4 W for the whole laptop.
-state=on
+# A desktop has neither a battery of its own (a mouse's has the scope Device) nor a charger
+# that is out, so it stays off there.
+state=off
 for supply in /sys/class/power_supply/*; do
-  [ "$(cat "$supply/type" 2>/dev/null)" = Mains ] && [ "$(cat "$supply/online" 2>/dev/null)" = 1 ] && state=off
+  case $(cat "$supply/type" 2>/dev/null) in
+    Battery) [ "$(cat "$supply/scope" 2>/dev/null)" = Device ] || state=on ;;
+    Mains)
+      state=on
+      [ "$(cat "$supply/online" 2>/dev/null)" = 1 ] && state=off && break ;;
+  esac
 done
 for wireless in /sys/class/net/*/wireless; do
   [ -e "$wireless" ] || continue

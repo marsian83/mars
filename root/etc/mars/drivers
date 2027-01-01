@@ -30,13 +30,14 @@ Removing the packages is the page's Go back, an ordinary Store job.
 The hook: no NVIDIA-MODULE provider installed clears `trial` and `off`. Otherwise every
 kernel a package owns needs the module: one without it gets the mask (why=no_module), which
 the hook takes away again once every kernel has it; a mask for another reason stays until
-Go back, Try again or `mars-drivers on`. With --installed (a provider was just installed; its
-targets on stdin) and every module there, a trial starts for the first NVIDIA display function,
-unless NVIDIA's driver already drives it (one provider replacing another). A driver nobody has
-kept yet when a kernel lacks its module is marked `trial=waits` in `off`: it gets its trial when
-the mask goes, so no driver Mars installs ever loads for the first time without a way back. Only
-those (PROVIDERS) have trials: once one from elsewhere (the AUR) has replaced them, a trial ends,
-and so does the mask a failed one left (TRIAL_FAILED), which says nothing about the new driver.
+Go back, Try again or `mars-drivers on`, neither of the last two while a kernel lacks the module.
+With --installed (a provider was just installed; its targets on stdin) and every module there, a
+trial starts for the first NVIDIA display function, unless NVIDIA's driver already drives it (one
+provider replacing another). A driver nobody has kept yet when a kernel lacks its module is marked
+`trial=waits` in `off`: it gets its trial when the mask goes, so no driver Mars installs ever loads
+for the first time without a way back. Only those (PROVIDERS) have trials: once one from elsewhere
+(the AUR) has replaced them, a trial ends, and so does the mask a failed one left (TRIAL_FAILED),
+which says nothing about the new driver.
 
 Keep only ends a trial that has booted and whose driver drives the card.
 """
@@ -311,6 +312,16 @@ def again() -> int:
     return 0
 
 
+def on() -> int:
+    missing = without_module()
+    if missing:
+        print(f"drivers: NVIDIA's driver has no module for {missing[0]}, so it can't be turned on", file=sys.stderr)
+        return 1
+    mask_off()
+    print("NVIDIA's driver is back on from the next start.")
+    return 0
+
+
 def boot() -> int:
     trial = read_state("trial")
     if trial is not None:
@@ -385,9 +396,7 @@ def main(argv: list) -> int:
         print("NVIDIA's driver is off from the next start; the built-in driver drives the card.")
         return 0
     if verb == "on" and not rest:
-        mask_off()
-        print("NVIDIA's driver is back on from the next start.")
-        return 0
+        return on()
     print(__doc__.split("\n\n")[1], file=sys.stderr)
     return 2
 

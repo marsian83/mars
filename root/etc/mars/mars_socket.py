@@ -1,6 +1,6 @@
-"""What the root helpers systemd hands one socket connection each share (firewall, locale,
-wifi-network, tripwire in /usr/lib/mars/root): the one request line they read, the one answer line
-they write, who is asking and whether polkit lets them.
+"""What the root helpers systemd hands one socket connection each share (firewall, locale, power,
+fingerprint, wifi-network, tripwire in /usr/lib/mars/root): the one request line they read, the one
+answer line they write, who is asking and whether polkit lets them.
 
 A helper imports this from its own folder (/usr/lib/mars/root, root's; the checkout's root/etc/mars
 when root/apply.sh check runs one as the user), which it appends to sys.path itself since
@@ -57,10 +57,10 @@ def request(limit: int, whole_line: bool = False, within: int = REQUEST_WITHIN_S
 
 
 def serve(answer: Callable[[str], str], limit: int, whole_line: bool = False,
-          encoding: str = "ascii") -> None:
+          within: int = REQUEST_WITHIN_SECONDS, encoding: str = "ascii") -> None:
     """An asker that stopped waiting and hung up is no failure of the helper: what it asked for is
     done, and stdout is turned away so that Python's own flush at exit doesn't fail either."""
-    said = answer(request(limit, whole_line, encoding=encoding))
+    said = answer(request(limit, whole_line, within, encoding))
     try:
         print(said, flush=True)
     except ConnectionError:
