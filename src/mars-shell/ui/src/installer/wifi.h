@@ -97,7 +97,7 @@ private:
     void onJoined(const QDBusMessage &reply);
     void leaveNetwork();
     void endJoin(const QString &failed);
-    static QString failureOf(const QString &error);
+    static QString failureOf(const QString &error, bool gavePassword);
     void setJoin(const QString &joining, const QString &failed);
 
     bool m_present = false;
@@ -110,6 +110,7 @@ private:
     QMap<QString, Interfaces> m_objects;
     QList<Sighting> m_sightings;
     QPointer<QDBusPendingCallWatcher> m_joinCall;
+    bool m_gavePassword = false;
     QVariantList m_networks;
     QString m_joining;
     QString m_failed;

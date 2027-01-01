@@ -95,7 +95,7 @@ Appear {
                         height: sheet.thumbSide
                         anchors.verticalCenter: parent.verticalCenter
                         radius: Tokens.small
-                        source: sheet.selection && sheet.selection.thumb !== "" ? "file://" + sheet.selection.thumb : ""
+                        source: Tokens.fileUrl(sheet.selection?.thumb)
                     }
                     Field {
                         id: queryField

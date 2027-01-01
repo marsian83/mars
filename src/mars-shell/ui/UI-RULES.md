@@ -71,6 +71,8 @@ comment check.
   process crashes when the window closes.
 - Loaders and `PanelSlot` decide what stays in memory; a panel doesn't keep its own caches of
   delegates or models.
+- A path becomes an address only through `Shell.fileUrl` (`Tokens.fileUrl` when there may be no
+  path): `"file://" + path` breaks on a name with `#`, `?` or `%`. `tools/fileurls.py` refuses it.
 - Names: components `PascalCase.qml`, ids and properties `camelCase`, signals in the past
   tense (`dismissed`, `picked`), handlers `onDismissed`.
 

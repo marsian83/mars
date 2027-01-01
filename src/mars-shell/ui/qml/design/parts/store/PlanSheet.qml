@@ -36,12 +36,15 @@ WindowDialog {
         else
             open()
     }
-    function wait(asked: string): void {
-        kind = asked
+    function forgetPlan(): void {
         plan = null
         news = []
         aurUpdates = []
         chosenAur = []
+    }
+    function wait(asked: string): void {
+        kind = asked
+        forgetPlan()
         loading = true
         running = false
         problem = ""
@@ -69,6 +72,7 @@ WindowDialog {
     }
     function fail(asked: string, words: string): void {
         kind = asked
+        forgetPlan()
         loading = false
         running = false
         problem = words

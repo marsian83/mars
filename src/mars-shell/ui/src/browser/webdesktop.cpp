@@ -604,13 +604,17 @@ void WebDesktop::setWorkspace(int number)
         animate(arriving, "opacity", 0.0, 1.0, kWorkspacesMs, kEaseOutQuint, arriving)
             ->start(QAbstractAnimation::DeleteWhenStopped);
     }
-    QQuickItem *top = nullptr;
+    activateTopOfShownWorkspace();
+}
+
+void WebDesktop::activateTopOfShownWorkspace()
+{
+    m_active = nullptr;
     for (const QPointer<QQuickItem> &frame : m_apps)
-        if (frame && frame->parentItem() == arriving)
-            top = frame;
-    m_active = top;
-    if (top)
-        top->forceActiveFocus();
+        if (frame && frame->parentItem() == m_spaces[m_space])
+            m_active = frame;
+    if (m_active)
+        m_active->forceActiveFocus();
     Q_EMIT activeAppChanged();
 }
 
@@ -620,10 +624,7 @@ void WebDesktop::removeApp(QQuickItem *frame)
     m_apps.removeAll(frame);
     m_apps.removeAll(nullptr);
     if (m_active == frame) {
-        m_active = m_apps.isEmpty() ? nullptr : m_apps.last().data();
-        if (m_active)
-            m_active->forceActiveFocus();
-        Q_EMIT activeAppChanged();
+        activateTopOfShownWorkspace();
     }
 }
 
@@ -892,12 +893,6 @@ void WebDesktop::moveWindow(const QString &address, int number)
     }
     relayout(from, false);
     if (m_active == frame && number != m_space) {
-        m_active = nullptr;
-        for (const QPointer<QQuickItem> &other : m_apps)
-            if (other && other->parentItem() == m_spaces[m_space])
-                m_active = other;
-        if (m_active)
-            m_active->forceActiveFocus();
-        Q_EMIT activeAppChanged();
+        activateTopOfShownWorkspace();
     }
 }

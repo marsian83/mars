@@ -2,7 +2,8 @@
 
 - Core searches and sections (`emoji.query` -> `emoji.results`), knows every emoji
   (`emoji.table`) and kaomoji, places the picker (`emoji.place`), types or copies the pick after
-  the picker has gone (`emoji.type`, `emoji.copy`), counts uses and keeps tones. The ui draws the
+  the picker has gone (`emoji.type`, `emoji.copy`; opened again while it fades, the pick waits for
+  the next close and goes first), counts uses and keeps tones. The ui draws the
   grid and keeps the selection.
 - A cell's emoji is 25 px (`cellEmojiSize`, times `Tokens.emojiScale`); the picker keeps
   10 px from the screen's edge.

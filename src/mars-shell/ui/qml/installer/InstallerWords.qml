@@ -202,7 +202,8 @@ QtObject {
         stop: "Stop",
         not_found: "That network is out of range now.",
         busy: "Wi-Fi is busy. Try again in a moment.",
-        join_failed: "Couldn't join. Check the password."
+        join_failed: "Couldn't join. Check the password.",
+        open_failed: "Couldn't join. Try again, or pick another network."
     })
 
     readonly property var zone: ({

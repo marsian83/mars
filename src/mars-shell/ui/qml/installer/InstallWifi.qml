@@ -32,6 +32,7 @@ InstallStep {
         const ssid = asking
         row.forceActiveFocus()
         picked = null
+        InstallerWifi.forgetFailure()
         if (!ssids.includes(ssid))
             rows.enter()
     }
@@ -56,7 +57,10 @@ InstallStep {
     first: networks.length > 0 ? rows : null
     onProceeded: flow.next()
     onSsidsChanged: order.follow(ssids)
-    Component.onCompleted: order.follow(ssids)
+    Component.onCompleted: {
+        order.follow(ssids)
+        InstallerWifi.forgetFailure()
+    }
 
     KeyOrder { id: order }
 
@@ -164,19 +168,18 @@ InstallStep {
                                             onClicked: InstallerWifi.joining === "" ? page.join(passwordField.text) : InstallerWifi.cancelJoin()
                                         }
                                     }
-                                    Txt {
-                                        width: parent.width
-                                        visible: InstallerWifi.failed !== ""
-                                        role: "danger"
-                                        wrapMode: Text.Wrap
-                                        text: InstallerWords.wifi[InstallerWifi.failed] ?? InstallerWords.wifi.join_failed
-                                    }
+                                    WifiFailure { width: parent.width }
                                 }
                             ]
                         }
                     }
                 }
             }
+        }
+        WifiFailure {
+            objectName: "installer.wifi.failure"
+            width: parent.width
+            visible: InstallerWifi.failed !== "" && page.asking === ""
         }
         Txt {
             width: parent.width

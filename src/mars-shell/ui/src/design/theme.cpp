@@ -6,6 +6,7 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <optional>
+#include <utility>
 
 #include "core/client.h"
 #include "design/oklab.h"
@@ -154,19 +155,19 @@ void Theme::reload()
 void Theme::show(const QHash<QString, QColor> &colors, bool dark)
 {
     m_dark = dark;
+    const bool first = !std::exchange(m_loaded, true);
     if (colors == (m_blendTimer.isActive() ? m_blendTo : m_colors))
         return;
+    if (first) {
+        m_colors = colors;
+        Q_EMIT changed();
+        return;
+    }
     blendTo(colors);
 }
 
 void Theme::blendTo(const QHash<QString, QColor> &target)
 {
-    if (!m_loaded) {
-        m_loaded = true;
-        m_colors = target;
-        Q_EMIT changed();
-        return;
-    }
     m_blendFrom = m_colors;
     m_blendTo = target;
     m_blendDone = 0;

@@ -14,7 +14,7 @@ Item {
     readonly property bool packed: browser.inArchive
     readonly property bool editing: !packed || browser.archiveWritable
     readonly property var keys: ({
-        goIn: ["Ctrl", "↓"], enter: ["Enter"], newWindow: ["Ctrl", "Enter"], preview: ["Space"],
+        enter: ["Enter"], newWindow: ["Ctrl", "Enter"], preview: ["Space"],
         cut: ["Ctrl", "X"], copy: ["Ctrl", "C"], copyPath: ["Ctrl", "Shift", "C"], paste: ["Ctrl", "V"],
         rename: ["F2"], newFolder: ["Ctrl", "Shift", "N"], trash: ["Delete"], deleteForever: ["Shift", "Delete"],
         properties: ["Alt", "Enter"], hidden: ["Ctrl", "Shift", "."], previewPane: ["Ctrl", "P"], jump: ["Ctrl", "L"]
@@ -70,7 +70,7 @@ Item {
         const folder = file.kind === "folder"
         const out = []
         if (folder)
-            out.push([keyed("Open", "goIn"), () => browser.goTo(file.path)])
+            out.push([keyed("Open", "enter"), () => browser.goTo(file.path)])
         else if (file.matches)
             out.push([keyed(browser.placesMode === "save" ? "Replace this file" : "Choose", "enter"), () => browser.activated(file.path)])
         if (folder && browser.mode === "folder")

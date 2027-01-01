@@ -162,7 +162,7 @@ Item {
             transformOrigin: Item.TopLeft
             scale: bar.cover.width / bar.card
             radius: bar.lerp(bar.pillArt / 2, bar.cardCorner, bar.opened) / scale
-            source: (bar.now.art ?? "") !== "" ? "file://" + bar.now.art : ""
+            source: Tokens.fileUrl(bar.now.art)
         }
 
         NowBarFace {

@@ -14,6 +14,8 @@ Item {
     readonly property real overgrow: 1.15
     readonly property real tickWidth: 2
     readonly property real unseen: 0.001
+    readonly property real lightAccentFrom: 0.6
+    readonly property color markColor: Theme.accent.hslLightness > lightAccentFrom ? "black" : "white"
     readonly property list<point> tickPoints: [Qt.point(0.28, 0.52), Qt.point(0.44, 0.67), Qt.point(0.73, 0.36)]
     readonly property list<point> dashPoints: [Qt.point(0.3, 0.5), Qt.point(0.5, 0.5), Qt.point(0.7, 0.5)]
 
@@ -45,6 +47,7 @@ Item {
     onChosenChanged: showState()
     onPartlyChanged: showState()
     onSideChanged: mark.requestPaint()
+    onMarkColorChanged: mark.requestPaint()
     Component.onCompleted: {
         dash.jump(partly ? 1 : 0)
         jumpTo(chosen || partly)
@@ -88,9 +91,8 @@ Item {
         onPaint: {
             const c = getContext("2d")
             c.reset()
-            const light = Theme.accent.hslLightness > 0.6
             c.globalAlpha = Tokens.unit(fill.value)
-            c.strokeStyle = light ? "black" : "white"
+            c.strokeStyle = check.markColor
             c.lineWidth = check.tickWidth
             c.lineCap = "round"
             c.lineJoin = "round"

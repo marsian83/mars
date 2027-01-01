@@ -49,7 +49,7 @@ Item {
         visible: cellItem.sticker
         anchors.fill: parent
         anchors.margins: cellItem.stickerInset
-        source: cellItem.stickerPath !== "" ? "file://" + cellItem.stickerPath : ""
+        source: Shell.fileUrl(cellItem.stickerPath)
         sourceSize: Qt.size(Math.ceil(width * Shell.devicePixelRatio(cellItem)), Math.ceil(height * Shell.devicePixelRatio(cellItem)))
         fillMode: Image.PreserveAspectFit
         asynchronous: true

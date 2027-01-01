@@ -349,6 +349,12 @@ void VideoStream::playAgain(quint64 generation)
                             GstSeekFlags(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT), 0);
 }
 
+void VideoStream::sawFrame(quint64 generation, QSize size)
+{
+    if (generation == m_generation)
+        Q_EMIT frameArrived(size);
+}
+
 void VideoStream::sawCode(quint64 generation, const QString &text)
 {
     if (generation != m_generation)
@@ -381,8 +387,12 @@ void VideoStream::keep(GstSample *sample)
         m_newest = sample;
         tell = !std::exchange(m_told, true);
     }
-    if (tell)
-        Q_EMIT frameArrived(QSize(width, height));
+    if (!tell)
+        return;
+    const quint64 generation = m_generation;
+    QMetaObject::invokeMethod(
+        this, [this, generation, size = QSize(width, height)] { sawFrame(generation, size); },
+        Qt::QueuedConnection);
 }
 
 GstFlowReturn VideoStream::sampleReady(GstAppSink *sink, gpointer self)

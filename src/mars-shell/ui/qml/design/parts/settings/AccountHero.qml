@@ -7,6 +7,7 @@ Item {
     property string name
     property string about
     property string picture
+    property int pictureRound: 0
     property bool choosing: false
     property bool renaming: false
     property real editInset: 0
@@ -48,6 +49,7 @@ Item {
             size: hero.pictureSize
             name: hero.name
             picture: hero.picture
+            pictureRound: hero.pictureRound
         }
         RoundedBox {
             anchors.fill: parent

@@ -83,6 +83,7 @@ private:
     int m_columns = 0;
     int m_lines = 0;
     QList<QList<Run>> m_rows;
+    int m_wheelRest = 0;
     int m_cursorX = 0;
     int m_cursorY = 0;
     bool m_cursorShown = true;

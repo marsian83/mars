@@ -85,7 +85,7 @@ Item {
         Image {
             id: frozen
             anchors.fill: parent
-            source: canvas.lens.shotPath === "" ? "" : "file://" + canvas.lens.shotPath
+            source: Shell.fileUrl(canvas.lens.shotPath)
             asynchronous: true
             cache: false
             smooth: true

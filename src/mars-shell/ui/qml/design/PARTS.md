@@ -323,6 +323,10 @@ Pointer demos copy their plugin: `grow` (0 to 1 of `Tokens.demoShakeMost`, mars-
   `ScrollBox` with `maxHeight: bodyMost`, the height left in the window beside the title and the
   buttons (`cardMost` is the same for the width). Both read the window's size, not the dialog's,
   which is 0 until the first open moves it into the window.
+- `RequestDialog` is the `WindowDialog` of a Settings page that sends one request (a new password, a
+  port, a printer's address). A failure shows in its own line, since the page's banner sits behind the
+  scrim; one that comes after it closed goes in the banner, until the next try. `canceled` shows
+  nothing. It empties its fields (`onEmptied`) once it is gone, so nothing blanks while it fades.
 - `InfoMark` is the ⓘ beside a row's title (`titleTrail`): after `explainerHoverMs` of hover or
   on keyboard focus it opens the explainer under it, a `TipWindow` (input passes through, so
   nothing in it can be pressed) with `heading`, `text` and an optional `demo`, loaded only while

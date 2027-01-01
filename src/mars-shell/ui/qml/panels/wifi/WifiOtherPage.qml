@@ -20,6 +20,7 @@ Page {
         hiddenPass.clear()
         message = note
         failed = false
+        wpsError = ""
     }
     function focusName(): void { hiddenName.focusField() }
     function join(): void {
@@ -53,7 +54,8 @@ Page {
         Core.call("wifi.wps", { on: true }, (ok, r) => {
             page.wpsOn = false
             if (ok) {
-                page.pages.home()
+                if (page.pages.current === "other")
+                    page.pages.home()
                 return
             }
             Core.logged("wifi: wps")(ok, r)

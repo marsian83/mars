@@ -51,6 +51,7 @@ private:
     };
     static constexpr int kBuffers = 3;
 
+    static bool isFree(const Buffer &buffer);
     bool allocate(Buffer &buffer);
     void destroy(Buffer &buffer);
     void retireBuffers();

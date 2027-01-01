@@ -69,6 +69,7 @@ private:
     explicit WebDesktop(QObject *parent = nullptr);
     void resized();
     QQuickItem *appAt(QPointF at) const;
+    void activateTopOfShownWorkspace();
     void stopSliding();
     void focusMoved();
 

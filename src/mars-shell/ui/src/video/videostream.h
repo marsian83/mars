@@ -62,6 +62,7 @@ private:
     void failed(quint64 generation, const QString &why);
     void playAgain(quint64 generation);
     void keep(GstSample *sample);
+    void sawFrame(quint64 generation, QSize size);
     void sawCode(quint64 generation, const QString &text);
     QByteArray pipelineFrom(const QByteArray &source, bool paced) const;
     static QString codeIn(GstMessage *message);

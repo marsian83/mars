@@ -15,6 +15,6 @@ PickRow {
     below: RoundImage {
         natural: true
         fillMode: Image.Stretch
-        source: entry.row.thumb ? "file://" + entry.row.thumb : ""
+        source: Tokens.fileUrl(entry.row.thumb)
     }
 }

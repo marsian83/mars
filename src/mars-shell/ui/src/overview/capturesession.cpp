@@ -1,5 +1,6 @@
 #include "capturesession.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <drm_fourcc.h>
 #include <gbm.h>
@@ -113,9 +114,15 @@ CaptureSession::~CaptureSession()
     ext_image_capture_source_v1_destroy(m_source);
 }
 
+bool CaptureSession::isFree(const Buffer &buffer)
+{
+    return buffer.id && !buffer.lent;
+}
+
 std::optional<CaptureSession::Clock::time_point> CaptureSession::dueAt() const
 {
-    if (m_gone || m_frame || !m_ready || (!m_interval && m_shotTaken))
+    if (m_gone || m_frame || !m_ready || (!m_interval && m_shotTaken) ||
+        std::ranges::none_of(m_buffers, isFree))
         return std::nullopt;
     if (!m_lastReady || !m_interval)
         return Clock::time_point{};
@@ -127,16 +134,10 @@ void CaptureSession::captureIfDue()
     const auto due = dueAt();
     if (!due || Clock::now() < *due)
         return;
-    Buffer *free = nullptr;
-    for (Buffer &buffer : m_buffers)
-        if (buffer.id && !buffer.lent)
-            free = &buffer;
-    if (!free)
-        return;
-    m_capturing = free;
+    m_capturing = &*std::ranges::find_if(m_buffers, isFree);
     m_frame = ext_image_copy_capture_session_v1_create_frame(m_session);
     ext_image_copy_capture_frame_v1_add_listener(m_frame, &kFrameListener, this);
-    ext_image_copy_capture_frame_v1_attach_buffer(m_frame, free->wl);
+    ext_image_copy_capture_frame_v1_attach_buffer(m_frame, m_capturing->wl);
     ext_image_copy_capture_frame_v1_damage_buffer(m_frame, 0, 0, int(m_width), int(m_height));
     ext_image_copy_capture_frame_v1_capture(m_frame);
 }

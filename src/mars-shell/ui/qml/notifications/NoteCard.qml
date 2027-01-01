@@ -72,7 +72,7 @@ Swipe {
                     visible: !!card.note && !!card.note.picture && status !== Image.Error
                     width: 40
                     height: 40
-                    source: card.note && card.note.picture ? "file://" + card.note.picture : ""
+                    source: Tokens.fileUrl(card.note?.picture)
                 }
                 AppIcon {
                     id: appIcon

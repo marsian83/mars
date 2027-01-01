@@ -12,7 +12,7 @@ Glass {
     readonly property bool hasTrack: (now.title ?? "") !== ""
     readonly property bool playing: now.status === "Playing"
     readonly property bool hidden: now.hidden === true
-    readonly property string cover: (now.art ?? "") !== "" ? "file://" + now.art : ""
+    readonly property url cover: Tokens.fileUrl(now.art)
     readonly property bool hasLyrics: ["plain", "synced", "words"].includes(lyrics.state)
     readonly property bool lyricsShown: hasLyrics && !hidden && lyricsWanted
     property bool lyricsWanted: prefs.data["media.lyrics_open"] === true

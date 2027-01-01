@@ -57,7 +57,7 @@ Column {
                     required property string modelData
                     width: card.picture
                     height: card.picture
-                    source: card.pictures[image.modelData] ? "file://" + card.pictures[image.modelData] : ""
+                    source: Tokens.fileUrl(card.pictures[image.modelData])
                     sourceSize.width: card.picture
                     sourceSize.height: card.picture
                     fillMode: Image.PreserveAspectFit

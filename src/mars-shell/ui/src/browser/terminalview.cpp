@@ -33,6 +33,7 @@ enum Flag {
 };
 
 constexpr int kRgb = 0x1000000;
+constexpr int kWheelPerLine = 40;
 
 const char *keyName(int key)
 {
@@ -388,7 +389,7 @@ void TerminalView::keyPressEvent(QKeyEvent *event)
     EM_ASM(
         {
             globalThis.marsTerm &&globalThis.marsTerm.key($0, UTF8ToString($1), $2,
-                                                          UTF8ToString($3, $4));
+                                                          UTF8ToString($3, $4, true));
         },
         m_id, name, bits, text.constData(), int(text.size()));
     event->accept();
@@ -396,7 +397,9 @@ void TerminalView::keyPressEvent(QKeyEvent *event)
 
 void TerminalView::wheelEvent(QWheelEvent *event)
 {
-    const int steps = -event->angleDelta().y() / 40;
+    m_wheelRest -= event->angleDelta().y();
+    const int steps = m_wheelRest / kWheelPerLine;
+    m_wheelRest %= kWheelPerLine;
     if (steps != 0)
         EM_ASM({ globalThis.marsTerm &&globalThis.marsTerm.wheel($0, $1); }, m_id, steps);
     event->accept();

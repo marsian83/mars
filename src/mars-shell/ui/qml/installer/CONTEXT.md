@@ -144,8 +144,9 @@ What decides each screen:
   then says so.
 - **wifi** scans only while the page is open (again 10 s after each scan ends). Picking a secured
   network opens its password field under it; Enter joins, Stop cancels a join, and the field
-  empties when the join ends. A join gives up after 40 s. The answer says only whether to copy
-  the network the machine is on; the engine reads which one itself (`wifi_ssid`).
+  empties when the join ends. A failure shows under the list: an open network has no field to show
+  it beside. A join gives up after 40 s. The answer says only whether to copy the network the
+  machine is on; the engine reads which one itself (`wifi_ssid`).
 - **copilot** listens for the key itself: evdev code 193 (`KEY_F23`, the key's last code) read
   from the event's scan code, never Qt's key, because xkeyboard-config maps F23 to
   `XF86TouchpadOff`. The record is the modifiers that arrived within `installerCopilotBurstMs`

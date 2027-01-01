@@ -5,6 +5,7 @@ Item {
     id: avatar
     property string name
     property string picture
+    property int pictureRound: 0
     property int size: 36
     property color ink: Theme.fg
     property string mark
@@ -45,7 +46,7 @@ Item {
         anchors.fill: parent
         radius: width / 2
         visible: avatar.picture !== ""
-        source: avatar.picture !== "" ? "file://" + avatar.picture : ""
+        source: avatar.picture !== "" && avatar.pictureRound > 0 ? `${Shell.fileUrl(avatar.picture)}?${avatar.pictureRound}` : Shell.fileUrl(avatar.picture)
     }
     AvailabilityMark {
         kind: avatar.mark

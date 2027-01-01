@@ -9,5 +9,5 @@ RoundImage {
     implicitWidth: size
     implicitHeight: size
     radius: Math.round(size * cornerShare)
-    source: picture !== "" ? "file://" + picture : ""
+    source: Shell.fileUrl(picture)
 }

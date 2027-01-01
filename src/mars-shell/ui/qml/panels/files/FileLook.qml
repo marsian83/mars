@@ -89,7 +89,7 @@ QtObject {
     }
     function openLink(link: string): void {
         const folder = source.slice(0, source.lastIndexOf("/") + 1)
-        const target = /^[a-z][a-z0-9+.-]*:/i.test(link) ? link : "file://" + folder + link
+        const target = /^[a-z][a-z0-9+.-]*:/i.test(link) ? link : Shell.fileUrl(folder) + link
         Launch.call("spawn.open", { uri: target }, Core.logged("files: open a link"))
     }
     function readPage(asked: string, from: string): void {

@@ -79,7 +79,7 @@ Item {
         }
         Txt {
             anchors.verticalCenter: parent.verticalCenter
-            text: Qt.formatTime(new Date(), "hh:mm")
+            text: Format.barClock(Clock.minute)
             num: true
             size: bar.height - 2 * bar.margin
             color: Theme.alpha(Theme.fg, Tokens.secondaryAlpha)

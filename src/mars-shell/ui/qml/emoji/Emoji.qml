@@ -138,7 +138,7 @@ Popover {
 
     function reply(what: string): var { return Core.logged(`emoji: ${what}`) }
     function choose(add: bool, copy: bool): void {
-        if (!flat.length)
+        if (!isOpen || !flat.length)
             return
         const c = flat[sel]
         if (tab === "kitchen" && base === "") {
@@ -164,7 +164,10 @@ Popover {
             if (it.kind === "emoji")
                 Core.call("emoji.use", { glyph: it.key }, reply("use"))
         const text = items.map(it => it.text).join("")
-        afterClose = () => Core.call(copy ? "emoji.copy" : "emoji.type", { text: text }, reply(copy ? "copy" : "type"))
+        if (copy)
+            afterClose = () => Core.call("emoji.copy", { text: text }, reply("copy"))
+        else
+            typedAfterClose += text
         close()
     }
     function answerAsk(c: var): void {
@@ -177,16 +180,24 @@ Popover {
         close()
     }
     property var afterClose: null
-    onGone: {
-        const then = afterClose
-        afterClose = null
+    property string typedAfterClose: ""
+    function startOver(): void {
         tray = []
         stripFor = -1
         base = ""
         tab = "all"
         query = ""
         search.text = ""
+    }
+    onGone: {
+        const then = afterClose
+        const typed = typedAfterClose
+        afterClose = null
+        typedAfterClose = ""
+        startOver()
         Qt.callLater(() => gc())
+        if (typed !== "")
+            Core.call("emoji.type", { text: typed }, reply("type"))
         if (then)
             then()
     }
@@ -201,7 +212,7 @@ Popover {
         stripPos = Math.max(0, tones.indexOf(c.text) + 1)
     }
     function pickTone(add: bool, copy: bool): void {
-        if (stripFor < 0)
+        if (!isOpen || stripFor < 0)
             return
         const c = flat[stripFor]
         Core.call("emoji.tone", { glyph: c.key, tone: stripPos }, reply("tone"))
@@ -219,9 +230,7 @@ Popover {
     onOpening: beginOpen()
 
     function beginOpen(): void {
-        tab = "all"
-        query = ""
-        base = ""
+        startOver()
         ask()
         moveTo(Math.round((width - cardWidth) / 2), Math.round((height - cardHeight) / 3))
         presence.originPx = Qt.point(cardWidth / 2, 0)

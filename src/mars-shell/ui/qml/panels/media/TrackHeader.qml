@@ -5,7 +5,7 @@ Row {
     id: header
 
     required property var now
-    required property string cover
+    required property url cover
     required property bool playing
     required property bool moving
     readonly property string subtitle: now.subtitle ?? ""

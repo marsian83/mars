@@ -394,6 +394,7 @@ void InstallerWifi::join(const QString &ssid, const QString &password)
     if (network.isEmpty())
         return setJoin({}, u"not_found"_s);
     m_agent.offer(network, password);
+    m_gavePassword = !password.isEmpty();
     setJoin(ssid, {});
     m_joinCall =
         callIwd(iwdCall(network, kNetwork, u"Connect"_s), kJoinLimit, &InstallerWifi::onJoined);
@@ -417,16 +418,16 @@ void InstallerWifi::onJoined(const QDBusMessage &reply)
         return endJoin({});
     if (QDBusError(reply).type() == QDBusError::NoReply)
         leaveNetwork();
-    endJoin(failureOf(reply.errorName()));
+    endJoin(failureOf(reply.errorName(), m_gavePassword));
 }
 
-QString InstallerWifi::failureOf(const QString &error)
+QString InstallerWifi::failureOf(const QString &error, bool gavePassword)
 {
     if (error == kNotFound)
         return u"not_found"_s;
     if (std::ranges::find(kBusy, error) != kBusy.end())
         return u"busy"_s;
-    return u"join_failed"_s;
+    return gavePassword ? u"join_failed"_s : u"open_failed"_s;
 }
 
 void InstallerWifi::forgetFailure()

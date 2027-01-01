@@ -41,7 +41,7 @@ Item {
         radius: shotPicture.radius
         opacity: arrival.value
         sourceSize: Qt.size(0, Math.ceil(Tokens.storeShotDecodeHeight * Shell.devicePixelRatio(shotPicture)))
-        source: shotPicture.path !== "" ? "file://" + shotPicture.path : ""
+        source: Shell.fileUrl(shotPicture.path)
         onStatusChanged: shotPicture.follow(picture.status)
     }
 

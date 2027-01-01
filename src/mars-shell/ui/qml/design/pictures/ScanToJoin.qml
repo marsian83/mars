@@ -23,6 +23,7 @@ Column {
         id: tile
         anchors.horizontalCenter: parent.horizontalCenter
         rows: join.rows
+        clickable: true
         onClicked: join.tapped(tile)
     }
     Footer { horizontalAlignment: Text.AlignHCenter; topPadding: Tokens.qrCaptionGap; text: "Scan to join" }

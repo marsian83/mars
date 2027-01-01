@@ -19,7 +19,8 @@ Column {
             browser.run("drives.mount", { id: drive.id }, reply => drives.browser.goTo(reply.path))
     }
     function eject(drive: var): void {
-        const [verb, args] = drive.kind === "network" ? ["drives.disconnect", { path: drive.path }]
+        const share = drive.kind === "network" || drive.kind === "phone"
+        const [verb, args] = share ? ["drives.disconnect", { path: drive.path }]
                            : [drive.can.eject ? "drives.eject" : "drives.unmount", { id: drive.id }]
         mark(drive.id, true)
         browser.notice = ""

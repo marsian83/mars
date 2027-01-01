@@ -8,6 +8,7 @@ RoundedBox {
     property bool paper: false
     property int target: 160
     property int box: 0
+    property bool clickable: false
     property string over
     property string overGlyph
     readonly property int quiet: Math.max(Tokens.qrPad * times, Tokens.qrQuietModules * code.cell)
@@ -55,6 +56,6 @@ RoundedBox {
             text: tile.over
         }
     }
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
-    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: tile.clicked() }
+    HoverHandler { enabled: tile.clickable; cursorShape: Qt.PointingHandCursor }
+    TapHandler { enabled: tile.clickable; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: tile.clicked() }
 }

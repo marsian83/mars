@@ -39,7 +39,7 @@ Window {
         Image {
             anchors.fill: parent
             visible: source.toString() !== ""
-            source: installer.theme?.wallpaper ? "file://" + installer.theme.wallpaper : ""
+            source: Tokens.fileUrl(installer.theme?.wallpaper)
             sourceSize: Qt.size(app.width, app.height)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
