@@ -57,6 +57,7 @@ every error message.
 | `mars_hypr/motion.hpp` | `addReducedMotion(handle, "plugin:mars_<name>:reduced_motion")` in init and `reducedMotion()`: Reduce motion for a plugin. Off by default, set by `hypr/motion.lua`, which may change it in the middle of a movement |
 | `mars_hypr/icon_rect.hpp` | `iconRectOf("x,y,w,h")`: a dock icon's rect as core writes it for a plugin (`IconRect`'s `Display`, `core/daemon/src/util/icon_rect.rs`); mars-float's `targets`, mars-hyprskeleton's `from` |
 | `mars_hypr/float_place.hpp` | where mars-float puts a new window of an app (`preferredBox`: remembered place from `float-places`, else the middle; `arrivalBox`: cascaded off the app's newest window (off the preferred place where that one is filled), then stepped until it hides none of `showingParts`, the parts of the workspace's windows that can be seen) and the file's path and line format; mars-hyprskeleton draws its floating card from the same rule |
+| `mars_hypr/open_place.hpp` | `SOpenPlace` (`KIND x,y,w,h WORKSPACE`): where something let go is to open, a part, the whole screen (`whole`) or around a point (`here`), written by mars-float's `aimed`, passed on unread by core, read by mars-hyprskeleton's `reserve` and mars-float's `put`; and the tag `mars-opens-in:` by which the one tells the other what a window opens into |
 | `mars_hypr/outer_gaps.hpp` | `outerGaps(ws)`: the gap between windows and the edge of the usable area on that workspace; mars-fling2snap's stops, `top_in_reach.hpp` |
 | `mars_hypr/top_in_reach.hpp` | `topInReach(outer, ws)`: where a window or card let go by hand with its top behind the bar or the dock goes; mars-float, and mars-hyprskeleton for a card mars-float's window will take over |
 | `mars_hypr/above_windows.hpp` | `aboveWindowsAt(pos)`: whether the lock screen, captured input or a layer above the windows (`coveredByLayer`) has the pointer there; mars-float's window buttons, mars-hyprskeleton's floating cards |
@@ -134,6 +135,9 @@ Neither calls into the other. All of it, for when one of them changes:
   (`float_place.hpp`), and mars-float leaves its place alone. Both keep its top in reach (`top_in_reach.hpp`), so the window stays where the card was.
 - A window whose card was minimized gets Hyprland's own `window.minimize` event as it opens, which
   mars-float answers as it does a taskbar's request.
+- The place an app was let go over out of the dock is a line of text from mars-float (`open_place.hpp`), which
+  core hands to mars-hyprskeleton's `reserve()`. The window then opens with the tag `mars-opens-in:`
+  (same file), and mars-float gives it that half or quarter.
 - A window in a half or a quarter carries the tag `HALF_TAG` (`float_place.hpp`). A new window of its app
   steps from where the app's windows go, not from the half, card and window alike. mars-fling2snap
   reads it too: a drag that ends in a half is not a throw.

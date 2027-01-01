@@ -50,6 +50,14 @@ void toggleFill(const SP<SCard>& card, Fullscreen::eFullscreenMode mode) {
     tellMoved(*card);
 }
 
+void openFilled(SCard& c) {
+    const auto MODE = Fullscreen::FSMODE_MAXIMIZED;
+    if (const auto BOX = filledBox(c, MODE)) {
+        c.fill = SFill{.mode = MODE, .before = c.box};
+        c.box  = *BOX;
+    }
+}
+
 void refill(SCard& c) {
     const auto BOX = filledBox(c, c.fill->mode);
     if (!BOX || *BOX == c.box)

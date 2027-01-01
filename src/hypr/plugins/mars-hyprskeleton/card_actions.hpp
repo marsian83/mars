@@ -6,6 +6,7 @@ namespace mars_hyprskeleton {
 
 void closeCard(const SP<SCard>& card);
 void toggleFill(const SP<SCard>& card, Fullscreen::eFullscreenMode mode);
+void openFilled(SCard& c);
 void refill(SCard& c);
 bool canMinimize(const SCard& c);
 bool minimizeCard(const SP<SCard>& card);

@@ -9,6 +9,12 @@ struct SFill {
     CBox                        before;
 };
 
+// Started by dragging it out of the dock to a half or a quarter.
+struct SInPart {
+    std::string name;
+    Vector2D    usual;
+};
+
 struct SCard {
     std::string                  token;
     PHLWORKSPACEREF              workspace;
@@ -30,6 +36,8 @@ struct SCard {
     bool                         sizedByHand = false;
     bool                         handedOver = false;
     std::optional<SFill>         fill;
+    std::optional<SInPart>       part;
+    std::optional<Vector2D>      letGoAt; // out of the dock in the open: the window opens around it
     bool                         minimized = false;
     std::optional<CBox>          icon;
     std::string                  letter;
@@ -54,6 +62,10 @@ void damageCard(const SCard& c);
 
 inline bool placedByHand(const SCard& c) {
     return c.movedByHand || c.sizedByHand;
+}
+
+inline bool opensInPart(const SCard& c) {
+    return c.part && !placedByHand(c);
 }
 
 inline bool standing(const SCard& c) {

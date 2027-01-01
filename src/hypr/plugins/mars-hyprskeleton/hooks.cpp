@@ -91,7 +91,7 @@ void askForCardSize(Desktop::View::CWindow& w) {
         const auto CARD = r.card.lock();
         if (!r.floating || !CARD || !launchedBy(r, facts))
             continue;
-        if (CARD->sizedByHand)
+        if (CARD->sizedByHand || opensInPart(*CARD))
             w.backend().configure(CBox{{}, windowSizeFrom(*CARD, w)}, w.m_monitor.lock());
         return;
     }

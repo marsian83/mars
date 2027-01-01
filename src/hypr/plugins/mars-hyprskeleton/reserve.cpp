@@ -163,11 +163,9 @@ const SReservation* reservationOf(const PHLWINDOW& w) {
     return IT == g_reservations.end() ? nullptr : &*IT;
 }
 
-PHLWORKSPACE workspaceNamed(const std::string& name) {
-    if (!name.empty()) {
-        const auto TARGET = State::Workspace::resolver()->getWorkspaceTargetFromString(name);
-        return TARGET.valid() ? State::Workspace::state()->find(TARGET) : nullptr;
-    }
+PHLWORKSPACE workspaceOrFront(const std::string& name) {
+    if (!name.empty())
+        return mars_hypr::workspaceNamed(name);
     const auto MON = Desktop::focusState()->monitor();
     if (!MON)
         return nullptr;
@@ -182,8 +180,34 @@ std::vector<CBox> floatingCards(const PHLWORKSPACE& ws, const SP<SCard>& except)
     return boxes;
 }
 
+// An app let go over another screen opens there, with the keyboard.
+void lookAt(const std::string& workspace) {
+    const auto WS  = workspaceOrFront(workspace);
+    const auto MON = WS && WS->visible() ? WS->m_monitor.lock() : nullptr;
+    if (MON && MON != Desktop::focusState()->monitor())
+        Desktop::focusState()->rawMonitorFocus(MON);
+}
+
+CBox boxAround(const Vector2D& point, const Vector2D& size, const PHLWORKSPACE& ws) {
+    return mars_hypr::float_place::clampInto(CBox{(point - size / 2).round(), size}, ws->space()->workArea(true));
+}
+
+// Where the app was let go out of the dock, on the card that will hold it.
+void openWhereLetGo(SCard& c, const mars_hypr::SOpenPlace& place) {
+    if (place.kind == mars_hypr::OPEN_WHOLE)
+        openFilled(c);
+    else if (place.kind == mars_hypr::OPEN_HERE) {
+        c.letGoAt     = place.box.pos();
+        c.box         = boxAround(*c.letGoAt, c.box.size(), c.workspace.lock());
+        c.movedByHand = true;
+    } else {
+        c.part = SInPart{.name = place.kind, .usual = c.box.size()};
+        c.box  = place.box;
+    }
+}
+
 std::expected<SPlace, std::string> placeFor(const SLaunch& launch) {
-    const auto WS = workspaceNamed(launch.workspace);
+    const auto WS = workspaceOrFront(launch.workspace);
     if (!WS || !WS->m_monitor)
         return std::unexpected("no such workspace");
     if (!WS->space())
@@ -223,7 +247,7 @@ void show(const std::string& token, const SPlace& place, bool delayed) {
     card->appClass     = LAUNCH.appClass;
     card->iconScale    = WS->m_monitor->m_scale;
     card->iconPixels   = rasterIcon(LAUNCH.icon, card->iconScale);
-    card->icon         = LAUNCH.from;
+    card->icon         = LAUNCH.place.empty() ? LAUNCH.from : std::nullopt;
     card->letter       = card->iconPixels ? "" : firstLetter(LAUNCH.name);
     if (!card->mars && !LAUNCH.caption.empty()) {
         card->caption   = LAUNCH.caption;
@@ -244,11 +268,13 @@ void show(const std::string& token, const SPlace& place, bool delayed) {
     if (place.plan.floating) {
         card->floating = true;
         card->box      = place.floatBox;
+        if (const auto LET_GO_AT = mars_hypr::openPlaceOf(LAUNCH.place))
+            openWhereLetGo(*card, *LET_GO_AT);
         r->floating    = place.plan;
         r->floatArea   = WS->space()->workArea(true);
         setHooks(true, true);
         refreshPointerSoon();
-        post(std::format("reserved,{},{},floating", token, boxText(place.floatBox)));
+        post(std::format("reserved,{},{},floating", token, boxText(card->box)));
     } else {
         r->floating.reset();
         setHooks(true, true);
@@ -299,7 +325,7 @@ void checkLandings() {
         if (!W || !W->mapped())
             continue;
         const auto GOAL = W->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
-        if (c->floating && !Fullscreen::controller()->isFullscreen(W))
+        if (c->floating && !c->part && !Fullscreen::controller()->isFullscreen(W))
             rememberSize(c->appClass, GOAL.size());
         if (c->handedOver)
             continue;
@@ -330,12 +356,6 @@ PHLWINDOW windowOf(const Desktop::Rule::CWindowRuleApplicator* rules) {
     return nullptr;
 }
 
-std::string ruleName(const PHLWORKSPACE& ws) {
-    if (ws->type() == Workspace::eWorkspaceType::SPECIAL || ws->numberedID())
-        return ws->addressableName();
-    return "name:" + ws->addressableName();
-}
-
 void sendHome(Desktop::Rule::CWindowRuleApplicator* rules) {
     if (!rules->static_.workspace.empty() || !rules->static_.monitor.empty())
         return;
@@ -354,7 +374,7 @@ void sendHome(Desktop::Rule::CWindowRuleApplicator* rules) {
             home = r.home;
     }
     if (home)
-        rules->static_.workspace = ruleName(home) + " silent";
+        rules->static_.workspace = mars_hypr::ruleNameOf(home) + " silent";
 }
 
 void onOpenEarly(PHLWINDOW w) {
@@ -394,6 +414,8 @@ void onOpenEarly(PHLWINDOW w) {
             });
             if (CARD->floating && placedByHand(*CARD) && !inHand(CARD))
                 w->m_ruleApplicator->m_tagKeeper.applyTag("+" + PLACED_BY_HAND_TAG);
+            if (CARD->floating && opensInPart(*CARD) && !inHand(CARD))
+                w->m_ruleApplicator->m_tagKeeper.applyTag("+" + opensInTag(*CARD));
             CARD->claimed = true;
             CARD->handoff = w;
             if (CARD->floating)
@@ -426,6 +448,11 @@ bool keepOnScreen(SCard& c, const CBox& area) {
     return true;
 }
 
+CBox sameShareOf(const CBox& area, const CBox& was, const CBox& box) {
+    const Vector2D GROWN = area.size() / was.size();
+    return CBox{area.pos() + (box.pos() - was.pos()) * GROWN, box.size() * GROWN}.round();
+}
+
 void refreshFloating() {
     bool lost = false;
     for (auto& r : g_reservations) {
@@ -436,7 +463,16 @@ void refreshFloating() {
         const auto AREA = WS->space()->workArea(true);
         if (AREA == r.floatArea)
             continue;
-        r.floatArea = AREA;
+        const auto WAS = std::exchange(r.floatArea, AREA);
+        if (opensInPart(*CARD) && !WAS.empty()) {
+            const auto BOX = sameShareOf(AREA, WAS, boxToOpenIn(*CARD));
+            if (!CARD->fill) {
+                slideAsWindow(*CARD, BOX);
+                tellMoved(*CARD);
+                continue;
+            }
+            CARD->fill->before = BOX;
+        }
         if (CARD->fill) {
             refill(*CARD);
             continue;

@@ -101,6 +101,7 @@ void followScreen(SCard& c) {
 void dragFloating(SCard& c, const Vector2D& by) {
     if (by == Vector2D{} && c.box == g_grip->grabbed)
         return;
+    c.letGoAt.reset();
     if (g_grip->mode == MBIND_MOVE) {
         placeCard(c, movedBox(g_grip->grabbed, by));
         c.movedByHand = true;
@@ -158,9 +159,9 @@ void onGripMotion(Event::SCallbackInfo& info) {
 }
 
 void pickUpAsDrawn(SCard& c, const CBox& drawn, const Vector2D& pos) {
-    if (!c.fill && (drawn == c.box || !drawn.containsPoint(pos)))
+    if (!c.fill && !opensInPart(c) && (drawn == c.box || !drawn.containsPoint(pos)))
         return;
-    const auto SIZE    = boxToOpenIn(c).size();
+    const auto SIZE    = opensInPart(c) ? c.part->usual : boxToOpenIn(c).size();
     const auto HELD_AT = ((pos - drawn.pos()) / drawn.size()).clamp(Vector2D{0, 0}, Vector2D{1, 1});
     c.fill.reset();
     moveCard(c, CBox{(pos - HELD_AT * SIZE).round(), SIZE});
@@ -235,6 +236,10 @@ void forgetGrip() {
     g_gripTidy.reset();
 }
 
+std::string opensInTag(const SCard& c) {
+    return mars_hypr::opensInTag({.name = c.part->name, .usual = c.part->usual - Vector2D{2, 2} * borderSize()});
+}
+
 Vector2D windowSizeFrom(const SCard& card, Desktop::View::CWindow& w) {
     return boxToOpenIn(card).copy().expand(-borderSize()).size().clamp(w.minSize().value_or(Vector2D{MIN_WINDOW_SIZE, MIN_WINDOW_SIZE}), w.maxSize().value_or(Math::VECTOR2D_MAX));
 }
@@ -246,6 +251,8 @@ CBox boxWithBorder(const PHLWINDOW& w) {
 CBox windowBoxFrom(const SCard& c, const PHLWINDOW& w, bool carried) {
     const CBox INNER = boxToOpenIn(c).copy().expand(-borderSize());
     const auto SIZE  = c.sizedByHand ? windowSizeFrom(c, *w) : w->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL).size();
+    if (!carried && c.letGoAt && w->m_workspace)
+        return boxAround(*c.letGoAt, SIZE + Vector2D{2, 2} * borderSize(), w->m_workspace).expand(-borderSize());
     if (!carried)
         return {INNER.pos(), SIZE};
     const auto POS     = g_pInputManager->getMouseCoordsInternal();
@@ -269,6 +276,8 @@ void openAsLeft(const PHLWINDOW& w) {
     if (GRIP)
         letCardGo();
     w->m_ruleApplicator->m_tagKeeper.applyTag("-" + PLACED_BY_HAND_TAG);
+    if (CARD->part)
+        w->m_ruleApplicator->m_tagKeeper.applyTag("-" + opensInTag(*CARD));
     const auto TARGET = w->layoutTarget();
     if (!TARGET || !TARGET->space() || Fullscreen::controller()->isFullscreen(w))
         return;

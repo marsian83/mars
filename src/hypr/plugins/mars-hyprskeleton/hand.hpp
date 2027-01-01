@@ -2,6 +2,7 @@
 // A card held by the person's own window move or resize bind, and the window that opens under that hand.
 #include "cards.hpp"
 #include "mars_hypr/float_place.hpp"
+#include "mars_hypr/open_place.hpp"
 
 #include <hyprland/src/layout/supplementary/DragController.hpp>
 
@@ -28,6 +29,7 @@ Config::Actions::ActionResult onMouseAction(const std::string& action);
 bool inHand(const SP<SCard>& card);
 void letCardGo();
 void forgetGrip();
+std::string opensInTag(const SCard& c);
 Vector2D windowSizeFrom(const SCard& card, Desktop::View::CWindow& w);
 void openAsLeft(const PHLWINDOW& w);
 void followHandedOver();

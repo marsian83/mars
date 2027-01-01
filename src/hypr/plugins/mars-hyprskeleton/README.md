@@ -41,6 +41,11 @@ floating window, or a float on another workspace refuses the card.
 On a workspace with a maximized window only a floating card is shown: the window it waits for opens
 on top, while a tiled one would open underneath. A fullscreen window refuses every card.
 
+An app dropped from the dock onto a place (`place`, below) gets its card there at once instead: in the
+half, quarter or whole screen that was offered, or in the size it would have had around the point it was
+let go at, on the workspace it was let go on. The window opens there too, and tiled where that workspace tiles.
+A half's card follows the half while the app starts, and dragging it out gives it its own size again.
+
 ## What a card is drawn over
 
 A card in a tiled slot is drawn below every window. A floating card is drawn above its workspace's
@@ -159,7 +164,7 @@ A floating card can be told what its window will be told anyway, and the window 
 
 ## Lua
 
-`hl.plugin.mars_hyprskeleton.reserve(token, workspace, icon_path, name, mars, class, scope, show_after_ms, from)`
+`hl.plugin.mars_hyprskeleton.reserve(token, workspace, icon_path, name, mars, class, scope, show_after_ms, from, place)`
 answers `true`, or `false, why`. Only `token` is required.
 
 | Argument | |
@@ -173,6 +178,7 @@ answers `true`, or `false, why`. Only `token` is required.
 | `scope` | the launch's systemd scope; a window whose process is in it is claimed too |
 | `show_after_ms` | wait this long before the card shows; the window claimed first shows none |
 | `from` | `"x,y,w,h"` in global logical coordinates (the dock icon that was clicked): the card grows out of it into its box, fading in, instead of scaling up in place. With `plugin:mars_hyprskeleton:reduced_motion`, which `hypr/motion.lua` sets while Reduce motion is on, every card only fades in and out at its place |
+| `place` | `KIND x,y,w,h WORKSPACE`, mars-float's `aimed()` (`../shared/mars_hypr/open_place.hpp`): where it was let go. Overrides `workspace` and `show_after_ms` |
 
 - `claim_next(token, class_regex)`: the next window whose class matches takes the card.
 - `set_caption(token, text)`: a line under the icon; `""` clears it.

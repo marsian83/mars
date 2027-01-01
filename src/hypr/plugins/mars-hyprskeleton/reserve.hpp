@@ -3,6 +3,7 @@
 #include "common.hpp"
 #include "rules.hpp"
 #include "cards.hpp"
+#include "mars_hypr/open_place.hpp"
 
 namespace mars_hyprskeleton {
 
@@ -78,7 +79,7 @@ class CPlaceholder : public Layout::ITarget {
 };
 
 struct SLaunch {
-    std::string         workspace, icon, name, appClass, scope, caption;
+    std::string         workspace, icon, name, appClass, scope, caption, place;
     bool                mars = false;
     std::optional<CBox> from;
 };
@@ -141,6 +142,8 @@ PHLWORKSPACE predictedWorkspace();
 PHLWINDOW windowOf(const Desktop::Rule::CWindowRuleApplicator* rules);
 bool launchedBy(const SReservation& r, SNewWindow& w);
 const SReservation* reservationOf(const PHLWINDOW& w);
+void lookAt(const std::string& workspace);
+CBox boxAround(const Vector2D& point, const Vector2D& size, const PHLWORKSPACE& ws);
 std::expected<SPlace, std::string> placeFor(const SLaunch& launch);
 void show(const std::string& token, const SPlace& place, bool delayed);
 void appear(const std::string& token);

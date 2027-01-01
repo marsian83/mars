@@ -46,14 +46,23 @@ int luaReserve(lua_State* L) {
         if (!from)
             return fail(L, "from must be x,y,w,h");
     }
-    SLaunch launch{.workspace = stringArg(L, 2),
+    const auto PLACE_TEXT = stringArg(L, 10);
+    const auto LET_GO_AT  = mars_hypr::openPlaceOf(PLACE_TEXT);
+    if (!PLACE_TEXT.empty() && !LET_GO_AT)
+        return fail(L, "place must be KIND x,y,w,h WORKSPACE");
+    if (LET_GO_AT)
+        delayMs = 0;
+    SLaunch launch{.workspace = LET_GO_AT ? LET_GO_AT->workspace : stringArg(L, 2),
                    .icon      = stringArg(L, 3),
                    .name      = stringArg(L, 4),
                    .appClass  = stringArg(L, 6),
                    .scope     = stringArg(L, 7),
                    .caption   = "",
+                   .place     = PLACE_TEXT,
                    .mars      = lua_gettop(L) >= 5 && lua_toboolean(L, 5),
                    .from      = from};
+    if (LET_GO_AT)
+        lookAt(launch.workspace);
     const auto PLACE = placeFor(launch);
     if (!PLACE)
         return fail(L, PLACE.error());
