@@ -18,9 +18,9 @@ use mars_fetch::http::HttpErr;
 use thiserror::Error;
 
 use crate::check_exit::CheckExit;
+use crate::staleness::is_stale;
 
 const AGENT: &str = "mars-store/1";
-const STALE_AFTER: Duration = Duration::from_hours(24);
 const MAX_TIME: Duration = Duration::from_mins(1);
 const MAX_BYTES: u64 = 1024 * 1024;
 const PART_EXTENSION: &str = "part";
@@ -115,16 +115,6 @@ fn kept_serial(kept: &[u8]) -> Option<u64> {
     DriverCatalog::lenient(text)
         .ok()
         .map(|read| read.catalog.serial)
-}
-
-fn is_stale(path: &Path, now: SystemTime) -> bool {
-    let Ok(changed) = fs::metadata(path).and_then(|meta| meta.modified()) else {
-        return true;
-    };
-    match now.duration_since(changed) {
-        Ok(age) => age > STALE_AFTER,
-        Err(_) => true,
-    }
 }
 
 fn touched(path: &Path, now: SystemTime) -> io::Result<()> {

@@ -110,8 +110,10 @@ the job runs it before the catalog and publishes it on its own.
 - Icons: Flathub's 128 px remote icon (kept byte for byte when already a 128 px PNG), else the
   Arch catalog's cached 128 px icon (JPEG XL, from `icons-128x128.tar.gz` beside the XML),
   else the AUR clone's PNG named by the `.desktop` Icon. All become 128 px PNGs.
-- `homepage` is stored normalized (the laptop's AUR re-check compares it); the desktop id is
-  the Arch catalog's when there is one, since that is what the repo package installs.
+- `homepage` is stored as its source writes it, http(s) only: it is the page's Website link, and
+  paths and queries are case-sensitive on many hosts. The laptop's AUR re-check normalizes it
+  itself. The desktop id is the Arch catalog's when there is one, since that is what the repo
+  package installs.
 - Popularity: pkgstats `/api/packages?limit=10000&offset=N` (percent of samples), for apps,
   AUR records and the POP rows; ordering only. Rich = has description and screenshots.
 
@@ -119,7 +121,9 @@ the job runs it before the catalog and publishes it on its own.
 
 App of the Day: rich, branded (Flathub's or the logo's colour), with screenshots; picked by a seeded hash of the day among
 apps not shown in the last 60 days (`today.tsv`); a rerun the same day keeps the pick. Apps
-of the Week: two rich apps seeded by the Monday-based week. List cards: a cycle of the curated
+of the Week: the two rich apps first in an order seeded by the Monday-based week and each app's
+id, so other apps moving within the pool never change them; the next one stands in on a day one
+of them is App of the Day. List cards: a cycle of the curated
 `[[list]]`s (apps not in the catalog left out) followed by each category's top 4 rich apps,
 titled with the category's name; each day shows the next two. Recently updated: rich apps
 whose package was built or modified in the last 14 days, newest first.

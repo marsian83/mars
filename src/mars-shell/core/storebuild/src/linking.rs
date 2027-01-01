@@ -412,6 +412,7 @@ fn rule_claims<'a>(inputs: &'a Inputs, index: &Index<'a>) -> Vec<Claim<'a>> {
         .links
         .iter()
         .map(|line| line.app.as_str())
+        .chain(inputs.curated.apps.iter().map(|line| line.app.as_str()))
         .collect();
     inputs
         .flathub
@@ -1214,6 +1215,34 @@ mod tests {
         assert!(
             matches!(viewer.content, Content::Written(component) if component.name == "Viewer")
         );
+        assert!(linked.broken.is_empty());
+    }
+
+    #[test]
+    fn a_written_app_that_joined_flathub_keeps_its_written_page_and_package() {
+        let mut inputs = inputs();
+        inputs.flathub.push(flathub(
+            "net.example.Viewer",
+            "Viewer",
+            "https://example.net/viewer",
+        ));
+        inputs.aur = vec![
+            aur("viewer", "https://example.net/viewer", &[]),
+            aur("viewer-bin", "https://example.net/viewer", &[]),
+        ];
+        inputs
+            .curated
+            .apps
+            .push(written_entry("net.example.Viewer", "viewer-bin"));
+        inputs.written.push(Written::App(Box::new(Component {
+            id: "net.example.Viewer".to_owned(),
+            name: "Viewer".to_owned(),
+            ..Component::default()
+        })));
+        let linked = linked_apps(&inputs, now());
+        let viewer = app(&linked, "net.example.Viewer");
+        assert_eq!(viewer.package.name(), "viewer-bin");
+        assert!(matches!(viewer.content, Content::Written(_)));
         assert!(linked.broken.is_empty());
     }
 

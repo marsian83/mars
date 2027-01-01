@@ -19,10 +19,8 @@ const SCHEME_END: &str = "://";
 
 #[must_use]
 pub fn normalized_homepage(url: &str) -> String {
-    let lowered = url.trim().to_lowercase();
-    let address = without_scheme(&lowered);
-    let without_www = address.strip_prefix("www.").unwrap_or(address);
-    let address = before(before(without_www, '#'), '?').trim_end_matches('/');
+    let lowered = url.to_lowercase();
+    let address = short_homepage(&lowered);
     let address = address.strip_suffix(".git").unwrap_or(address);
     let address = INDEX_PAGES
         .iter()
@@ -32,6 +30,13 @@ pub fn normalized_homepage(url: &str) -> String {
         return project;
     }
     address.trim_end_matches('/').to_owned()
+}
+
+#[must_use]
+pub fn short_homepage(url: &str) -> &str {
+    let address = without_scheme(url.trim());
+    let without_www = address.strip_prefix("www.").unwrap_or(address);
+    before(before(without_www, '#'), '?').trim_end_matches('/')
 }
 
 #[must_use]
@@ -57,7 +62,7 @@ fn is_shared_host(host: &str) -> bool {
 fn without_scheme(url: &str) -> &str {
     match url.split_once(SCHEME_END) {
         Some((scheme, rest))
-            if !scheme.is_empty() && scheme.bytes().all(|byte| byte.is_ascii_lowercase()) =>
+            if !scheme.is_empty() && scheme.bytes().all(|byte| byte.is_ascii_alphabetic()) =>
         {
             rest
         }

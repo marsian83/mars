@@ -28,22 +28,65 @@ fn ids(notes: &[Value]) -> Vec<&str> {
         .collect()
 }
 
+fn item(title: &str, description: &str) -> NewsItem {
+    OpenItem {
+        title: title.to_string(),
+        link: "https://archlinux.org/news/one/".to_string(),
+        description: description.to_string(),
+        date: "Wed, 21 Oct 2026 13:52:37 +0000".to_string(),
+    }
+    .finished()
+    .unwrap()
+}
+
 #[test]
-fn items_name_packages_from_the_title_code_and_package_links() {
+fn items_tell_the_packages_they_are_about_from_the_ones_they_mention() {
     let items = items();
     assert_eq!(items.len(), 3);
     assert!(items[0].manual);
-    assert!(items[0].named.contains("mkinitcpio"));
+    assert!(items[0].about.contains("mkinitcpio"));
     assert!(
         items[0]
-            .named
+            .mentioned
             .contains("systemd-pcrlock-make-policy.service")
     );
     assert!(!items[1].manual);
-    assert!(items[1].named.contains("nvidia"));
-    assert!(items[1].named.contains("nvidia-open"));
+    assert!(items[1].mentioned.contains("nvidia"));
+    assert!(items[1].about.contains("nvidia"), "a version follows it");
+    assert!(items[1].about.contains("nvidia-open"), "linked");
     assert!(items[2].manual);
-    assert!(items[2].named.contains("varnish"));
+    assert_eq!(items[2].about, HashSet::from(["varnish".to_string()]));
+}
+
+#[test]
+fn a_word_of_the_title_that_is_also_a_package_shows_the_note_but_blocks_nothing() {
+    let notes_with = |item: &NewsItem, package: &str| {
+        relevant_notes(
+            std::slice::from_ref(item),
+            None,
+            |name| name == package,
+            &HashSet::new(),
+        )
+    };
+    let varnish = &items()[2];
+    assert_eq!(notes_with(varnish, "which")[0]["blocking"], false);
+    assert_eq!(notes_with(varnish, "varnish")[0]["blocking"], true);
+
+    let additions = item(
+        "virtualbox-ext-vnc requires manual intervention",
+        "<p>Run <code>pacman</code> again.</p>",
+    );
+    assert_eq!(notes_with(&additions, "pacman")[0]["blocking"], false);
+    assert_eq!(
+        notes_with(&additions, "virtualbox-ext-vnc")[0]["blocking"],
+        true
+    );
+
+    let newer = item("kea ≥ 3.0.3 requires manual intervention", "");
+    assert_eq!(notes_with(&newer, "kea")[0]["blocking"], true);
+
+    let group = item("base-devel needs manual intervention", "");
+    assert_eq!(notes_with(&group, "base-devel")[0]["blocking"], true);
 }
 
 #[test]

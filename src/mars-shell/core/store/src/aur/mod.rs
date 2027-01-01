@@ -15,6 +15,8 @@ pub(crate) use builds::BuildTime;
 pub(crate) use builds::PlannedBuild;
 pub(crate) use builds::build_time;
 pub(crate) use builds::planned;
+#[cfg(test)]
+pub(crate) use lookups::AurFound;
 pub(crate) use lookups::AurLookups;
 pub(crate) use lookups::Landed;
 pub(crate) use lookups::Lookup;

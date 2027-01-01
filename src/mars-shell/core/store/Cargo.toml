@@ -21,6 +21,7 @@ mars-prefix.workspace = true
 mars-store-catalog.workspace = true
 mars-textmatch.workspace = true
 quick-xml.workspace = true
+regex.workspace = true
 rustix = { workspace = true, features = ["termios"] }
 serde_json.workspace = true
 sha2.workspace = true

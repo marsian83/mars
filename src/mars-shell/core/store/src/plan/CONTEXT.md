@@ -68,10 +68,10 @@ worked out before the password prompt (STORE-BUILD.plan.md contract §4).
   newer than the last full upgrade pacman's log says completed (none found: every item in the
   feed) and names an installed package: a word of its title, a whole `<code>` element, or an
   archlinux.org/packages link in its text. Title words can match short package names by chance
-  (`code`, `linux`); that only adds a note unless the item also asks for manual intervention.
-  "Manual intervention" anywhere in the item makes it `manual`; manual and not in
-  `$XDG_STATE_HOME/mars/store/news-read` (one link per line, written by `store.news_read`)
-  is `blocking`. The feed is kept 10 minutes; an unreachable feed is `news_checked: false` and
+  (`which`, `code`), so that only adds a note. `blocking` needs more: "manual intervention"
+  anywhere in the item (`manual`), an installed package the item is *about* (in backticks in the
+  title, a title word followed by a version or holding a hyphen, or linked), and a link not in
+  `$XDG_STATE_HOME/mars/store/news-read` (one per line, written by `store.news_read`). The feed is kept 10 minutes; an unreachable feed is `news_checked: false` and
   never blocks.
 - A plan's `id` is kept with the plan (the last 8, `KeptPlans` in serve) so `store.run {plan}`
   names a plan by id.

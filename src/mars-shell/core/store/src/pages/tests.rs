@@ -14,6 +14,7 @@ use mars_store_catalog::Popularity;
 use mars_store_catalog::Today;
 
 use super::*;
+use crate::aur::AurFound;
 use crate::firmware::FirmwareWaiting;
 use crate::installed::WaitingAurApp;
 use crate::pacman::PackageDbs;
@@ -43,6 +44,27 @@ fn catalog_of(apps: Vec<AppEntry<'_>>) -> Catalog {
     catalog
 }
 
+fn notekeep() -> AppEntry<'static> {
+    AppEntry {
+        app: App {
+            id: "org.example.Notekeep",
+            name: "Notekeep",
+            summary: "Notes",
+            package: "notekeep",
+            icon: None,
+            popularity: Popularity::default(),
+            categories: Categories::default(),
+            source: Source::Repo,
+            link: Link::Id,
+            kind: Kind::Rich,
+            full_page: true,
+            brand: None,
+        },
+        search: "notekeep",
+        details: Details::default(),
+    }
+}
+
 #[test]
 fn a_package_from_mars_repo_says_mars_and_is_listed_as_an_extension() {
     let catalog = empty_catalog();
@@ -70,25 +92,7 @@ fn a_package_from_mars_repo_says_mars_and_is_listed_as_an_extension() {
 
 #[test]
 fn a_package_of_an_app_shows_the_page_of_that_app_installed_or_not() {
-    let notes = App {
-        id: "org.example.Notekeep",
-        name: "Notekeep",
-        summary: "Notes",
-        package: "notekeep",
-        icon: None,
-        popularity: Popularity::default(),
-        categories: Categories::default(),
-        source: Source::Repo,
-        link: Link::Id,
-        kind: Kind::Rich,
-        full_page: true,
-        brand: None,
-    };
-    let catalog = catalog_of(vec![AppEntry {
-        app: notes,
-        search: "notekeep",
-        details: Details::default(),
-    }]);
+    let catalog = catalog_of(vec![notekeep()]);
     let desc = "%NAME%\nnotekeep\n\n%VERSION%\n1.0-1\n\n";
     let icons = CachedIcons::scanned(&env::temp_dir().join("mars-store-pages-no-icons"));
     for installed in [true, false] {
@@ -108,6 +112,51 @@ fn a_package_of_an_app_shows_the_page_of_that_app_installed_or_not() {
         assert_eq!(page["name"], "Notekeep", "installed: {installed}");
         assert_eq!(page["id"], "org.example.Notekeep");
     }
+}
+
+#[test]
+fn the_package_row_names_the_installed_variant_the_page_shows() {
+    let catalog = catalog_of(vec![notekeep()]);
+    let live = Live {
+        packages: PackageDbs::of_descs(
+            &[(
+                "notekeep-bin-1.0-1",
+                "%NAME%\nnotekeep-bin\n\n%VERSION%\n1.0-1\n\n",
+            )],
+            &[("notekeep-1.0-1", "%NAME%\nnotekeep\n\n%VERSION%\n1.0-1\n\n")],
+        ),
+        ..Live::default()
+    };
+    let mut aur = AurLookups::started(|_| {});
+    aur.landed(
+        "notekeep".to_string(),
+        Some(AurFound::of(vec![AurRecord {
+            name: "notekeep-bin".to_string(),
+            base: "notekeep-bin".to_string(),
+            version: "1.0-1".to_string(),
+            url: String::new(),
+            maintainer: None,
+            out_of_date: false,
+            votes: 0,
+            first_submitted: None,
+            last_modified: None,
+            provides: vec!["notekeep".to_string()],
+            build_tools: Vec::new(),
+        }])),
+    );
+    let icons = CachedIcons::scanned(&env::temp_dir().join("mars-store-pages-no-icons"));
+    let pages = Pages {
+        catalog: &catalog,
+        live: &live,
+        icons: &icons,
+        online: true,
+        aur: Some(&aur),
+    };
+    let page = pages.app_page("org.example.Notekeep").unwrap();
+    assert_eq!(page["package"], "notekeep-bin");
+    let rows = page["info"].as_array().unwrap();
+    let named = rows.iter().find(|row| row["label"] == "Package").unwrap();
+    assert_eq!(named["value"], "notekeep-bin");
 }
 
 #[test]

@@ -6,6 +6,7 @@ use mars_store_catalog::normalized_homepage;
 use mars_store_catalog::package_matches_app;
 use mars_store_catalog::plain_licence;
 use mars_store_catalog::sentence_case;
+use mars_store_catalog::short_homepage;
 use mars_store_catalog::stripped_name;
 
 #[test]
@@ -108,6 +109,24 @@ fn homepages_compare_after_normalizing() {
     ];
     for (url, normalized) in cases {
         assert_eq!(normalized_homepage(url), normalized, "{url}");
+    }
+}
+
+#[test]
+fn a_short_homepage_keeps_its_case_and_leaves_out_what_a_reader_skips() {
+    let cases = [
+        (
+            "https://www.example.org/en-GB/?from=Store",
+            "example.org/en-GB",
+        ),
+        (
+            "HTTP://example.org/Projects/MyApp#top",
+            "example.org/Projects/MyApp",
+        ),
+        ("example.org/", "example.org"),
+    ];
+    for (url, short) in cases {
+        assert_eq!(short_homepage(url), short, "{url}");
     }
 }
 

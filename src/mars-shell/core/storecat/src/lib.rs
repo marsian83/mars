@@ -32,6 +32,7 @@ pub use category::Chip;
 pub use category::is_subcategory;
 pub use homepage::is_generic_homepage;
 pub use homepage::normalized_homepage;
+pub use homepage::short_homepage;
 pub use layout::CATALOG_URL;
 pub use package::AurBuild;
 pub use package::AurPackage;

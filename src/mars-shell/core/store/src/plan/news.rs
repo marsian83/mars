@@ -4,6 +4,7 @@ use std::fs::OpenOptions;
 use std::io;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
@@ -14,6 +15,7 @@ use mars_fetch::http::HttpErr;
 use mars_fetch::http::Request;
 use quick_xml::Reader;
 use quick_xml::events::Event;
+use regex::Regex;
 use serde_json::Value;
 use serde_json::json;
 use thiserror::Error;
@@ -34,6 +36,10 @@ const PACKAGE_LINK_NAME_SEGMENT: usize = 2;
 const READ_IDS_FILE: &str = "mars/store/news-read";
 
 static FEED_DATES: DateTimeParser = DateTimeParser::new();
+static WORD_WITH_A_VERSION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"([a-z0-9@_][a-z0-9@._+-]*)\s*(?:[<>=≤≥]+\s*|\s)v?\d")
+        .expect("the pattern of a word and its version is a valid regex")
+});
 
 #[derive(Debug, Error)]
 pub(super) enum FeedError {
@@ -51,7 +57,8 @@ pub(super) struct NewsItem {
     title: String,
     date: Timestamp,
     manual: bool,
-    named: HashSet<String>,
+    mentioned: HashSet<String>,
+    about: HashSet<String>,
 }
 
 struct Fetched {
@@ -173,8 +180,10 @@ impl OpenItem {
         let manual = [&self.title, &self.description]
             .iter()
             .any(|text| text.to_lowercase().contains(MANUAL_INTERVENTION));
+        let title = self.title.to_lowercase();
         Ok(NewsItem {
-            named: named_packages(&self.title, &self.description),
+            mentioned: packages_mentioned(&title, &self.description),
+            about: packages_it_is_about(&title, &self.description),
             link: self.link.trim().to_string(),
             title: self.title.trim().to_string(),
             date,
@@ -183,20 +192,35 @@ impl OpenItem {
     }
 }
 
-fn named_packages(title: &str, description: &str) -> HashSet<String> {
-    let mut named: HashSet<String> = title
-        .to_lowercase()
+fn words_of(title: &str) -> impl Iterator<Item = &str> {
+    title
         .split(|letter: char| !is_package_name_letter(letter))
         .map(|word| word.trim_end_matches('.'))
         .filter(|word| !word.is_empty())
+}
+
+fn packages_mentioned(title: &str, description: &str) -> HashSet<String> {
+    words_of(title)
+        .chain(spans_between(description, CODE_OPEN, CODE_CLOSE).map(str::trim))
         .map(String::from)
-        .collect();
-    let in_code = spans_between(description, CODE_OPEN, CODE_CLOSE).map(str::trim);
-    named.extend(in_code.map(String::from));
+        .collect()
+}
+
+fn packages_it_is_about(title: &str, description: &str) -> HashSet<String> {
+    let quoted = title.split('`').skip(1).step_by(2).map(str::trim);
+    let versioned = WORD_WITH_A_VERSION
+        .captures_iter(title)
+        .filter_map(|found| found.get(1))
+        .map(|word| word.as_str());
+    let joined = words_of(title).filter(|word| word.contains('-'));
     let linked = spans_between(description, PACKAGE_LINK_OPEN, PACKAGE_LINK_CLOSE)
         .filter_map(|path| path.split('/').nth(PACKAGE_LINK_NAME_SEGMENT));
-    named.extend(linked.map(String::from));
-    named
+    quoted
+        .chain(versioned)
+        .chain(joined)
+        .chain(linked)
+        .map(String::from)
+        .collect()
 }
 
 fn is_package_name_letter(letter: char) -> bool {
@@ -220,18 +244,20 @@ pub(super) fn relevant_notes(
     is_installed: impl Fn(&str) -> bool,
     read: &HashSet<String>,
 ) -> Vec<Value> {
+    let any_installed = |names: &HashSet<String>| names.iter().any(|name| is_installed(name));
     items
         .iter()
         .filter(|item| since.is_none_or(|since| item.date > since))
-        .filter(|item| item.named.iter().any(|name| is_installed(name)))
-        .map(|item| {
+        .map(|item| (item, any_installed(&item.about)))
+        .filter(|(item, about_yours)| *about_yours || any_installed(&item.mentioned))
+        .map(|(item, about_yours)| {
             json!({
                 "id": item.link,
                 "title": item.title,
                 "date": pages::local_date(SystemTime::from(item.date)),
                 "link": item.link,
                 "manual": item.manual,
-                "blocking": item.manual && !read.contains(&item.link),
+                "blocking": item.manual && about_yours && !read.contains(&item.link),
             })
         })
         .collect()

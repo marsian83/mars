@@ -54,6 +54,7 @@ const ICON_WIDTH: u32 = 128;
 const MOST_SCREENSHOTS: usize = 10;
 const MOST_RELEASES: usize = 10;
 const HTTPS: &str = "https://";
+const WEB_SCHEMES: [&str; 2] = ["http", "https"];
 const WORD_MARKS: [char; 3] = ['-', '_', '.'];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -208,12 +209,12 @@ impl<'a> Texts<'a> {
     }
 
     fn homepage(&self, package: &str) -> Option<String> {
-        let url = self
-            .preferred
+        self.preferred
             .iter()
-            .find_map(|component| component.homepage.as_deref())
-            .unwrap_or(package);
-        Some(normalized_homepage(url)).filter(|homepage| !homepage.is_empty())
+            .filter_map(|component| component.homepage.as_deref())
+            .chain([package])
+            .find(|url| is_web_address(url))
+            .map(|url| url.trim().to_owned())
     }
 
     fn desktop_id(&self) -> Option<&'a str> {
@@ -302,6 +303,24 @@ pub(crate) fn drafted<'a>(app: LinkedApp<'a>, sources: &Sources<'a>) -> Option<A
         releases: releases(&texts.preferred, about_flatpak),
         variant_fixes,
     })
+}
+
+fn is_web_address(url: &str) -> bool {
+    let url = url.trim();
+    let is_web = match url.split_once("://") {
+        Some((scheme, _)) => WEB_SCHEMES
+            .iter()
+            .any(|web| scheme.eq_ignore_ascii_case(web)),
+        None => starts_with_a_host(url),
+    };
+    is_web && !normalized_homepage(url).is_empty()
+}
+
+fn starts_with_a_host(url: &str) -> bool {
+    let start = url.split(['/', '?', '#']).next().unwrap_or_default();
+    start
+        .split_once(':')
+        .is_none_or(|(host, port)| host.contains('.') && port.parse::<u16>().is_ok())
 }
 
 fn first_text<'a>(
@@ -542,6 +561,47 @@ mod tests {
             kept_paragraphs(&paragraphs, true),
             ["Discover and install Flatpak apps from Flathub."]
         );
+    }
+
+    #[test]
+    fn a_homepage_keeps_its_case_and_query_and_only_web_addresses_count() {
+        let chosen = |homepages: &[&str], package: &str| {
+            let components: Vec<Component> = homepages
+                .iter()
+                .map(|url| Component {
+                    homepage: Some((*url).to_owned()),
+                    ..Component::default()
+                })
+                .collect();
+            let texts = Texts {
+                flathub: None,
+                arch: None,
+                written: None,
+                preferred: components.iter().collect(),
+                snapshot: None,
+                desktop: None,
+            };
+            texts.homepage(package)
+        };
+        let own = "https://example.org";
+        for url in [
+            "https://example.org/Projects/MyApp",
+            "http://www.example.org/?page=App#top",
+            "example.org/MyApp",
+            "example.org:8080/x",
+        ] {
+            assert_eq!(chosen(&[url], own).as_deref(), Some(url));
+        }
+        for other in [
+            "file:///etc/passwd",
+            "mailto:dev@example.org",
+            "tel:+4930123",
+            "tel:112",
+        ] {
+            assert_eq!(chosen(&[other, own], "").as_deref(), Some(own));
+            assert_eq!(chosen(&[other], own).as_deref(), Some(own));
+            assert_eq!(chosen(&[other], "https://"), None);
+        }
     }
 
     #[test]

@@ -77,9 +77,12 @@ impl HostedShots {
                     self.hosted.insert(url, hosted);
                 }
                 Hosting::Gone => {
+                    self.hosted.remove(&url);
                     gone.insert(url);
                 }
-                Hosting::Failed => {}
+                Hosting::Failed => {
+                    self.hosted.remove(&url);
+                }
             }
         }
         let mut report = Vec::new();
@@ -237,7 +240,67 @@ fn widen(value: u32) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::process;
+    use std::time::SystemTime;
+
+    use mars_store_catalog::Link;
+    use mars_store_catalog::Popularity;
+    use mars_store_catalog::Source;
+
     use super::*;
+
+    const REFUSED_WITHOUT_ASKING: &str = "http://127.0.0.1/a.png";
+
+    fn app_with_shot(url: &str) -> AppContent<'_> {
+        AppContent {
+            id: "net.example.Viewer".to_owned(),
+            name: "Viewer",
+            summary: "",
+            package: "viewer",
+            version: "1.0-1",
+            changed: SystemTime::UNIX_EPOCH,
+            popularity: Popularity::default(),
+            source: Source::Repo,
+            link: Link::Curated,
+            full_page: true,
+            brand: None,
+            icon_source: None,
+            icon: None,
+            search: String::new(),
+            description: Vec::new(),
+            developer: None,
+            licence: None,
+            homepage: None,
+            desktop_id: None,
+            flathub_id: None,
+            categories: Vec::new(),
+            screenshots: vec![ShotContent {
+                url: Cow::Borrowed(url),
+                host: ShotHost::Ours,
+                width: 0,
+                height: 0,
+                hash_from: url,
+                blurhash: String::new(),
+            }],
+            releases: Vec::new(),
+            variant_fixes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_kept_screenshot_whose_file_is_gone_is_left_out_when_it_cannot_be_fetched() {
+        let cache = env::temp_dir().join(format!("mars-hosted-shots-{}", process::id()));
+        fs::create_dir_all(&cache).unwrap();
+        let row = format!("{REFUSED_WITHOUT_ASKING}\tgone.jpg\t1248\t673\tLEHV6n");
+        fs::write(cache.join(TABLE), row).unwrap();
+        let mut hosted = HostedShots::load(&cache);
+        let mut apps = [app_with_shot(REFUSED_WITHOUT_ASKING)];
+        hosted.fill(&mut apps).unwrap();
+        assert!(apps[0].screenshots.is_empty());
+        hosted.publish(&apps, &cache.join("out")).unwrap();
+        fs::remove_dir_all(&cache).unwrap();
+    }
 
     #[test]
     fn a_table_row_reads_back_what_save_writes() {

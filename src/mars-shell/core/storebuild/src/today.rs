@@ -97,14 +97,9 @@ pub(crate) fn today<'a>(
 ) -> Today<'a> {
     let day = Day::of(now);
     let featured = app_of_the_day(apps, history, day);
-    let mut week_candidates: Vec<AppIndex> = most_popular(apps, is_rich_with_screenshots)
-        .into_iter()
-        .filter(|&index| Some(index) != featured)
-        .collect();
-    let week = seeded_picks(&mut week_candidates, week_seed(day), WEEK_APPS);
     Today {
         day: featured,
-        week,
+        week: apps_of_the_week(apps, featured, day),
         lists: lists_of_the_day(apps, lists, day),
         recent: recently_updated(apps, changes, now),
     }
@@ -160,7 +155,7 @@ fn app_of_the_day(apps: &[AppEntry<'_>], history: &mut History, day: Day) -> Opt
         if fresh.is_empty() {
             fresh = eligible;
         }
-        seeded_picks(&mut fresh, day.0, 1).first().copied()
+        seeded_pick(&fresh, day.0)
     })?;
     history.shown.push(Shown {
         day,
@@ -173,16 +168,28 @@ fn week_seed(day: Day) -> i64 {
     day.week().wrapping_mul(DAYS_PER_WEEK).wrapping_add(1)
 }
 
-fn seeded_picks(candidates: &mut Vec<AppIndex>, seed: i64, count: usize) -> Vec<AppIndex> {
-    let mut picks = Vec::with_capacity(count);
-    let mut state = seed.cast_unsigned();
-    while picks.len() < count && !candidates.is_empty() {
-        state = mixed(state);
-        let length = u64::try_from(candidates.len()).expect("a candidate count fits in u64");
-        let at = usize::try_from(state % length).expect("a position below a usize length fits");
-        picks.push(candidates.swap_remove(at));
-    }
-    picks
+fn apps_of_the_week(apps: &[AppEntry<'_>], featured: Option<AppIndex>, day: Day) -> Vec<AppIndex> {
+    let mut candidates = most_popular(apps, is_rich_with_screenshots);
+    candidates
+        .sort_by_cached_key(|index| seeded_rank(apps[index.position()].app.id, week_seed(day)));
+    candidates
+        .into_iter()
+        .filter(|&index| Some(index) != featured)
+        .take(WEEK_APPS)
+        .collect()
+}
+
+fn seeded_rank(id: &str, seed: i64) -> u64 {
+    id.bytes().fold(seed.cast_unsigned(), |state, byte| {
+        mixed(state ^ u64::from(byte))
+    })
+}
+
+fn seeded_pick(candidates: &[AppIndex], seed: i64) -> Option<AppIndex> {
+    let length = u64::try_from(candidates.len()).expect("a candidate count fits in u64");
+    let at = mixed(seed.cast_unsigned()).checked_rem(length)?;
+    let at = usize::try_from(at).expect("a position below a usize length fits");
+    candidates.get(at).copied()
 }
 
 fn mixed(state: u64) -> u64 {
@@ -273,7 +280,7 @@ mod tests {
 
     const IDS: [&str; 6] = ["a.One", "b.Two", "c.Three", "d.Four", "e.Five", "f.Six"];
 
-    fn entry(id: &'static str) -> AppEntry<'static> {
+    fn entry(id: &str) -> AppEntry<'_> {
         AppEntry {
             app: App {
                 id,
@@ -334,16 +341,39 @@ mod tests {
     }
 
     #[test]
-    fn apps_of_the_week_change_on_mondays_only() {
-        let apps: Vec<AppEntry<'static>> = IDS.into_iter().map(entry).collect();
+    fn weeks_start_on_mondays() {
         let monday = Day::of(day(20_423)).week();
         assert_eq!(Day::of(day(20_422)).week(), monday - 1);
         assert_eq!(Day::of(day(20_429)).week(), monday);
         assert_eq!(Day::of(day(20_430)).week(), monday + 1);
-        let mut candidates: Vec<AppIndex> = indexes(&apps).collect();
-        let picks = seeded_picks(&mut candidates, week_seed(Day(20_423)), WEEK_APPS);
-        assert_eq!(picks.len(), 2);
-        assert_ne!(picks[0], picks[1]);
+    }
+
+    #[test]
+    fn apps_of_the_week_change_on_mondays_or_to_make_room_for_the_app_of_the_day() {
+        let ids: Vec<String> = (0..40).map(|number| format!("app.{number:02}")).collect();
+        let apps: Vec<AppEntry<'_>> = ids.iter().map(|id| entry(id)).collect();
+        let changes = vec![
+            Changed {
+                version: "1",
+                date: day(0)
+            };
+            apps.len()
+        ];
+        let mut history = History::default();
+        let shown: Vec<Today<'_>> = (20_423..=20_430)
+            .map(|number| today(&apps, &changes, &[], &mut history, day(number)))
+            .collect();
+        let (this_week, next_week) = shown.split_at(7);
+        let made_room = |featuring: &Today<'_>, beside: &Today<'_>| {
+            featuring.day.is_some_and(|app| beside.week.contains(&app))
+        };
+        for (before, after) in this_week.iter().zip(&this_week[1..]) {
+            assert!(
+                before.week == after.week || made_room(before, after) || made_room(after, before)
+            );
+        }
+        assert_eq!(this_week[0].week.len(), WEEK_APPS);
+        assert_ne!(this_week[0].week, next_week[0].week);
     }
 
     #[test]

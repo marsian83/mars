@@ -5,7 +5,6 @@ use std::io;
 use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
-use std::time::Duration;
 use std::time::SystemTime;
 
 use mars_fetch::download;
@@ -16,10 +15,11 @@ use mars_store_catalog::CatalogError;
 use mars_store_catalog::verify;
 use thiserror::Error;
 
+use crate::staleness::is_stale;
+
 const CACHE_FOLDER: &str = "mars/store";
 const CATALOG_NAME: &str = "catalog-v1.mcat";
 const IMAGE_FOLDER: &str = "images";
-const STALE_AFTER: Duration = Duration::from_hours(24);
 const MAX_PACKED_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CATALOG_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -76,12 +76,7 @@ impl CatalogFile {
 
     #[must_use]
     pub(crate) fn is_stale(&self) -> bool {
-        let Ok(changed) = fs::metadata(self.path()).and_then(|meta| meta.modified()) else {
-            return true;
-        };
-        SystemTime::now()
-            .duration_since(changed)
-            .is_ok_and(|age| age > STALE_AFTER)
+        is_stale(&self.path(), SystemTime::now())
     }
 
     pub(crate) fn refreshed(&self) -> Result<(), RefreshError> {

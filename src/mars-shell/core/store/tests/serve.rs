@@ -1,5 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "a test stops at the first failed step")]
 
+use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::fs::File;
@@ -20,6 +21,7 @@ use std::thread;
 use std::time::Duration;
 use std::time::SystemTime;
 
+use mars_core_proto::list;
 use mars_core_testkit::without_git_variables;
 use mars_store_catalog::App;
 use mars_store_catalog::AppEntry;
@@ -44,6 +46,8 @@ use serde_json::json;
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 const DAY: Duration = Duration::from_hours(24);
+const SECOND_OF_NOVEMBER: Duration = Duration::from_hours(498_216);
+const ZONE_BEHIND_UTC: &str = "EST5";
 const FIREFIX: usize = 1;
 const GIMP: usize = 2;
 const FIREFOX: usize = 3;
@@ -128,7 +132,7 @@ fn firefox() -> AppEntry<'static> {
         dark: [0x80, 0x4a, 0x00],
     });
     firefox.details.description = vec!["Browses the web."];
-    firefox.details.homepage = Some("firefox.com");
+    firefox.details.homepage = Some("https://www.firefox.com/en-GB/?from=Store");
     firefox.details.screenshots = vec![Screenshot {
         url: "https://example.org/firefox.png",
         width: 1280,
@@ -137,7 +141,7 @@ fn firefox() -> AppEntry<'static> {
     }];
     firefox.details.releases = vec![Release {
         version: "130.0",
-        date: SystemTime::now(),
+        date: SystemTime::UNIX_EPOCH + SECOND_OF_NOVEMBER,
         text: "Faster.",
     }];
     firefox
@@ -274,6 +278,7 @@ impl Store {
         let mut child = without_git_variables(&mut Command::new(env!("CARGO_BIN_EXE_mars-store")))
             .arg("serve")
             .env("PATH", path)
+            .env("TZ", ZONE_BEHIND_UTC)
             .env("XDG_CACHE_HOME", &cache)
             .env("XDG_STATE_HOME", &cache)
             .env("MARS_STORE_PACMAN_DB", &pacman)
@@ -387,6 +392,39 @@ fn a_page_opened_by_an_apps_package_is_the_apps_and_looks_for_its_other_versions
     let shown = store.pushed(page, |shown| shown["live"] == "failed");
     assert_eq!(shown["id"], "org.mozilla.firefox");
     assert_eq!(shown["kind"], "rich");
+    store.finished();
+}
+
+#[test]
+fn a_release_keeps_its_own_date_behind_utc() {
+    let page = "store.app/org.mozilla.firefox";
+    let mut store = Store::started_unreached("release-date");
+    store.call(1, "follow", &json!({}));
+    store.call(
+        2,
+        "open",
+        &json!({"topic": page, "args": ["org.mozilla.firefox"]}),
+    );
+    let shown = store.pushed(page, |shown| shown["ready"] == true);
+    assert_eq!(shown["releases"][0]["date"], "2026-11-02");
+    store.finished();
+}
+
+#[test]
+fn the_website_row_reads_short_and_links_the_whole_address() {
+    let page = "store.app/org.mozilla.firefox";
+    let mut store = Store::started_unreached("website");
+    store.call(1, "follow", &json!({}));
+    store.call(
+        2,
+        "open",
+        &json!({"topic": page, "args": ["org.mozilla.firefox"]}),
+    );
+    let shown = store.pushed(page, |shown| shown["ready"] == true);
+    let rows = shown["info"].as_array().unwrap();
+    let website = rows.iter().find(|row| row["label"] == "Website").unwrap();
+    assert_eq!(website["value"], "firefox.com/en-GB");
+    assert_eq!(website["link"], "https://www.firefox.com/en-GB/?from=Store");
     store.finished();
 }
 
@@ -514,6 +552,13 @@ fn installed_lists_app_updates_as_rows_and_folds_system_packages() {
         ]
     );
     assert_eq!(rows[0]["to"], "146.0-1");
+    let list_ids: HashSet<&str> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(list::id_of)
+        .collect();
+    assert_eq!(list_ids.len(), 3);
     let system = store.pushed("store.installed.system", |_| true);
     assert_eq!(
         system,

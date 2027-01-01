@@ -32,6 +32,17 @@ pub(crate) struct AurFound {
     pub(crate) history: BuildHistory,
 }
 
+#[cfg(test)]
+impl AurFound {
+    pub(crate) fn of(records: Vec<AurRecord>) -> AurFound {
+        AurFound {
+            records,
+            curated: CuratedLinks::default(),
+            history: BuildHistory::default(),
+        }
+    }
+}
+
 pub(crate) enum Lookup<'a> {
     Loading,
     Failed,

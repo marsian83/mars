@@ -19,6 +19,7 @@ use mars_store_catalog::Kind;
 use mars_store_catalog::Recent;
 use mars_store_catalog::Source;
 use mars_store_catalog::aur_build_of;
+use mars_store_catalog::short_homepage;
 use mars_store_catalog::version_suffix;
 use serde_json::Value;
 use serde_json::json;
@@ -452,7 +453,7 @@ impl Pages<'_> {
             "shots": shots(details),
             "releases": releases(details, offered),
             "variants": self.variants(head, &shown, &live),
-            "info": info(head, details, self.updated(&shown)),
+            "info": info(shown.package, details, self.updated(&shown)),
             "aur": aur_facts(&shown, catalog_aur.as_ref()),
             "live": live.name(),
         });
@@ -647,14 +648,14 @@ fn releases(details: &Details<'_>, offered: Option<&str>) -> Vec<Value> {
         .map(|release| {
             json!({
                 "version": release.version,
-                "date": local_date(release.date),
+                "date": date_in(TimeZone::UTC, release.date),
                 "text": release.text,
             })
         })
         .collect()
 }
 
-fn info(head: &Head<'_>, details: &Details<'_>, updated: Option<String>) -> Vec<Value> {
+fn info(package: &str, details: &Details<'_>, updated: Option<String>) -> Vec<Value> {
     let mut rows = Vec::new();
     if let Some(developer) = details.developer {
         rows.push(json!({"label": "Developer", "value": developer}));
@@ -663,12 +664,16 @@ fn info(head: &Head<'_>, details: &Details<'_>, updated: Option<String>) -> Vec<
         rows.push(json!({"label": "Licence", "value": licence}));
     }
     if let Some(homepage) = details.homepage {
-        rows.push(json!({"label": "Website", "value": homepage, "link": link_of(homepage)}));
+        rows.push(json!({
+            "label": "Website",
+            "value": short_homepage(homepage),
+            "link": link_of(homepage),
+        }));
     }
     if let Some(day) = updated {
         rows.push(json!({"label": "Updated", "value": day, "date": true}));
     }
-    rows.push(json!({"label": "Package", "value": head.package}));
+    rows.push(json!({"label": "Package", "value": package}));
     rows
 }
 
@@ -720,9 +725,13 @@ mod tests;
 
 #[must_use]
 pub(crate) fn local_date(at: SystemTime) -> String {
+    date_in(TimeZone::system(), at)
+}
+
+fn date_in(zone: TimeZone, at: SystemTime) -> String {
     Timestamp::try_from(at).map_or_else(
         |_| String::new(),
-        |stamp| stamp.to_zoned(TimeZone::system()).date().to_string(),
+        |stamp| stamp.to_zoned(zone).date().to_string(),
     )
 }
 

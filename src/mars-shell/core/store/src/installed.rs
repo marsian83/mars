@@ -31,6 +31,7 @@ const MB_PER_TENTH_GB: u64 = 100;
 const TENTHS_PER_GB: u64 = 10;
 const MB_PER_GB: u64 = MB_PER_TENTH_GB * TENTHS_PER_GB;
 const UPDATE_STATE: &str = "update";
+const UPDATES_LIST: &str = "updates:";
 const UP_TO_DATE: &str = "Up to date";
 const ALL_ELSE_UP_TO_DATE: &str = "Everything else is up to date";
 
@@ -105,6 +106,7 @@ impl Pages<'_> {
             "summary": summary(&with_firmware, &skipped),
         });
         rows.extend(held_rows);
+        kept_apart_from_all_apps(&mut rows);
         rows.extend(listed);
         let system = system_updates
             .into_iter()
@@ -222,6 +224,13 @@ impl Pages<'_> {
         }
         rows.sort_by_cached_key(|row| row["name"].as_str().unwrap_or_default().to_lowercase());
         Ok(rows)
+    }
+}
+
+fn kept_apart_from_all_apps(waiting_and_held: &mut [Value]) {
+    for row in waiting_and_held {
+        let list_id = format!("{UPDATES_LIST}{}", row["id"].as_str().unwrap_or_default());
+        row["list_id"] = json!(list_id);
     }
 }
 

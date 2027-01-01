@@ -17,6 +17,7 @@ mod plan;
 mod restart_rule;
 mod search;
 mod serve;
+mod staleness;
 mod terminal_updates;
 mod update_notice;
 mod web_retry;
