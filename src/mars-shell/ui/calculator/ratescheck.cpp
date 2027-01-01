@@ -217,7 +217,8 @@ void RatesCheck::answersKeepComingAndTheCommitIsRenewed()
     QCOMPARE(live(u"2+3"_s).result, u"5"_s);
     QCOMPARE(committed(u"6*7"_s).result, u"42"_s);
     QCOMPARE(committed(u"1 BTC to EUR"_s).error, QString());
-    const Answer before = committed(u"100 EUR to USD"_s);
+    QCOMPARE(committed(u"50"_s).result, u"50"_s);
+    const Answer before = committed(u"Ans*2 EUR to USD"_s);
     QCOMPARE(before.error, QString());
     m_proxy.serve(kEcb, {.body = kEuroAtTwoDollars, .lastModified = published});
     QVERIFY(renewals.wait(kAnswerWait));
@@ -225,9 +226,10 @@ void RatesCheck::answersKeepComingAndTheCommitIsRenewed()
     QCOMPARE(renewed.expression, before.expression);
     QCOMPARE(renewed.result, u"$200.00"_s);
     QCOMPARE(renewed.ratesDate, published.toLocalTime().date());
-    QCOMPARE(commits.count(), 4);
+    QCOMPARE(commits.count(), 5);
     QCOMPARE(m_proxy.asked(kEcb), 1);
     QCOMPARE(m_proxy.asked(kCoinbase), 0);
+    QCOMPARE(committed(u"Ans to USD"_s).result, u"$200.00"_s);
 }
 
 void RatesCheck::aFailedSourceIsNotTriedAgain()

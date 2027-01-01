@@ -490,7 +490,9 @@ void EntryCheck::plusMinusKey()
     show(kTyped + u"|"_s);
     commitAnswered(u"87"_s, {});
     m_entry->press(acting(KeyCommand::Negate));
-    QCOMPARE(shown(), u"Ans−|"_s);
+    QCOMPARE(shown(), u"−Ans|"_s);
+    m_entry->press(acting(KeyCommand::Negate));
+    QCOMPARE(shown(), u"Ans|"_s);
 }
 
 void EntryCheck::backspaceKey()

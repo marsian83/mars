@@ -9,6 +9,9 @@
 using namespace std::chrono_literals;
 
 inline constexpr std::chrono::milliseconds kAnswerWait = 8s;
+inline constexpr std::chrono::milliseconds kSlowUnderway = 300ms;
+inline constexpr std::chrono::milliseconds kAbortWithin = 1s;
+inline const QString kSlowExpression = QStringLiteral("sum(sqrt(x)*sin(x); 1; 10^9)");
 
 class EngineCheck : public QObject
 {
@@ -28,3 +31,4 @@ std::unique_ptr<QObject> matrixCheck(Engine &engine);
 std::unique_ptr<QObject> variableCheck(Engine &engine);
 std::unique_ptr<QObject> wordCheck(Engine &engine);
 std::unique_ptr<QObject> ratesCheck(Engine &engine);
+std::unique_ptr<QObject> quitCheck(std::unique_ptr<Engine> engine);

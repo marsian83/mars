@@ -81,6 +81,7 @@ qt_add_executable(mars-calculator-check
     variablecheck.cpp
     wordcheck.cpp
     ratescheck.cpp
+    quitcheck.cpp
     matrixdraft.h matrixdraft.cpp
     textchange.h
     ${engine_sources}

@@ -173,6 +173,11 @@ FocusScope {
     }
 
     Connections {
+        target: Clock
+        function onDayChanged(): void { calculations.followToday() }
+    }
+
+    Connections {
         target: DesktopApplication
         function onActionActivated(action: string, parameter: string): void {
             if (action === "open-expression")

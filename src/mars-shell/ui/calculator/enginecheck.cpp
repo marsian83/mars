@@ -29,11 +29,12 @@ int main(int argc, char **argv)
     QCoreApplication application(argc, argv);
     const QTemporaryDir dataHome;
     qputenv("XDG_DATA_HOME", dataHome.path().toLocal8Bit());
-    Engine engine;
-    engine.setFetchesRates(false);
-    const std::unique_ptr<QObject> checks[] = {requestCheck(engine), featureCheck(engine),
-                                               matrixCheck(engine),  variableCheck(engine),
-                                               wordCheck(engine),    ratesCheck(engine)};
+    auto engine = std::make_unique<Engine>();
+    engine->setFetchesRates(false);
+    const std::unique_ptr<QObject> checks[] = {requestCheck(*engine),       featureCheck(*engine),
+                                               matrixCheck(*engine),        variableCheck(*engine),
+                                               wordCheck(*engine),          ratesCheck(*engine),
+                                               quitCheck(std::move(engine))};
     int failures = 0;
     for (const auto &check : checks)
         failures += QTest::qExec(check.get(), argc, argv);

@@ -42,6 +42,9 @@ Q_SIGNALS:
     void commitRenewed(const Answer &answer);
 
 private:
+    struct AnswerWithRates;
+
+    std::optional<Calculation> calculate(const Request &request);
     Answer answerTo(const Request &request);
     Answer described(const Request &request, const Calculation &calculation) const;
     bool relistedAndSaved();
@@ -55,5 +58,5 @@ private:
     bool m_fetchesRates = true;
     RatesTries m_ratesTries;
     std::unique_ptr<RatesDownload> m_ratesDownload;
-    std::optional<Request> m_answerWithRates;
+    std::unique_ptr<AnswerWithRates> m_answerWithRates;
 };

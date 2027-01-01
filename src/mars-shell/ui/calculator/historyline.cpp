@@ -3,9 +3,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
-#include <QRegularExpression>
 
 #include "edits.h"
+#include "shownanswer.h"
 
 using namespace Qt::StringLiterals;
 
@@ -15,7 +15,6 @@ const QString kTime = u"time"_s;
 const QString kExpression = u"expression"_s;
 const QString kResult = u"result"_s;
 const QString kExact = u"exact"_s;
-const QRegularExpression kDigitGrouping(u"[\\x{2009}\\x{202F}]"_s);
 constexpr int kWeekDays = 7;
 
 bool enclosedWhole(const QString &expression)
@@ -62,7 +61,7 @@ QString resultInsertion(const HistoryLine &line)
 {
     if (!line.exact.isEmpty())
         return u'(' + line.exact + u')';
-    const QString result = QString(line.result).remove(kDigitGrouping);
+    const QString result = withoutGrouping(line.result);
     if (result.startsWith(kMinus))
         return u'(' + result + u')';
     return result;

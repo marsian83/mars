@@ -110,7 +110,7 @@ shortened form.
   touches nothing of libqalculate except `abort()` through `NewestRequest`.
 - Every calculation runs there. Requests queue behind the definitions load, so keys typed before
   it are answered after it.
-- A Live request aborts a running Live one; a commit aborts anything running; a Live request
+- A Live request aborts a running Live one; a commit aborts any running answer; a Live request
   never aborts a commit, it waits behind it. `cancel()` (Esc) stops the running commit and drops
   every queued request. A live answer that isn't from the newest request is dropped by its
   serial. A commit always answers, `stopped` when it was overtaken or cancelled, so the window
@@ -157,7 +157,8 @@ libqalculate has det, inverse, transpose, rref, cofactor, adj and `rk` (matrix r
 - M is an ordinary Variable created by the first M+ or M−; `memory` is empty while it is absent
   or zero. M+ and M− bracket what they add (`M - (2+3)`): the line on screen, its selection, or
   Ans after `=`. On an empty line they do nothing, while →x… stores Ans: M+ adds what is shown.
-- A store evaluates outside the abort control: it is never cut short by a key. It answers with
+- No key cuts a store short; only closing the window does, and then nothing is stored, nor by a
+  store still waiting behind it. It answers with
   `stored` or `storeFailed`, both naming the Variable, so the grid sheet stays open (and keeps the
   grid) until its own name is answered; any other refusal shows as the line's error.
 - A drawn grid is written as a vector of rows, each cell bracketed (`[[(1/2), (2)]]`): to
@@ -213,8 +214,9 @@ libqalculate has det, inverse, transpose, rref, cofactor, adj and `rk` (matrix r
 - One download at a time, gone when it ends. An ask while one runs starts nothing and marks no
   try. When any file was written, the engine thread runs `loadExchangeRates()` and answers again
   the newest request whose answer used rates: a live one through `answered` (dropped if no longer
-  newest), a commit through `commitRenewed`, which sets Ans and replaces the committed answer on
-  screen (`Entry::renewed`, only while that line is still committed) without a history line.
+  newest), a commit through `commitRenewed`, which reads the Ans from before that commit,
+  sets Ans and replaces the committed answer on screen (`Entry::renewed`, only while that line is
+  still committed) without a history line.
 - `mars-calculator-check` turns fetching off (`setFetchesRates(false)`) except in `RatesCheck`,
   which routes Qt's network through a local proxy (`QNetworkProxy::setApplicationProxy`) that
   holds, refuses, or answers each host's tunnel with a throwaway certificate: no check touches
@@ -240,8 +242,11 @@ libqalculate has det, inverse, transpose, rref, cofactor, adj and `rk` (matrix r
   in order; the loaded lines join any recorded before the load finished.
 - Newest first, under day headings, unlike the mock's tape (newest at the bottom): the column and
   the popover then show the latest line without scrolling, and a new line arrives at the top.
-- A result is inserted without its digit grouping; a fraction or a negative result is bracketed,
-  since a leading `−` right after `=` would continue from Ans.
+- A result is inserted, and copied, without its digit grouping. libqalculate also writes U+202F
+  before a unit, and ordinary spaces between the digits of a binary number and the entries of a
+  matrix, so only a space between two digits goes, an ordinary one only outside brackets, and
+  every other U+202F becomes an ordinary space, which other programs read. A fraction or a
+  negative result is bracketed when inserted, since a leading `−` right after `=` would continue from Ans.
 
 ## The window's behaviour
 
@@ -270,5 +275,6 @@ engine lacks newer methods: `Array.prototype.flat` in the key grid made no key d
   line never holds `+++`; `−` after `× ÷ ^ mod` is a sign instead, and `−` after `+` replaces
   it. With nothing to its left (line start, `(`, `;`) only `−` goes in. The pad's ⌫ deletes a whole function name (`sin(`, ` mod `), the
   keyboard's Backspace one character.
-- ± flips the sign of the number before the caret and takes a `−` right before it as that sign,
-  so `2−3` becomes `23`.
+- ± flips the sign of the number (or `Ans`) before the caret. A `+` or `−` that joins it to
+  something before it is turned over instead: `2−3` becomes `2+3` and back. Right after `=` it
+  gives `−Ans`.

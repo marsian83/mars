@@ -87,7 +87,7 @@ void Engine::cancel()
 void Engine::store(const QString &name, const QString &expression)
 {
     Evaluator *evaluator = m_evaluator.get();
-    const Request request = requestFor(RequestKind::Commit, expression);
+    const Request request = requestFor(RequestKind::Store, expression);
     QMetaObject::invokeMethod(evaluator,
                               [evaluator, name, request] { evaluator->store(name, request); });
 }
@@ -111,7 +111,7 @@ void Engine::deleteVariable(const QString &name)
 void Engine::changeMemory(MemoryChange change, const QString &expression)
 {
     Evaluator *evaluator = m_evaluator.get();
-    const Request request = requestFor(RequestKind::Commit, expression);
+    const Request request = requestFor(RequestKind::Store, expression);
     QMetaObject::invokeMethod(
         evaluator, [evaluator, change, request] { evaluator->changeMemory(change, request); });
 }

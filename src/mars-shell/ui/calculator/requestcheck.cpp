@@ -6,14 +6,6 @@
 
 using namespace Qt::StringLiterals;
 
-namespace {
-
-constexpr std::chrono::milliseconds kSlowUnderway = 300ms;
-constexpr std::chrono::milliseconds kAbortWithin = 1s;
-const QString kSlowCommit = u"sum(sqrt(x)*sin(x); 1; 10^9)"_s;
-
-}
-
 class RequestCheck : public EngineCheck
 {
     Q_OBJECT
@@ -121,7 +113,7 @@ void RequestCheck::failedAndLiveRequestsLeaveAns()
 
 void RequestCheck::staleLiveAnswerNeverShows()
 {
-    m_engine.evaluate(kSlowCommit);
+    m_engine.evaluate(kSlowExpression);
     QTest::qWait(kSlowUnderway);
     m_engine.evaluate(u"1+1"_s);
     QVERIFY(QTest::qWaitFor([&] { return m_engine.live().expression == u"1+1"_s; }, kAnswerWait));
@@ -130,7 +122,7 @@ void RequestCheck::staleLiveAnswerNeverShows()
     QCOMPARE(m_engine.live().expression, u"1+1"_s);
     QCOMPARE(m_engine.live().result, u"2"_s);
     QCOMPARE(live(u"6+1"_s).result, u"7"_s);
-    m_engine.evaluate(kSlowCommit);
+    m_engine.evaluate(kSlowExpression);
     QTest::qWait(kSlowUnderway);
     m_engine.cancel();
     QTest::qWait(kSlowUnderway);
@@ -146,7 +138,7 @@ void RequestCheck::staleLiveAnswerNeverShows()
 void RequestCheck::liveLeavesARunningCommit()
 {
     QSignalSpy answers(&m_engine, &Engine::committed);
-    m_engine.commit(kSlowCommit);
+    m_engine.commit(kSlowExpression);
     QTest::qWait(kSlowUnderway);
     m_engine.evaluate(u"1+1"_s);
     QTest::qWait(kSlowUnderway);
@@ -163,7 +155,7 @@ void RequestCheck::liveLeavesARunningCommit()
 void RequestCheck::newerCommitAbortsOlder()
 {
     QSignalSpy answers(&m_engine, &Engine::committed);
-    m_engine.commit(kSlowCommit);
+    m_engine.commit(kSlowExpression);
     QTest::qWait(kSlowUnderway);
     QElapsedTimer sinceNewer;
     sinceNewer.start();

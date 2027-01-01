@@ -18,6 +18,7 @@ using namespace Qt::StringLiterals;
 namespace {
 
 const QString kEmptyBlank = u"empty blank"_s;
+const QString kStopped = u"stopped"_s;
 const QString kVariablesNotSaved = u"Variables could not be saved"_s;
 
 KnownVariable *addedAns(Calculator &calculator)
@@ -35,7 +36,7 @@ Answer failed(const Request &request, const Failure &failure)
 
 Answer stopped(const Request &request)
 {
-    return failed(request, {u"stopped"_s});
+    return failed(request, {kStopped});
 }
 
 Answer withBlanks(const Request &request, const QString &tex)
@@ -49,6 +50,12 @@ Answer withBlanks(const Request &request, const QString &tex)
 }
 
 }
+
+struct Evaluator::AnswerWithRates
+{
+    Request request;
+    MathStructure ansBefore;
+};
 
 Evaluator::Evaluator(NewestRequest &newest) : m_newest(newest) {}
 
@@ -72,6 +79,7 @@ void Evaluator::load()
 void Evaluator::unload()
 {
     m_ratesDownload.reset();
+    m_answerWithRates.reset();
     m_ans = nullptr;
     m_calculator.reset();
 }
@@ -91,12 +99,16 @@ void Evaluator::store(const QString &name, const Request &request)
         Q_EMIT storeFailed(name, kEmptyBlank);
         return;
     }
-    const Calculation calculated = calculation(*m_calculator, request);
-    if (calculated.failure) {
-        Q_EMIT storeFailed(name, calculated.failure->error);
+    const std::optional<Calculation> calculated = calculate(request);
+    if (!calculated) {
+        Q_EMIT storeFailed(name, kStopped);
         return;
     }
-    keepVariable(*m_calculator, name, calculated.value);
+    if (calculated->failure) {
+        Q_EMIT storeFailed(name, calculated->failure->error);
+        return;
+    }
+    keepVariable(*m_calculator, name, calculated->value);
     if (!relistedAndSaved()) {
         Q_EMIT storeFailed(name, kVariablesNotSaved);
         return;
@@ -125,27 +137,38 @@ bool Evaluator::relistedAndSaved()
     return saveVariables(*m_calculator);
 }
 
+std::optional<Calculation> Evaluator::calculate(const Request &request)
+{
+    if (!m_newest.startIfCurrent(*m_calculator, request.kind, request.serial))
+        return std::nullopt;
+    Calculation calculated = calculation(*m_calculator, request);
+    const bool aborted = m_calculator->aborted();
+    m_newest.finish(*m_calculator);
+    if (aborted)
+        return std::nullopt;
+    return calculated;
+}
+
 Answer Evaluator::answerTo(const Request &request)
 {
     if (request.text.trimmed().isEmpty())
         return {.expression = request.text};
-    if (!m_newest.startIfCurrent(*m_calculator, request.kind, request.serial))
-        return stopped(request);
     m_calculator->resetExchangeRatesUsed();
-    const Calculation calculated = calculation(*m_calculator, request);
-    const int ratesUsed = m_calculator->exchangeRatesUsed();
-    const bool aborted = m_calculator->aborted();
-    m_newest.finish(*m_calculator);
-    if (aborted)
+    const std::optional<Calculation> calculated = calculate(request);
+    if (!calculated)
         return stopped(request);
     if (request.text.contains(kBlank))
-        return withBlanks(request, calculated.tex);
-    if (calculated.failure)
-        return failed(request, *calculated.failure);
+        return withBlanks(request, calculated->tex);
+    if (calculated->failure)
+        return failed(request, *calculated->failure);
+    const int ratesUsed = m_calculator->exchangeRatesUsed();
+    m_answerWithRates.reset();
+    if (ratesUsed > 0)
+        m_answerWithRates =
+            std::make_unique<AnswerWithRates>(AnswerWithRates{request, m_ans->get()});
     if (request.kind == RequestKind::Commit)
-        m_ans->set(calculated.value);
-    m_answerWithRates = ratesUsed > 0 ? std::optional(request) : std::nullopt;
-    Answer answer = described(request, calculated);
+        m_ans->set(calculated->value);
+    Answer answer = described(request, *calculated);
     answer.ratesDate = ratesDate(*m_calculator, ratesUsed);
     askForFreshRates(ratesUsed);
     return answer;
@@ -179,16 +202,21 @@ void Evaluator::loadDownloadedRates(bool saved)
 
 void Evaluator::renewAnswerWithRates()
 {
-    const std::optional<Request> request = std::exchange(m_answerWithRates, std::nullopt);
-    if (!request)
+    const std::unique_ptr<AnswerWithRates> stale = std::exchange(m_answerWithRates, nullptr);
+    if (!stale)
         return;
-    if (request->kind == RequestKind::Live) {
-        answer(*request);
+    if (stale->request.kind == RequestKind::Live) {
+        answer(stale->request);
         return;
     }
-    const Answer renewed = answerTo(*request);
-    if (renewed.error.isEmpty())
-        Q_EMIT commitRenewed(renewed);
+    const MathStructure committed = m_ans->get();
+    m_ans->set(stale->ansBefore);
+    const Answer renewed = answerTo(stale->request);
+    if (!renewed.error.isEmpty()) {
+        m_ans->set(committed);
+        return;
+    }
+    Q_EMIT commitRenewed(renewed);
 }
 
 Answer Evaluator::described(const Request &request, const Calculation &calculation) const

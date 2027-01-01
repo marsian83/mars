@@ -11,7 +11,8 @@ const QRegularExpression kBinaryOperator(u"^([+−×÷^]| mod )$"_s);
 const QRegularExpression kOperatorTail(u"(?:[+−×÷^]| mod )−?$"_s);
 const QRegularExpression kOperandMissing(u"(^|[(;]\\s*)$"_s);
 const QRegularExpression kFunctionNameTail(u"([A-Za-z]+\\(|\\s?mod\\s?)$"_s);
-const QRegularExpression kNumberTail(u"(−?)(\\d[\\d.]*)$"_s);
+const QRegularExpression kNumberTail(u"([+−]?)(\\d[\\d.]*|%1)$"_s.arg(kAnswerName));
+const QRegularExpression kOperandTail(u"[^+−×÷^(;,=\\[\\s]\\s*(?<! mod )$"_s);
 const QRegularExpression kLineBreaks(u"[\\r\\n]+"_s);
 const QRegularExpression
     kDigitGrouping(u"(\\d)[\\s\\x{2009}\\x{202F}\\x{00A0},]"
@@ -109,14 +110,18 @@ std::optional<TextChange> blankSelection(const TextField &field, bool forward)
 TextChange signFlip(const TextField &field, bool afterEquals)
 {
     if (afterEquals)
-        return insertion(field, kMinus, true);
+        return rewriting(field, kMinus + kAnswerName);
     const int caret = field.selectionEnd;
     const QRegularExpressionMatch number = kNumberTail.match(field.text.first(caret));
     if (!number.hasMatch())
         return insertion(field, kMinus, false);
-    const bool negative = !number.captured(1).isEmpty();
-    const QString digits = number.captured(2);
-    return replacement(int(number.capturedStart()), caret, negative ? digits : kMinus + digits);
+    const QString sign = number.captured(1);
+    const QString operand = number.captured(2);
+    const int from = int(number.capturedStart());
+    const bool joinsTwo = !sign.isEmpty() && kOperandTail.match(field.text.first(from)).hasMatch();
+    const QString positive = joinsTwo ? u"+"_s : QString();
+    const QString turned = sign == kMinus ? positive : QString(kMinus);
+    return replacement(from, caret, turned + operand);
 }
 
 TextChange clearing(const TextField &field)

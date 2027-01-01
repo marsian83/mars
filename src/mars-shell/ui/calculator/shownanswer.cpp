@@ -6,14 +6,16 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-const QRegularExpression kGroupingSpaces(u"[\\s\\x{2009}\\x{202F}\\x{00A0}]"_s);
+const QRegularExpression
+    kGroupingSpace(u"(?<=\\d)(?:[\\x{2009}\\x{202F}\\x{00A0}]| (?![^\\[]*\\]))(?=\\d)"_s);
+const QRegularExpression kPrintedSpace(u"[\\x{2009}\\x{202F}\\x{00A0}]"_s);
+
+}
 
 QString withoutGrouping(const QString &value)
 {
     QString ungrouped = value;
-    return ungrouped.remove(kGroupingSpaces);
-}
-
+    return ungrouped.remove(kGroupingSpace).replace(kPrintedSpace, u" "_s);
 }
 
 ShownAnswer shownAnswer(const QString &result, const QString &exact, bool exactLeads)

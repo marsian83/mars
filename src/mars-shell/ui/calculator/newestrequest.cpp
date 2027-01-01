@@ -1,7 +1,6 @@
 #include "newestrequest.h"
 
 #include <libqalculate/qalculate.h>
-#include <limits>
 
 void NewestRequest::arrived(RequestKind kind, quint64 serial)
 {
@@ -10,7 +9,7 @@ void NewestRequest::arrived(RequestKind kind, quint64 serial)
     if (kind == RequestKind::Commit)
         m_newestCommit = serial;
     if (kind == RequestKind::Commit || m_runningKind == RequestKind::Live)
-        abortRunning();
+        abortRunningAnswer();
 }
 
 void NewestRequest::cancel(quint64 serial)
@@ -18,19 +17,21 @@ void NewestRequest::cancel(quint64 serial)
     const std::lock_guard lock(m_mutex);
     m_newest = serial;
     m_newestCommit = serial;
-    abortRunning();
+    abortRunningAnswer();
 }
 
 void NewestRequest::stopAll()
 {
-    cancel(std::numeric_limits<quint64>::max());
+    const std::lock_guard lock(m_mutex);
+    m_stopped = true;
+    if (m_running)
+        m_running->abort();
 }
 
 bool NewestRequest::startIfCurrent(Calculator &calculator, RequestKind kind, quint64 serial)
 {
     const std::lock_guard lock(m_mutex);
-    const quint64 current = kind == RequestKind::Commit ? m_newestCommit : m_newest;
-    if (serial != current)
+    if (m_stopped || !isCurrent(kind, serial))
         return false;
     calculator.startControl();
     m_running = &calculator;
@@ -45,8 +46,21 @@ void NewestRequest::finish(Calculator &calculator)
     m_running = nullptr;
 }
 
-void NewestRequest::abortRunning()
+bool NewestRequest::isCurrent(RequestKind kind, quint64 serial) const
 {
-    if (m_running)
+    switch (kind) {
+    case RequestKind::Live:
+        return serial == m_newest;
+    case RequestKind::Commit:
+        return serial == m_newestCommit;
+    case RequestKind::Store:
+        return true;
+    }
+    Q_UNREACHABLE();
+}
+
+void NewestRequest::abortRunningAnswer()
+{
+    if (m_running && m_runningKind != RequestKind::Store)
         m_running->abort();
 }

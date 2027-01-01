@@ -2,10 +2,12 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLocale>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <chrono>
+#include <ctime>
 
 #include "history.h"
 #include "windowcheck.h"
@@ -19,6 +21,8 @@ constexpr std::chrono::milliseconds kLoadWait = 5s;
 constexpr int kKept = int(History::kKeptLines);
 constexpr qsizetype kLongerThanKept = History::kKeptLines + 50;
 constexpr qsizetype kLongerThanRewrite = History::kKeptLines + History::kRewriteAfterExtra + 1;
+constexpr QByteArrayView kHalfADayBehind = "WEST12";
+constexpr QByteArrayView kHalfADayAhead = "EAST-12";
 const QString kNarrowSpace = QString(QChar(0x202F));
 
 HistoryLine numbered(qsizetype number)
@@ -67,6 +71,7 @@ private Q_SLOTS:
     void insertsTheResultWithoutDigitGrouping();
     void insertsTheExpressionInBrackets();
     void clearedHistoryStaysClear();
+    void daysAreNamedAnewWhenTheDateChanges();
 
 private:
     QString fileNamed(const QString &name) const;
@@ -287,7 +292,7 @@ void HistoryCheck::insertsTheResultWithoutDigitGrouping()
     const QString file = fileNamed(u"results"_s);
     const QString grouped = u"1"_s + kNarrowSpace + u"234"_s + kNarrowSpace + u"567"_s;
     QCOMPARE(picked(answered(u"1234567"_s, grouped), false, file), u"1234567"_s);
-    QCOMPARE(picked(answered(u"5 ft to cm"_s, u"152.4 cm"_s), false, file), u"152.4 cm"_s);
+    QCOMPARE(picked(answered(u"5 ft to cm"_s, u"152.4\u202Fcm"_s), false, file), u"152.4 cm"_s);
     QCOMPARE(picked(answered(u"[1 2; 3 4]"_s, u"[1 2; 3 4]"_s), false, file), u"[1 2; 3 4]"_s);
     QCOMPARE(picked(answered(u"2−6"_s, u"−4"_s), false, file), u"(−4)"_s);
     QCOMPARE(picked(answered(u"11÷12"_s, u"0.916 666 666 667"_s, u"11/12"_s), false, file),
@@ -319,6 +324,31 @@ void HistoryCheck::clearedHistoryStaysClear()
     QVERIFY(loaded(reopened));
     QCOMPARE(reopened.rowCount(), 1);
     QCOMPARE(shown(reopened, 0, History::ResultRole), u"2"_s);
+}
+
+void HistoryCheck::daysAreNamedAnewWhenTheDateChanges()
+{
+    const bool zoneSet = qEnvironmentVariableIsSet("TZ");
+    const QByteArray zone = qgetenv("TZ");
+    const auto restored = qScopeGuard([zoneSet, zone] {
+        if (zoneSet)
+            qputenv("TZ", zone);
+        else
+            qunsetenv("TZ");
+        tzset();
+    });
+    qputenv("TZ", kHalfADayBehind);
+    tzset();
+    History history(fileNamed(u"midnight"_s));
+    QVERIFY(loaded(history));
+    history.record(answered(u"6×7"_s, u"42"_s));
+    QCOMPARE(shown(history, 0, History::DayRole), u"Today"_s);
+    QSignalSpy changes(&history, &History::dataChanged);
+    qputenv("TZ", kHalfADayAhead);
+    tzset();
+    history.followToday();
+    QCOMPARE(changes.count(), 1);
+    QCOMPARE(shown(history, 0, History::DayRole), u"Yesterday"_s);
 }
 
 std::unique_ptr<QObject> historyCheck()

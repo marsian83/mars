@@ -12,4 +12,5 @@ struct ShownAnswer
     friend bool operator==(const ShownAnswer &, const ShownAnswer &) = default;
 };
 
+QString withoutGrouping(const QString &value);
 ShownAnswer shownAnswer(const QString &result, const QString &exact, bool exactLeads);

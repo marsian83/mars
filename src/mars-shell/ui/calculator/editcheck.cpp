@@ -226,7 +226,16 @@ void EditCheck::flipsTheSignOfTheNumberBeforeTheCaret_data()
     QTest::newRow("last number only") << u"3×45|"_s << u"3×−45|"_s;
     QTest::newRow("number inside a call") << u"sin(30|"_s << u"sin(−30|"_s;
     QTest::newRow("number before the caret, not after") << u"12|+3"_s << u"−12|+3"_s;
-    QTest::newRow("a minus before it is its sign") << u"2−3|"_s << u"23|"_s;
+    QTest::newRow("taking away becomes adding") << u"2−3|"_s << u"2+3|"_s;
+    QTest::newRow("adding becomes taking away") << u"2+3|"_s << u"2−3|"_s;
+    QTest::newRow("after a closed bracket") << u"(1+2)−3|"_s << u"(1+2)+3|"_s;
+    QTest::newRow("after a percent sign") << u"5%−3|"_s << u"5%+3|"_s;
+    QTest::newRow("a sign inside a call") << u"root(−3|"_s << u"root(3|"_s;
+    QTest::newRow("a sign after a separator") << u"root(8; −3|"_s << u"root(8; 3|"_s;
+    QTest::newRow("a sign after mod") << u"7 mod −3|"_s << u"7 mod 3|"_s;
+    QTest::newRow("the answer") << u"Ans|"_s << u"−Ans|"_s;
+    QTest::newRow("the answer back again") << u"−Ans|"_s << u"Ans|"_s;
+    QTest::newRow("the answer after an operator") << u"2−Ans|"_s << u"2+Ans|"_s;
     QTest::newRow("a minus after an operator is its sign") << u"2×−3|"_s << u"2×3|"_s;
     QTest::newRow("no number inserts a minus") << u"sin(|"_s << u"sin(−|"_s;
     QTest::newRow("empty line") << u"|"_s << u"−|"_s;

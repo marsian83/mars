@@ -36,6 +36,7 @@ public:
     Q_INVOKABLE void record(const Answer &answer);
     Q_INVOKABLE void pick(int row, bool expression);
     Q_INVOKABLE void clear();
+    Q_INVOKABLE void followToday();
 
 Q_SIGNALS:
     void countChanged();
@@ -49,7 +50,6 @@ private:
     void receive(const QList<HistoryLine> &newestFirst, qsizetype linesOnDisk, quint64 generation);
     void keepWithinCap();
     void rewriteIfLong();
-    void followToday();
     void renameDays();
     QDate dayOf(int row) const;
 
