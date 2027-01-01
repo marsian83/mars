@@ -42,7 +42,14 @@ pub(super) struct Boost {
 
 impl Boost {
     pub(super) fn up(&mut self, backlight: &Backlight) {
-        let before = *self.before.get_or_insert(backlight.brightness);
+        let going_back_to = self
+            .ramp
+            .as_ref()
+            .filter(|_| self.is_ours(backlight.brightness))
+            .map(|ramp| ramp.to);
+        let before = *self
+            .before
+            .get_or_insert(going_back_to.unwrap_or(backlight.brightness));
         if before < backlight.max_brightness {
             self.ramp = Some(Ramp::new(backlight.brightness, backlight.max_brightness));
         }
@@ -53,12 +60,12 @@ impl Boost {
         else {
             return;
         };
-        let untouched = self
-            .last_set
-            .is_none_or(|last| (now - last).abs() <= STILL_OURS_WITHIN);
-        if untouched {
-            self.ramp = Some(Ramp::new(now, before));
-        }
+        self.ramp = self.is_ours(now).then(|| Ramp::new(now, before));
+    }
+
+    fn is_ours(&self, brightness: i64) -> bool {
+        self.last_set
+            .is_none_or(|last| (brightness - last).abs() <= STILL_OURS_WITHIN)
     }
 
     #[must_use]
@@ -81,5 +88,58 @@ impl Boost {
         }
         self.last_set = Some(value);
         Some(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(brightness: i64) -> Backlight {
+        Backlight {
+            name: "intel_backlight".to_string(),
+            brightness,
+            max_brightness: 400,
+        }
+    }
+
+    fn steps(boost: &mut Boost, count: usize) -> i64 {
+        (0..count).map_while(|_| boost.take_step()).last().unwrap()
+    }
+
+    #[test]
+    fn a_lightbox_reopened_on_the_way_back_still_goes_back_to_the_brightness_before_the_first() {
+        let mut boost = Boost::default();
+        boost.up(&at(100));
+        assert_eq!(steps(&mut boost, 8), 400);
+        boost.down(Some(&at(400)));
+        let half_way = steps(&mut boost, 3);
+        assert!((101..400).contains(&half_way));
+        boost.up(&at(half_way));
+        assert_eq!(steps(&mut boost, 8), 400);
+        boost.down(Some(&at(400)));
+        assert_eq!(steps(&mut boost, 8), 100);
+    }
+
+    #[test]
+    fn a_brightness_set_on_the_way_back_is_the_one_a_reopened_lightbox_goes_back_to() {
+        let mut boost = Boost::default();
+        boost.up(&at(100));
+        steps(&mut boost, 8);
+        boost.down(Some(&at(400)));
+        steps(&mut boost, 1);
+        boost.up(&at(50));
+        assert_eq!(steps(&mut boost, 8), 400);
+        boost.down(Some(&at(400)));
+        assert_eq!(steps(&mut boost, 8), 50);
+    }
+
+    #[test]
+    fn a_brightness_set_on_the_way_up_ends_the_ramp_when_the_lightbox_closes() {
+        let mut boost = Boost::default();
+        boost.up(&at(100));
+        steps(&mut boost, 2);
+        boost.down(Some(&at(50)));
+        assert_eq!(boost.take_step(), None);
     }
 }

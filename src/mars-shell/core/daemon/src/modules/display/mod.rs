@@ -32,6 +32,7 @@ use crate::module::Module;
 use crate::util;
 use crate::util::inotify;
 use crate::util::inotify::Inotify;
+use crate::util::machine_zone::REGION_TOPIC;
 use crate::util::xdg;
 use commands::BRIGHTNESS;
 use commands::Held;
@@ -41,7 +42,6 @@ use commands::show;
 use commands::take_boost_step;
 use commands::ui_went_away;
 use kernel_notified::changed;
-use night_light::REGION;
 use watches::Watches;
 use watches::is_ours;
 
@@ -86,7 +86,7 @@ async fn run(ctx: Ctx) -> anyhow::Result<()> {
     let night_light_wd = ino.add(&runtime, inotify::dir_changes()).ok();
     let mut held = Held::start(&ctx, &runtime).await?;
     let mut ui = ctx.hub.follow(&["ui.shown"]);
-    let mut region = ctx.hub.follow(&[REGION]);
+    let mut region = ctx.hub.follow(&[REGION_TOPIC]);
     loop {
         let mut watches = Watches::open(&root, &ino);
         show(&ctx, (&root, &runtime), &held).await?;

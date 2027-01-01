@@ -23,6 +23,8 @@ const PROFILE_KEY: &str = "arrangement";
 const PROFILE_TITLE: &str = "Colour profile";
 const PROFILE_FILTER: &str = "ICC profiles";
 const PROFILE_GLOBS: [&str; 2] = ["*.icc", "*.icm"];
+const NAME_IS_NOT_TEXT: &str =
+    "That file or its folder has a name Mars can't read. Rename it, then choose it again";
 const NO_SUCH_DEVICE: &str = "That device isn't connected";
 const CANNOT_ROUTE_AUDIO: &str = "Bluetooth audio can't be changed for it right now";
 const CANNOT_PAIR: &str = "Bluetooth can't pair with it right now";
@@ -405,6 +407,11 @@ impl Arranging {
             Ok(Some(path)) => path,
             Ok(None) => return cmd.reply.ok(json!({"path": null})),
             Err(error) => return cmd.reply.err(error),
+        };
+        let Some(path) = path.to_str() else {
+            return cmd
+                .reply
+                .err(CmdError::bad_request(NAME_IS_NOT_TEXT.into()));
         };
         let args = json!({"id": id.0, "path": path});
         let answer = match Change::asked("arrangement.profile", &args) {

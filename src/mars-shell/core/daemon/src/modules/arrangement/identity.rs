@@ -8,6 +8,7 @@ const BUILT_IN_NAME: &str = "Built-in display";
 const BUILT_IN_LABEL: &str = "Built-in";
 const MM_PER_INCH: f64 = 25.4;
 const BELIEVABLE_DIAGONAL_MM: f64 = 2500.0;
+const SHAPES_GIVEN_AS_SIZES_MM: [(u32, u32); 2] = [(1600, 900), (1600, 1000)];
 const DETAIL_SEPARATOR: &str = " · ";
 const SET_SEPARATOR: &str = " + ";
 const COMPANY_WORDS: [&str; 6] = ["inc", "inc.", "corp", "corp.", "co.", "ltd"];
@@ -178,7 +179,8 @@ pub(super) fn believable_diagonal_mm(output: &Output) -> Option<f64> {
     let diagonal_mm = f64::from(output.physical_width).hypot(f64::from(output.physical_height));
     let believable = output.physical_width > 0
         && output.physical_height > 0
-        && diagonal_mm < BELIEVABLE_DIAGONAL_MM;
+        && diagonal_mm < BELIEVABLE_DIAGONAL_MM
+        && !SHAPES_GIVEN_AS_SIZES_MM.contains(&(output.physical_width, output.physical_height));
     believable.then_some(diagonal_mm)
 }
 
@@ -267,6 +269,19 @@ mod tests {
                                      "physicalHeight": 900}),
         );
         assert_eq!(name_of(&odyssey), "Samsung Odyssey G7");
-        assert_eq!(detail_of(&odyssey), "72-inch · HDMI");
+        assert_eq!(detail_of(&odyssey), "HDMI");
+    }
+
+    #[test]
+    fn a_size_that_only_gives_the_shape_is_not_shown_but_a_large_tv_keeps_its_own() {
+        let sized = |width: u32, height: u32| {
+            detail_of(&output(
+                &json!({"name": "HDMI-A-1", "physicalWidth": width, "physicalHeight": height}),
+            ))
+        };
+        assert_eq!(sized(1600, 900), "HDMI");
+        assert_eq!(sized(1600, 1000), "HDMI");
+        assert_eq!(sized(1650, 930), "75-inch · HDMI");
+        assert_eq!(sized(1872, 1053), "85-inch · HDMI");
     }
 }

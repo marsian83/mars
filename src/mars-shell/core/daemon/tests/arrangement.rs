@@ -5,9 +5,14 @@
 
 pub mod common;
 
+use std::ffi::OsStr;
+use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
+use common::SHORT_WAIT;
 use common::eventually;
+use common::files::Watcher;
 use common::screens::DELL;
 use common::screens::PANEL;
 use common::screens::SOON;
@@ -21,6 +26,7 @@ use common::screens::ready;
 use common::screens::thing;
 use common::screens::wait_for_things;
 use mars_core_proto::Role;
+use mars_core_proto::ToCore;
 use serde_json::json;
 
 const A_TRIAL_AND_MORE: Duration = Duration::from_secs(14);
@@ -210,6 +216,43 @@ fn a_colour_profile_is_set_and_cleared() {
         ),
         Err("bad_request".into())
     );
+}
+
+#[test]
+fn a_chosen_profile_whose_name_is_not_text_is_refused() {
+    let screens = Screens::new("profile-bytes", "desk.json");
+    let core = screens.core("arrangement,files", &[], &[]);
+    wait_for_things(&core, 2);
+    fs::write(
+        screens.root.join(OsStr::from_bytes(b"caf\xe9.icc")),
+        "profile",
+    )
+    .unwrap();
+    let mut page = Watcher::new(&core, Role::Ui);
+    page.follow("prompts");
+    let mut asking = core.client(Role::Ctl);
+    asking
+        .send(&ToCore::Cmd {
+            id: Some("choose".into()),
+            verb: "arrangement.profile.choose".into(),
+            args: json!({"id": DELL}),
+        })
+        .unwrap();
+    let picks = page.until("prompts", SHORT_WAIT, |rows| {
+        rows.as_array().is_some_and(|rows| !rows.is_empty())
+    });
+    let picked = format!("\0{}/caf%E9.icc", screens.root.display());
+    page.client
+        .call(
+            "prompt.answer",
+            json!({"id": picks[0]["id"], "paths": [picked]}),
+        )
+        .unwrap()
+        .unwrap();
+    let refused = asking.reply("choose").unwrap().unwrap_err();
+    assert_eq!(refused.code, "bad_request");
+    assert!(refused.msg.contains("Rename it"), "{}", refused.msg);
+    assert!(thing(&arrangement(&core), DELL).get("profile").is_none());
 }
 
 #[test]

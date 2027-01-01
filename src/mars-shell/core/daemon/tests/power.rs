@@ -5,43 +5,28 @@
 
 pub mod common;
 
-use std::env;
 use std::fs;
 use std::io::Read as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::power::{after_power_caught_up, copy_recorded_laptop};
 use common::wayland::{Compositor, FIRST_BOUND, word};
-use common::{Core, eventually, snap};
+use common::{Core, TempFolder, eventually, snap};
 use mars_core_proto::Role;
 use mars_core_proto::client::Client;
 use serde_json::{Value, json};
 
 const PROFILE: &str = "sys/firmware/acpi/platform_profile";
+const RUNTIME: &str = "run";
 
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(name: &str) -> Scratch {
-        let dir = env::temp_dir().join(format!("mars-core-power-{}-{name}", process::id()));
-        common::remove_dir_if_present(&dir);
-        Scratch(dir)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        common::remove_dir_if_present(&self.0);
-    }
-}
-
-fn world(name: &str) -> (Scratch, PathBuf, PathBuf) {
-    let scratch = Scratch::new(name);
-    let (root, state) = (scratch.0.join("root"), scratch.0.join("state"));
+fn world(name: &str) -> (TempFolder, PathBuf, PathBuf) {
+    let scratch = TempFolder::new(&format!("power-{name}"));
+    let (root, state) = (scratch.join("root"), scratch.join("state"));
+    fs::create_dir_all(state.with_file_name(RUNTIME)).unwrap();
     copy_recorded_laptop(&root, &state);
     (scratch, root, state)
 }
@@ -49,13 +34,18 @@ fn world(name: &str) -> (Scratch, PathBuf, PathBuf) {
 fn start(root: &Path, state: &Path, extra: &[&str]) -> Core {
     let mut args = vec!["--modules", "power"];
     args.extend_from_slice(extra);
-    Core::start_with(
-        &args,
-        &[
-            ("MARS_SYSROOT", root.to_str().unwrap()),
-            ("MARS_POWER_STATE_DIR", state.to_str().unwrap()),
-        ],
-    )
+    start_with(root, state, &args, &[])
+}
+
+fn start_with(root: &Path, state: &Path, args: &[&str], more: &[(&str, &str)]) -> Core {
+    let runtime = state.with_file_name(RUNTIME);
+    let mut variables = vec![
+        ("MARS_SYSROOT", root.to_str().unwrap()),
+        ("MARS_POWER_STATE_DIR", state.to_str().unwrap()),
+        ("XDG_RUNTIME_DIR", runtime.to_str().unwrap()),
+    ];
+    variables.extend_from_slice(more);
+    Core::start_with(args, &variables)
 }
 
 fn assert_recorded_topics(core: &Core) {
@@ -104,7 +94,7 @@ const CPUS: &str = "sys/devices/system/cpu";
 const CPUS_ENERGY_PREFERENCE: &str =
     "sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference";
 const KEPT_MODE: &str = "power-mode";
-const NO_ACCESS: &str = "No write access: run setup.sh to set up power control.";
+const NO_ACCESS: &str = "This account can't change power settings.";
 
 fn energy_preference(root: &Path, cpu: &str) -> PathBuf {
     root.join(CPUS)
@@ -256,15 +246,13 @@ const IDLE_GLOBALS: [(u32, &str, u32); 2] = [(3, "ext_idle_notifier_v1", 2), (9,
 fn the_cpus_go_fast_while_the_compositor_sees_input() {
     let (scratch, root, state) = world("boost");
     with_energy_preferences(&root);
-    let display = scratch.0.join("wayland-test");
+    let display = scratch.join("wayland-test");
     let compositor = Compositor::serve(&display, &IDLE_GLOBALS, 3);
-    let core = Core::start_with(
+    let core = start_with(
+        &root,
+        &state,
         &["--modules", "power"],
-        &[
-            ("MARS_SYSROOT", root.to_str().unwrap()),
-            ("MARS_POWER_STATE_DIR", state.to_str().unwrap()),
-            ("WAYLAND_DISPLAY", display.to_str().unwrap()),
-        ],
+        &[("WAYLAND_DISPLAY", display.to_str().unwrap())],
     );
     let asked = compositor
         .asked
@@ -303,7 +291,7 @@ fn the_cpus_go_fast_while_the_compositor_sees_input() {
     preference_is("power");
 }
 
-fn world_with_cpu_modes_only(name: &str) -> (Scratch, PathBuf, PathBuf) {
+fn world_with_cpu_modes_only(name: &str) -> (TempFolder, PathBuf, PathBuf) {
     let (scratch, root, state) = world(name);
     fs::remove_file(root.join(PROFILE)).unwrap();
     with_energy_preferences(&root);
@@ -363,13 +351,7 @@ fn without_firmware_modes_the_cpus_preferences_are_the_modes() {
 #[test]
 fn a_cpu_mode_picked_outside_the_panel_pops_up() {
     let (_scratch, root, state) = world_with_cpu_modes_only("cpu-modes-osd");
-    let core = Core::start_with(
-        &["--modules", "power,osd"],
-        &[
-            ("MARS_SYSROOT", root.to_str().unwrap()),
-            ("MARS_POWER_STATE_DIR", state.to_str().unwrap()),
-        ],
-    );
+    let core = start_with(&root, &state, &["--modules", "power,osd"], &[]);
     eventually(Duration::from_secs(3), || {
         snap(&core.socket(), "power.mode")["current"] == "performance"
     });
@@ -760,13 +742,7 @@ fn balanced_rests_the_cpus_lower_once_the_charger_is_pulled() {
 fn a_mode_changed_elsewhere_pops_up_unless_the_panel_shows() {
     let (_scratch, root, state) = world("osd");
     fs::write(root.join(PROFILE), "quiet\n").unwrap();
-    let core = Core::start_with(
-        &["--modules", "power,osd"],
-        &[
-            ("MARS_SYSROOT", root.to_str().unwrap()),
-            ("MARS_POWER_STATE_DIR", state.to_str().unwrap()),
-        ],
-    );
+    let core = start_with(&root, &state, &["--modules", "power,osd"], &[]);
     after_power_caught_up(&core);
     let mut ui = core.client(Role::Ui);
     ui.sub(&["osd"]).unwrap().unwrap();
@@ -886,6 +862,7 @@ fn refusal_of_dev_core(
     let mut child = command
         .env("MARS_POWER_STATE_DIR", state)
         .env("MARS_SYSROOT", sysroot)
+        .env("XDG_RUNTIME_DIR", dir)
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
@@ -913,8 +890,8 @@ fn refusal_of_dev_core(
 
 #[test]
 fn a_dev_core_that_may_write_refuses_a_state_dir_outside_its_own() {
-    let scratch = Scratch::new("guard");
-    let (dir, elsewhere) = (scratch.0.join("dev"), scratch.0.join("elsewhere"));
+    let scratch = TempFolder::new("power-guard");
+    let (dir, elsewhere) = (scratch.join("dev"), scratch.join("elsewhere"));
     fs::create_dir_all(dir.join("state")).unwrap();
     fs::create_dir_all(&elsewhere).unwrap();
     let (code, err) = refusal_of_dev_core(&dir, &elsewhere, &elsewhere, Allow::Power).unwrap();

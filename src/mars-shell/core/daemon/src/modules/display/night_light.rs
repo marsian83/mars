@@ -12,11 +12,11 @@ use crate::module::Ctx;
 use crate::modules::theme::settings_file::{NIGHTLIGHT, NIGHTLIGHT_SCHEDULE, NIGHTLIGHT_WARMTH};
 use crate::modules::theme::trial::{Mode, SettingsFiles};
 use crate::util::atomic_file::written_if_changed;
+use crate::util::machine_zone::{REGION_TOPIC, machine_zone};
 use crate::util::xdg;
 
 const NIGHT_LIGHT: &str = "mars-nightlight";
 const CONF_FILE: &str = "mars/nightlight.conf";
-pub(super) const REGION: &str = "region";
 
 #[derive(Clone, Debug)]
 pub(super) struct NightShown {
@@ -52,19 +52,11 @@ fn conf_path() -> PathBuf {
 }
 
 fn clock_in(hub: &Hub) -> Clock {
-    let region = hub.get(REGION);
-    let zone = region
-        .as_ref()
-        .and_then(|region| region.get("time_zone"))
-        .and_then(Value::as_str)
-        .filter(|zone| !zone.is_empty())
-        .map(str::to_string);
-    let hours24 = region
-        .as_ref()
-        .and_then(|region| region.get("hours24"))
-        .and_then(Value::as_bool)
+    let hours24 = hub
+        .get(REGION_TOPIC)
+        .and_then(|region| region["hours24"].as_bool())
         .unwrap_or(true);
-    Clock::new(zone, hours24)
+    Clock::new(machine_zone(hub), hours24)
 }
 
 fn internal(error: &impl ToString) -> CmdError {

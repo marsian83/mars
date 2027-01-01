@@ -24,8 +24,8 @@ is on, as the OSD, launcher and hotkey service read them. All sysfs paths sit un
   is never an already dimmed one. The undim puts back every kept level, each on the device
   it was read from. The kept levels are also in `$XDG_RUNTIME_DIR/mars-idle-dim.json`, so a
   core restarted while dimmed (every deploy restarts it) still puts them back.
-- `display.boost {on}`: on keeps the level it found (once)
-  and eases to max; off eases back, but only if the brightness is still the last one it set
+- `display.boost {on}`: on keeps the level it found (once; on the way back, the level that way
+  goes to) and eases to max; off eases back, but only if the brightness is still the last one it set
   (±1; someone pressed a key meanwhile otherwise). 8 steps 25 ms apart, ease-out
   `1 - (1 - i/8)^2`, rounded half-even.
   brightnessctl writes each step, as in the module's other writes. A ui that goes away while

@@ -209,8 +209,8 @@ the file is written directly, and the kernel's refusal is the no-access answer. 
 any login session, so a polkit rule asking for an active local session never matches it), and
 power-profiles-daemon (three modes, and it writes the CPU's preference itself).
 
-A refused connect or write (EACCES/EPERM) answers `failed` "No write access: run setup.sh to
-set up power control.", any other error "Couldn't apply: REASON". A mode also sets every
+A refused connect or write (EACCES/EPERM) answers `failed` "This account can't change power
+settings." (someone not in wheel, or no socket), any other error "Couldn't apply: REASON". A mode also sets every
 `cpuN/cpufreq/energy_performance_preference` that differs (errors there are ignored) and is
 remembered in power.json for the power source it was picked on (`profile` on battery,
 `charger_profile` on the charger). The preference a mode rests at is the table's

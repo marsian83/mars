@@ -155,7 +155,8 @@ port; two connected screens with the same id get ` on CONNECTOR` added, and a sc
 none of the three is its connector. Names: the built-in panel is "Built-in display"; else the
 model, with the make's first word in front when the model doesn't start with it; a model that
 is only a code (`0x4189`) gives "MAKE display". The diagonal in `detail` comes from the EDID
-size, left out past 2.5 m (TVs report nonsense).
+size, left out past 2.5 m (TVs report nonsense) and for 160 x 90 or 160 x 100 cm: that is the
+shape (16:9, 16:10) written where the size belongs, as an Odyssey G7 does.
 
 ## Sizes
 

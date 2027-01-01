@@ -169,45 +169,29 @@ pub(super) struct Words {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Clock {
-    zone: Option<String>,
+    zone: TimeZone,
     hours24: bool,
 }
 
 impl Clock {
     #[must_use]
-    pub(super) fn new(zone: Option<String>, hours24: bool) -> Clock {
+    pub(super) fn new(zone: TimeZone, hours24: bool) -> Clock {
         Clock { zone, hours24 }
     }
 
-    fn zone(&self) -> TimeZone {
-        self.zone
-            .as_deref()
-            .and_then(|name| TimeZone::get(name).ok())
-            .unwrap_or_else(TimeZone::system)
-    }
-
     fn time_of(&self, at: Timestamp) -> String {
-        let local = at.to_zoned(self.zone());
-        let (hour, minute) = (local.hour(), local.minute());
-        if self.hours24 {
-            return format!("{hour:02}:{minute:02}");
-        }
-        let half = if hour < 12 { "AM" } else { "PM" };
-        let twelve = match hour % 12 {
-            0 => 12,
-            other => other,
-        };
-        format!("{twelve}:{minute:02} {half}")
+        at.to_zoned(self.zone.clone())
+            .strftime(date_words::time_in(self.hours24))
+            .to_string()
     }
 
     fn day_of(&self, at: Timestamp, now: Timestamp) -> Option<String> {
         if at.as_second().saturating_sub(now.as_second()) < BARE_TIME_WITHIN_SECONDS {
             return None;
         }
-        let zone = self.zone();
-        let day = at.to_zoned(zone.clone()).date();
+        let day = at.to_zoned(self.zone.clone()).date();
         let ahead = now
-            .to_zoned(zone)
+            .to_zoned(self.zone.clone())
             .date()
             .until(day)
             .map_or(i32::MAX, |span| span.get_days());
@@ -237,7 +221,7 @@ mod tests {
     const TEN_PM: i64 = 1_765_038_600;
 
     fn kolkata(hours24: bool) -> Clock {
-        Clock::new(Some("Asia/Kolkata".into()), hours24)
+        Clock::new(TimeZone::get("Asia/Kolkata").unwrap(), hours24)
     }
 
     fn at(second: i64) -> Timestamp {
@@ -370,7 +354,7 @@ mod tests {
     #[test]
     fn the_time_is_said_in_the_zone_the_region_names() {
         let at_seven = "on=1 until=1765071000 until_is=time held=1 place=1";
-        let berlin = Clock::new(Some("Europe/Berlin".into()), true);
+        let berlin = Clock::new(TimeZone::get("Europe/Berlin").unwrap(), true);
         assert_eq!(
             said(at_seven, &berlin, Schedule::Custom, NOON),
             "until 02:30"

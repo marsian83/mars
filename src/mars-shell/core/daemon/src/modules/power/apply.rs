@@ -16,7 +16,7 @@ use crate::util::sysfs;
 const ROOT_ANSWER_WITHIN: Duration = Duration::from_secs(5);
 const START_BELOW_LIMIT: i64 = 10;
 const START_UNDER_FULL: i64 = 99;
-pub(super) const NO_ACCESS: &str = "No write access: run setup.sh to set up power control.";
+pub(super) const NO_ACCESS: &str = "This account can't change power settings.";
 const HELD_AT_FULL_SPEED: &str = "the CPU's governor is set to \"performance\", which runs it at full speed, so only Performance works until that changes";
 
 #[derive(Debug, Error)]

@@ -4,7 +4,6 @@ use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
-use jiff::tz::TimeZone;
 use serde_json::json;
 use tokio::time::Instant;
 
@@ -26,6 +25,7 @@ use crate::modules::idle;
 use crate::util::beat::Beat;
 use crate::util::behind::is_behind;
 use crate::util::charge::Levels;
+use crate::util::machine_zone::machine_zone;
 use crate::util::state_file_watch::StateFileWatch;
 use crate::util::{mono, now_s, now_whole_s, sleep_until};
 
@@ -53,7 +53,6 @@ pub(super) struct Watcher {
     ctx: Ctx,
     sys: Arc<Sys>,
     eta: Eta,
-    tz: TimeZone,
     shown: bool,
     mem: PanelMemory,
     last_mode_context: ModeContext,
@@ -72,7 +71,6 @@ impl Watcher {
             ctx,
             sys,
             eta: Eta::default(),
-            tz: TimeZone::try_system().unwrap_or(TimeZone::UTC),
             shown: false,
             mem: PanelMemory::default(),
             last_mode_context: ModeContext::default(),
@@ -189,7 +187,7 @@ impl Watcher {
             effects,
             performance,
             self.levels,
-            self.ctx.shown(),
+            self.ctx.hub.clone(),
         )
         .await
     }
@@ -265,10 +263,11 @@ impl Watcher {
             history: self.mem.history_due(mono()),
             details: self.details,
         };
+        let zone = machine_zone(&self.ctx.hub);
         let (sys, mut eta, tz) = (
             Arc::clone(&self.sys),
             mem::take(&mut self.eta),
-            self.tz.clone(),
+            zone.clone(),
         );
         let Ok((reading, at, eta)) = tokio::task::spawn_blocking(move || {
             let at = ReadTime {
@@ -283,7 +282,7 @@ impl Watcher {
         };
         self.eta = eta;
         self.last_mode_context.clone_from(&reading.context);
-        let out = render(reading, &mut self.mem, &self.tz, at, self.levels);
+        let out = render(reading, &mut self.mem, &zone, at, self.levels);
         for (topic, value) in out.states {
             self.ctx.state(topic, value);
         }

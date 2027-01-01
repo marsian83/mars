@@ -6,7 +6,6 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use jiff::tz::TimeZone;
 use rustix::time::ClockId;
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
@@ -20,6 +19,7 @@ use super::watch::{Daemon, Lights, Notice, PerformanceFlag, Woke, World, WriteEr
 use crate::hub::{Follower, Hub, Shown};
 use crate::modules::display;
 use crate::util::charge::Levels;
+use crate::util::machine_zone::machine_zone;
 use crate::util::wayland::input_use::{Heeding, InputUse, InputUseWatch};
 use crate::util::{mono, now_s, sleep_until};
 
@@ -40,7 +40,7 @@ pub(super) enum Effects {
 pub(super) struct Machine {
     sys: Arc<Sys>,
     eta: Eta,
-    tz: TimeZone,
+    hub: Hub,
     effects: Effects,
     shown: watch::Receiver<Shown>,
 }
@@ -95,7 +95,7 @@ impl World for Machine {
         now_s()
     }
     fn today(&self) -> String {
-        view::today(now_s(), &self.tz).to_string()
+        view::today(now_s(), &machine_zone(&self.hub)).to_string()
     }
     fn on_ac(&mut self) -> bool {
         self.sys.on_ac()
@@ -290,11 +290,11 @@ impl Background {
         effects: Effects,
         performance: PerformanceFlag,
         levels: Levels,
-        shown: watch::Receiver<Shown>,
+        hub: Hub,
     ) -> anyhow::Result<Background> {
         let boost = Boost::new(Arc::clone(&sys), &effects);
         let (input, touches) = match &effects {
-            Effects::Act(hub) => (
+            Effects::Act(_) => (
                 Some(InputUseWatch::start(boost::HOLD, Heeding::InputAlone)),
                 Some(hub.follow(&[TOUCHPAD_TOPIC])),
             ),
@@ -303,9 +303,9 @@ impl Background {
         let mut machine = Machine {
             sys,
             eta: Eta::default(),
-            tz: TimeZone::try_system().unwrap_or(TimeZone::UTC),
+            shown: hub.shown(),
+            hub,
             effects,
-            shown,
         };
         let running = tokio::task::spawn_blocking(move || {
             let mut daemon = Daemon::new(&mut machine, performance, levels);
