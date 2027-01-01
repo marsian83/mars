@@ -33,6 +33,8 @@ fn copy_request(source: &Path, into: &Path) -> Request {
         into: Some(into.to_path_buf()),
         window: None,
         on_clash: None,
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed: Vec::new(),
         permissions: None,
@@ -185,6 +187,8 @@ fn trash_request(kind: JobKind, trash: &Path) -> Request {
         into: None,
         window: None,
         on_clash: None,
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed: vec![item],
         permissions: None,
@@ -293,6 +297,8 @@ fn undo_request(plan: &UndoPlan) -> Request {
         into: None,
         window: None,
         on_clash: None,
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed: Vec::new(),
         permissions: None,
@@ -311,6 +317,8 @@ fn permissions_request(path: &Path) -> Request {
         into: None,
         window: None,
         on_clash: None,
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed: Vec::new(),
         permissions: Some(PermissionsRequest {
@@ -368,6 +376,7 @@ fn an_undo_plan_or_a_permission_change_that_reaches_a_mount_is_helped_even_when_
             came_from: mount.path.join("a.txt"),
             print: Fingerprint::read(&local).unwrap(),
             contents: Contents::Unlisted,
+            copied_from: None,
         }],
     };
     assert!(helped::wants_helper(&undo_request(&plan), Some(&plan)));

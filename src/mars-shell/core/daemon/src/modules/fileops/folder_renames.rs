@@ -299,6 +299,7 @@ impl<'work> FolderRenames<'work> {
                 came_from: came_from.clone(),
                 print,
                 contents: Contents::Unlisted,
+                copied_from: None,
             });
         }
         self.work.journal_finished(&came_from);

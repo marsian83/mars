@@ -15,10 +15,12 @@ use super::super::files::mime::MimeDb;
 #[cfg(test)]
 use super::super::files::trash::TrashPlace;
 use super::super::files::trash::{self, InfoFileRoom, MountTable, Trashed, Untrashable, Usable};
+use super::answered::AnsweredScan;
 use super::clash_list::{self, Answers, Clash};
 use super::info_ahead::InfoAhead;
 use super::job::{
-    Answer, Halt, ItemError, JobId, LandedAs, Phase, Problem, ProblemCode, Request, Settled,
+    Answer, ClashAnswer, Halt, ItemError, JobId, LandedAs, Phase, Problem, ProblemCode, Request,
+    Settled, SettledClash,
 };
 use super::journal::{self, Journal};
 use super::progress::Progress;
@@ -40,6 +42,8 @@ pub(super) enum Note {
     Problem(Problem),
     LeftInBoth(#[serde(with = "wire_path::one")] PathBuf),
     Undoable(Undoable),
+    Answered(AnsweredScan),
+    SettledClash(SettledClash),
     Settled(Settled),
     Password {
         #[serde(with = "wire_path::one")]
@@ -360,23 +364,57 @@ impl Work {
         self.send(Note::Ended(end));
     }
 
-    pub(super) fn answer_to(&self, clashes: &[Clash]) -> Result<Answers, Halt> {
-        self.answer_shown(clashes, clashes)
+    pub(super) fn answers_to(
+        &self,
+        about: &Path,
+        clashes: &[Clash],
+        as_shown: impl Fn(&Clash) -> Clash,
+    ) -> Result<Answers, Halt> {
+        let earlier = (self.request.answered.iter()).find(|scan| scan.about == about);
+        if let Some(earlier) = earlier {
+            return Ok(Answers::each(clashes, earlier.ticks_again(clashes)));
+        }
+        let is_ours = |clash: &Clash| self.request.retrying && clash.landed_already();
+        let open: Vec<&Clash> = clashes.iter().filter(|clash| !is_ours(clash)).collect();
+        let ticks = match self.request.on_clash {
+            Some(answer) => vec![answer; open.len()],
+            None if open.is_empty() => Vec::new(),
+            None => self.asked(&open.iter().copied().map(as_shown).collect::<Vec<_>>())?,
+        };
+        let scan = AnsweredScan::new(about, &open, &ticks);
+        self.journal_write(|journal| journal.answered(&scan));
+        self.send(Note::Answered(scan));
+        let mut ticks = ticks.into_iter();
+        let all = clashes.iter().map(|clash| {
+            if is_ours(clash) {
+                Some(ClashAnswer::Skip)
+            } else {
+                ticks.next()
+            }
+        });
+        Ok(Answers::each(clashes, all))
     }
 
-    pub(super) fn answer_shown(&self, clashes: &[Clash], shown: &[Clash]) -> Result<Answers, Halt> {
+    pub(super) fn settled_clash(&self, clash: SettledClash) {
+        self.journal_write(|journal| journal.settled_clash(&clash));
+        self.send(Note::SettledClash(clash));
+    }
+
+    fn asked(&self, shown: &[Clash]) -> Result<Vec<ClashAnswer>, Halt> {
         self.send(Note::Asking {
             clashes: shown.len(),
             msg: clash_list::ask_message(shown),
             rows: clash_list::rows(shown, &MimeDb::installed()),
         });
-        let answer = self.answers.recv().map_err(|_| Halt::Canceled)?;
-        self.checkpoint()?;
-        Ok(match answer {
-            Answer::All(answer) => Answers::all(clashes, Some(answer)),
-            Answer::Each(ticks) => Answers::each(clashes, &ticks),
-            Answer::Password(_) => Answers::default(),
-        })
+        loop {
+            let answer = self.answers.recv().map_err(|_| Halt::Canceled)?;
+            self.checkpoint()?;
+            match answer {
+                Answer::All(answer) => return Ok(vec![answer; shown.len()]),
+                Answer::Each(ticks) => return Ok(ticks),
+                Answer::Password(_) => {}
+            }
+        }
     }
 
     pub(super) fn password(&self, archive: &Path) -> Result<Option<String>, Halt> {

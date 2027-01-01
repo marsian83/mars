@@ -1,13 +1,16 @@
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::Path;
 
-use rustix::fs::{CWD, RenameFlags};
+use rustix::fs::{CWD, Gid, Mode, RenameFlags};
 use rustix::io::Errno;
 
 use super::super::files::moving::MoveError;
 use super::super::files::trash::{self, MountTable, RestoreError};
 use super::super::props::permissions::{Before, Handle};
-use super::job::{Halt, ItemError, JobKind, Phase, ProblemCode};
+use super::clash_list::Answers;
+use super::job::{ClashAnswer, Halt, ItemError, JobKind, Phase, ProblemCode};
 use super::manifest::Manifest;
 use super::mounts::MountKind;
 use super::progress::Totals;
@@ -16,12 +19,13 @@ use super::removing::{self, Keeper, name_text};
 use super::renaming;
 use super::tree_copy::Copier;
 use super::tree_move;
-use super::undo::{Removal, UndoPlan, Undoable};
+use super::undo::{MergedFolder, Removal, UndoPlan, Undoable};
 use super::walking::Folder;
 use super::work::Work;
-use crate::util::fingerprint::Fingerprint;
+use crate::util::fingerprint::{Fingerprint, ItemId};
 
 const FOLDER_GONE: &str = "Its folder is gone, so it stays in the Trash; restoring it from the Trash makes the folder again";
+const PARTLY_TAKEN: &str = "Some of it has an old name that is taken now, so that stayed";
 
 pub(super) fn undo_all(work: &Work, plan: &UndoPlan) -> Result<(), Halt> {
     if plan.undoes == Some(JobKind::Rename) {
@@ -33,10 +37,12 @@ pub(super) fn undo_all(work: &Work, plan: &UndoPlan) -> Result<(), Halt> {
         bytes: 0,
     });
     let table = MountTable::read();
+    folders_made_again(work, &plan.items)?;
     let (put_backs, others): (Vec<_>, Vec<_>) = plan
         .items
         .iter()
         .partition(|item| matches!(item, Undoable::Trashed(_)));
+    let moved_here = plan.items.iter().filter_map(moved_to).collect();
     let mut made_in_a_row = Vec::new();
     for item in others.into_iter().chain(put_backs) {
         if let Some(made) = MadeByTheJob::in_item(item, plan.undoes) {
@@ -46,12 +52,55 @@ pub(super) fn undo_all(work: &Work, plan: &UndoPlan) -> Result<(), Halt> {
         put_aside(work, &table, &made_in_a_row)?;
         made_in_a_row.clear();
         work.checkpoint()?;
-        undone_alone(work, item)?;
+        undone_alone(work, item, &moved_here)?;
     }
     put_aside(work, &table, &made_in_a_row)
 }
 
-fn undone_alone(work: &Work, item: &Undoable) -> Result<(), Halt> {
+fn moved_to(item: &Undoable) -> Option<&Path> {
+    match item {
+        Undoable::Placed { now_at, .. } => Some(now_at),
+        _ => None,
+    }
+}
+
+fn folders_made_again(work: &Work, items: &[Undoable]) -> Result<(), Halt> {
+    let come_back_whole: HashSet<&Path> = items.iter().filter_map(came_from).collect();
+    let mut emptied: Vec<&MergedFolder> = items
+        .iter()
+        .filter_map(|item| match item {
+            Undoable::Emptied(folder) => Some(folder),
+            _ => None,
+        })
+        .filter(|folder| !(folder.path.ancestors()).any(|at| come_back_whole.contains(at)))
+        .collect();
+    emptied.sort_by_key(|folder| &folder.path);
+    for folder in emptied {
+        work.checkpoint()?;
+        match made_again(folder) {
+            Ok(()) | Err(Errno::EXIST) => {}
+            Err(error) => work.noted(&folder.path, Err(error.into()))?,
+        }
+    }
+    Ok(())
+}
+
+fn came_from(item: &Undoable) -> Option<&Path> {
+    match item {
+        Undoable::Placed { came_from, .. } => Some(came_from),
+        _ => None,
+    }
+}
+
+fn made_again(folder: &MergedFolder) -> Result<(), Errno> {
+    let (into, name) = Folder::holding(&folder.path)?;
+    rustix::fs::mkdirat(&into, &name, Mode::RWXU)?;
+    let made = into.child(&name)?;
+    rustix::fs::fchown(&made, None, Some(Gid::from_raw(folder.before.gid)))?;
+    rustix::fs::fchmod(&made, Mode::from_raw_mode(folder.before.mode))
+}
+
+fn undone_alone(work: &Work, item: &Undoable, moved_here: &HashSet<&Path>) -> Result<(), Halt> {
     work.progress.set_current(name_text(item.shown_path()));
     match item {
         Undoable::Trashed(trashed) => put_back(work, trashed),
@@ -64,10 +113,19 @@ fn undone_alone(work: &Work, item: &Undoable) -> Result<(), Halt> {
             now_at,
             came_from,
             print,
+            copied_from,
             ..
-        } => moved_back(work, now_at, came_from, *print)?,
+        } => {
+            let same = Fingerprint::read(now_at).is_ok_and(|now| now.same_item(print));
+            if same {
+                moved_back(work, now_at, came_from, *copied_from)?;
+            } else if !went_back_in_its_folder(moved_here, now_at, came_from) {
+                changed(work, now_at);
+            }
+        }
         Undoable::Made { path, print, .. } => folder_removed(work, path, *print)?,
         Undoable::Forever { path, removal } => deleted_for_good(work, path, removal)?,
+        Undoable::Emptied(_) => {}
     }
     work.progress.add_item();
     Ok(())
@@ -185,26 +243,42 @@ fn moved_back(
     work: &Work,
     now_at: &Path,
     came_from: &Path,
-    print: Fingerprint,
+    copied_from: Option<ItemId>,
 ) -> Result<(), Halt> {
-    let same = Fingerprint::read(now_at).is_ok_and(|now| now.same_item(&print));
-    if !same {
-        changed(work, now_at);
-        return Ok(());
-    }
     match rustix::fs::renameat_with(CWD, now_at, CWD, came_from, RenameFlags::NOREPLACE) {
         Ok(()) => Ok(()),
         Err(Errno::EXIST) => {
-            work.problem(
-                came_from,
-                ProblemCode::Exists,
-                "Another item has its old name now, so it stayed".into(),
-            );
+            name_taken(work, came_from);
+            Ok(())
+        }
+        Err(Errno::XDEV)
+            if Fingerprint::read(came_from).is_ok_and(|there| {
+                copied_from.is_none_or(|left| !left.is_surely(there.item()))
+            }) =>
+        {
+            name_taken(work, came_from);
             Ok(())
         }
         Err(Errno::XDEV) => moved_across_back(work, now_at, came_from),
         Err(error) => work.noted(now_at, Err(ItemError::from(error))),
     }
+}
+
+fn went_back_in_its_folder(moved_here: &HashSet<&Path>, now_at: &Path, came_from: &Path) -> bool {
+    Fingerprint::read(now_at).is_err()
+        && Fingerprint::read(came_from).is_ok()
+        && now_at
+            .ancestors()
+            .skip(1)
+            .any(|folder| moved_here.contains(folder))
+}
+
+fn name_taken(work: &Work, came_from: &Path) {
+    work.problem(
+        came_from,
+        ProblemCode::Exists,
+        "Another item has its old name now, so it stayed".into(),
+    );
 }
 
 fn moved_across_back(work: &Work, now_at: &Path, came_from: &Path) -> Result<(), Halt> {
@@ -223,7 +297,11 @@ fn moved_across_back(work: &Work, now_at: &Path, came_from: &Path) -> Result<(),
         Err(error) => return work.noted(now_at, Err(ItemError::from(error))),
     };
     let mut copier = Copier::new(work, MountKind::of(into.path.as_path()));
+    copier.answers = Cow::Owned(Answers::always(ClashAnswer::Skip));
     let moved = tree_move::move_item(&mut copier, &from, &name, &into);
+    if copier.skips > 0 {
+        work.problem(came_from, ProblemCode::Exists, PARTLY_TAKEN.into());
+    }
     let cleaned = copier.placer.clean_up();
     work.noted(&into.path, cleaned)?;
     moved

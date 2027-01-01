@@ -42,6 +42,8 @@ impl Serving {
                         .map(PathBuf::from),
                     window: window.map(str::to_string),
                     on_clash: None,
+                    answered: Vec::new(),
+                    settled_clashes: Vec::new(),
                     retrying: false,
                     trashed: Vec::new(),
                     permissions: None,

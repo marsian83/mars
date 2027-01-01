@@ -9,6 +9,7 @@ use super::super::files::trash::MountTable;
 use super::job::ItemError;
 use super::mounts::{self, MountKind};
 use super::placing::Placer;
+use super::undo::MergedFolder;
 use super::walking::Folder;
 use super::work::Work;
 
@@ -64,6 +65,7 @@ impl Source {
 pub(super) struct Copied {
     source: Source,
     item: PathBuf,
+    merged: Vec<MergedFolder>,
     landed: Vec<(Key, Version)>,
     staying: Vec<Key>,
 }
@@ -74,6 +76,7 @@ impl Copied {
         Copied {
             source,
             item: item.to_path_buf(),
+            merged: Vec::new(),
             landed: Vec::with_capacity(scanned_entries),
             staying: Vec::new(),
         }
@@ -87,6 +90,15 @@ impl Copied {
         } else if !entry.is_folder() && entry.has_other_names {
             self.staying.push(key);
         }
+    }
+
+    pub(super) fn note_merged(&mut self, folder: MergedFolder) {
+        self.merged.push(folder);
+    }
+
+    #[must_use]
+    pub(super) fn merged_taken(&mut self) -> Vec<MergedFolder> {
+        std::mem::take(&mut self.merged)
     }
 
     pub(super) fn remove_from(

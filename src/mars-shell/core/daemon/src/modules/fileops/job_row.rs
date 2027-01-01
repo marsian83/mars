@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::end_note;
-use super::job::{ClashAnswer, JobId, JobKind, Phase, Problem, Request, Settled, ShownPhase};
+use super::job::{JobId, JobKind, Phase, Problem, Request, Settled, ShownPhase};
 use super::job_life::Control;
 use super::lane::Lane;
 use super::progress::{Progress, Rate, Snapshot};
@@ -18,6 +18,7 @@ use crate::util::wire_path::wire_path;
 const PICKER_WINDOWS: &str = "picker-";
 const SHOWN_SOURCES: usize = 3;
 const SHOWN_PROBLEMS: usize = 50;
+const SHOWN_LEFT_IN_BOTH: usize = 50;
 const STALLED_AFTER: Duration = Duration::from_secs(15);
 const SWEEPING: &str = "Its unfinished pieces are still being removed";
 const REWRITTEN: &str = "The archive was already rewritten, so it isn't tried again";
@@ -154,7 +155,6 @@ impl Job {
             sources,
             partly_landed,
             retrying: true,
-            on_clash: Some(ClashAnswer::Skip),
             ..self.request.clone()
         }
     }
@@ -318,7 +318,7 @@ impl Job {
             "problems": &self.problems[..self.problems.len().min(SHOWN_PROBLEMS)],
             "problems_more": self.problems.len().saturating_sub(SHOWN_PROBLEMS),
             "trashless": forever.map_or(0, |(_, count)| count),
-            "left_in_both": self.left_in_both.iter().map(|path| wire_path(path)).collect::<Vec<_>>(),
+            "left_in_both": self.left_in_both.iter().take(SHOWN_LEFT_IN_BOTH).map(|path| wire_path(path)).collect::<Vec<_>>(),
             "undo": undo,
             "forever": forever.map(|(token, _)| token),
             "started": self.started,

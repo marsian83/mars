@@ -238,6 +238,45 @@ fn retrying_an_extract_that_landed_in_its_own_folder_makes_no_second_folder() {
 }
 
 #[test]
+fn retrying_an_extract_finishes_the_folder_it_kept_beside_a_file() {
+    let (tree, core) = rig("fileops-rerun-extract-beside");
+    let made = tree.folder("made/Disc");
+    for name in ["one", "two", "pwn.txt"] {
+        fs::write(made.join(name), name).unwrap();
+    }
+    symlink(tree.folder("Elsewhere"), made.join("link")).unwrap();
+    let archive = tree.folder("Downloads").join("pack.tar");
+    let packed = Command::new("bsdtar")
+        .args(["-P", "-s", "|^Disc/pwn.txt$|Disc/link/pwn.txt|", "-cf"])
+        .arg(&archive)
+        .arg("-C")
+        .arg(tree.home.join("made"))
+        .args(["Disc/one", "Disc/two", "Disc/link", "Disc/pwn.txt"])
+        .status()
+        .unwrap();
+    assert!(packed.success());
+    let into = tree.folder("Out");
+    fs::write(into.join("Disc"), "a file").unwrap();
+    let mut watcher = Watcher::new(&core, Role::Ctl);
+    watcher.follow(JOBS);
+    let job = started(
+        &mut watcher,
+        "fileops.extract",
+        json!({"sources": [archive], "into": into, "window": "w1", "on_clash": "keep_both"}),
+    );
+    let mut last = ended(&mut watcher, &job, true);
+    assert_eq!(names_in(&into), ["Disc", "Disc 2"]);
+    fs::remove_file(into.join("Disc 2/two")).unwrap();
+
+    for _ in 0..2 {
+        last = retried(&mut watcher, &job, &last, true);
+        assert_eq!(names_in(&into), ["Disc", "Disc 2"]);
+        assert_eq!(names_in(&into.join("Disc 2")), ["link", "one", "two"]);
+    }
+    assert_eq!(fs::read_to_string(into.join("Disc")).unwrap(), "a file");
+}
+
+#[test]
 fn continuing_a_cut_off_extract_that_had_landed_makes_no_second_folder() {
     let (tree, mut core) = rig("fileops-rerun-extract-continue");
     let archive = archive_of(&tree, &["a.txt", "b.txt"], false);
@@ -397,4 +436,326 @@ fn a_delete_journal_written_before_prints_loads_and_deletes_nothing() {
     });
     assert_eq!(row(&rows, "6").unwrap()["problems"][0]["code"], "changed");
     assert_eq!(fs::read_to_string(&kept).unwrap(), "chosen");
+}
+
+const LONG_AGO: u64 = 1_500_000_000;
+
+fn old_file(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    let file = fs::File::options().write(true).open(path).unwrap();
+    let written = std::time::UNIX_EPOCH + std::time::Duration::from_secs(LONG_AGO);
+    file.set_modified(written).unwrap();
+}
+
+fn texts_in(folder: &Path) -> Vec<(String, String)> {
+    names_in(folder)
+        .into_iter()
+        .map(|name| {
+            let text = fs::read_to_string(folder.join(&name)).unwrap();
+            (name, text)
+        })
+        .collect()
+}
+
+fn texts(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs
+        .iter()
+        .map(|(name, text)| ((*name).to_string(), (*text).to_string()))
+        .collect()
+}
+
+fn in_the_trash(tree: &Tree) -> Vec<(String, String)> {
+    let files = tree.home.join(".local/share/Trash/files");
+    if files.exists() {
+        texts_in(&files)
+    } else {
+        Vec::new()
+    }
+}
+
+struct TwoAlbums {
+    from: PathBuf,
+    into: PathBuf,
+    merged: PathBuf,
+}
+
+fn two_albums(tree: &Tree) -> TwoAlbums {
+    let from = tree.folder("From").join("Album");
+    let into = tree.folder("Into");
+    let merged = into.join("Album");
+    for folder in [&from, &merged] {
+        fs::create_dir(folder).unwrap();
+    }
+    for name in ["1", "2", "3"] {
+        fs::write(from.join(name), format!("new {name}")).unwrap();
+        old_file(&merged.join(name), &format!("old one {name}"));
+    }
+    TwoAlbums { from, into, merged }
+}
+
+fn answered_replace(albums: &TwoAlbums) -> Value {
+    let clashes: Vec<Value> = ["1", "2", "3"]
+        .iter()
+        .map(|name| {
+            json!({
+                "path": albums.merged.join(name),
+                "size": format!("old one {name}").len(),
+                "modified": LONG_AGO,
+                "answer": "replace",
+            })
+        })
+        .collect();
+    json!({"about": albums.into, "clashes": clashes})
+}
+
+fn cut_off_copy(core: &common::Core, albums: &TwoAlbums, answered: &[Value]) {
+    let first = json!({
+        "kind": "copy",
+        "sources": [albums.from],
+        "into": albums.into,
+        "window": "w1",
+        "started": 1.0,
+        "answered": answered,
+    });
+    journaled(core, "5.copy.jsonl", &first, &[]);
+}
+
+#[test]
+fn continuing_after_replace_replaces_the_rest_and_leaves_what_had_landed() {
+    let (tree, mut core) = rig("fileops-rerun-replace");
+    core.stop();
+    let albums = two_albums(&tree);
+    fs::copy(albums.from.join("1"), albums.merged.join("1")).unwrap();
+    cut_off_copy(&core, &albums, &[answered_replace(&albums)]);
+    core.restart();
+    let mut watcher = Watcher::new(&core, Role::Ctl);
+    watcher.follow(JOBS);
+
+    continued(&mut watcher, "5");
+
+    assert_eq!(
+        texts_in(&albums.merged),
+        texts(&[("1", "new 1"), ("2", "new 2"), ("3", "new 3")])
+    );
+    assert_eq!(
+        in_the_trash(&tree),
+        texts(&[("2", "old one 2"), ("3", "old one 3")])
+    );
+}
+
+#[test]
+fn continuing_after_replace_keeps_a_file_changed_since_beside_the_new_one() {
+    let (tree, mut core) = rig("fileops-rerun-replace-changed");
+    core.stop();
+    let albums = two_albums(&tree);
+    fs::write(albums.merged.join("2"), "written after the crash").unwrap();
+    cut_off_copy(&core, &albums, &[answered_replace(&albums)]);
+    core.restart();
+    let mut watcher = Watcher::new(&core, Role::Ctl);
+    watcher.follow(JOBS);
+
+    continued(&mut watcher, "5");
+
+    assert_eq!(
+        texts_in(&albums.merged),
+        texts(&[
+            ("1", "new 1"),
+            ("2", "written after the crash"),
+            ("2 2", "new 2"),
+            ("3", "new 3"),
+        ])
+    );
+}
+
+#[test]
+fn continuing_a_copy_cut_off_before_its_answer_asks_again() {
+    let (tree, mut core) = rig("fileops-rerun-unanswered");
+    core.stop();
+    let albums = two_albums(&tree);
+    cut_off_copy(&core, &albums, &[]);
+    core.restart();
+    let mut watcher = Watcher::new(&core, Role::Ctl);
+    watcher.follow(JOBS);
+    watcher.until(JOBS, LONG_WAIT, |rows| {
+        row(rows, "5").is_some_and(|row| row["phase"] == "interrupted")
+    });
+
+    watcher
+        .client
+        .call("fileops.continue", json!({"job": "5"}))
+        .unwrap()
+        .unwrap();
+    let rows = watcher.until(JOBS, LONG_WAIT, |rows| {
+        row(rows, "5").is_some_and(|row| row["phase"] == "asking")
+    });
+    assert_eq!(row(&rows, "5").unwrap()["ask"]["count"], 3);
+    watcher
+        .client
+        .call("fileops.answer", json!({"job": "5", "all": "replace"}))
+        .unwrap()
+        .unwrap();
+    watcher.until(JOBS, LONG_WAIT, |rows| {
+        row(rows, "5").is_some_and(|row| row["phase"] == "done")
+    });
+
+    assert_eq!(
+        texts_in(&albums.merged),
+        texts(&[("1", "new 1"), ("2", "new 2"), ("3", "new 3")])
+    );
+}
+
+fn retried_with_a_locked_file(name: &str, on_clash: &str) -> (Tree, TwoAlbums) {
+    let (tree, core) = rig(name);
+    let albums = two_albums(&tree);
+    locked(&albums.from.join("2"), true);
+    let mut watcher = Watcher::new(&core, Role::Ctl);
+    watcher.follow(JOBS);
+    let job = started(
+        &mut watcher,
+        "fileops.copy",
+        json!({"sources": [albums.from], "into": albums.into, "window": "w1", "on_clash": on_clash}),
+    );
+    let first = ended(&mut watcher, &job, true);
+
+    locked(&albums.from.join("2"), false);
+    retried(&mut watcher, &job, &first, false);
+    (tree, albums)
+}
+
+#[test]
+fn retrying_after_replace_replaces_what_had_failed() {
+    let (tree, albums) = retried_with_a_locked_file("fileops-rerun-retry-replace", "replace");
+
+    assert_eq!(
+        texts_in(&albums.merged),
+        texts(&[("1", "new 1"), ("2", "new 2"), ("3", "new 3")])
+    );
+    assert_eq!(
+        in_the_trash(&tree),
+        texts(&[("1", "old one 1"), ("2", "old one 2"), ("3", "old one 3")])
+    );
+}
+
+#[test]
+fn retrying_after_keep_both_makes_no_second_copy_of_what_landed() {
+    let (_tree, albums) = retried_with_a_locked_file("fileops-rerun-retry-both", "keep_both");
+
+    assert_eq!(
+        texts_in(&albums.merged),
+        texts(&[
+            ("1", "old one 1"),
+            ("1 2", "new 1"),
+            ("2", "old one 2"),
+            ("2 2", "new 2"),
+            ("3", "old one 3"),
+            ("3 2", "new 3"),
+        ])
+    );
+}
+
+#[test]
+fn retrying_after_replace_replaces_once_when_old_and_new_look_alike() {
+    let (tree, core) = rig("fileops-rerun-retry-alike");
+    let albums = two_albums(&tree);
+    for name in ["1", "2", "3"] {
+        old_file(&albums.from.join(name), &format!("new {name}"));
+        old_file(&albums.merged.join(name), &format!("old {name}"));
+    }
+    locked(&albums.from.join("2"), true);
+    let mut watcher = Watcher::new(&core, Role::Ctl);
+    watcher.follow(JOBS);
+    let job = started(
+        &mut watcher,
+        "fileops.copy",
+        json!({"sources": [albums.from], "into": albums.into, "window": "w1", "on_clash": "replace"}),
+    );
+    let first = ended(&mut watcher, &job, true);
+    locked(&albums.from.join("2"), false);
+    retried(&mut watcher, &job, &first, false);
+
+    assert_eq!(
+        texts_in(&albums.merged),
+        texts(&[("1", "new 1"), ("2", "new 2"), ("3", "new 3")])
+    );
+    assert_eq!(
+        in_the_trash(&tree),
+        texts(&[("1", "old 1"), ("2", "old 2"), ("3", "old 3")])
+    );
+}
+
+fn long_ago(folder: &Path) {
+    let then = std::time::UNIX_EPOCH + std::time::Duration::from_secs(LONG_AGO);
+    fs::File::open(folder).unwrap().set_modified(then).unwrap();
+}
+
+#[test]
+fn a_folder_that_landed_beside_a_file_is_finished_there_however_many_tries_it_takes() {
+    let (tree, core) = rig("fileops-rerun-retry-folder-beside");
+    let from = tree.folder("From").join("Album");
+    let album = tree.folder("Into").join("Album");
+    fs::create_dir_all(from.join("Disc")).unwrap();
+    fs::create_dir_all(album.join("Disc 2")).unwrap();
+    for name in ["one", "two"] {
+        fs::write(from.join("Disc").join(name), name).unwrap();
+    }
+    fs::write(from.join("stuck"), "stuck").unwrap();
+    fs::write(album.join("Disc"), "a file").unwrap();
+    for folder in [&from.join("Disc"), &album.join("Disc 2")] {
+        long_ago(folder);
+    }
+    locked(&from.join("Disc/two"), true);
+    locked(&from.join("stuck"), true);
+    let mut watcher = Watcher::new(&core, Role::Ctl);
+    watcher.follow(JOBS);
+    let job = started(
+        &mut watcher,
+        "fileops.copy",
+        json!({
+            "sources": [from],
+            "into": tree.home.join("Into"),
+            "window": "w1",
+            "on_clash": "replace",
+        }),
+    );
+    let first = ended(&mut watcher, &job, true);
+    let second = retried(&mut watcher, &job, &first, true);
+    locked(&from.join("Disc/two"), false);
+    let third = retried(&mut watcher, &job, &second, true);
+    locked(&from.join("stuck"), false);
+    retried(&mut watcher, &job, &third, false);
+
+    assert_eq!(names_in(&album), ["Disc", "Disc 2", "Disc 3", "stuck"]);
+    assert_eq!(names_in(&album.join("Disc 2")), Vec::<String>::new());
+    assert_eq!(names_in(&album.join("Disc 3")), ["one", "two"]);
+}
+
+#[test]
+fn continuing_after_keep_both_makes_no_second_copy_of_what_the_journal_says_landed() {
+    let (tree, mut core) = rig("fileops-rerun-continue-both");
+    core.stop();
+    let albums = two_albums(&tree);
+    let beside = albums.merged.join("1 2");
+    fs::write(&beside, "new 1").unwrap();
+    let mut answered = answered_replace(&albums);
+    for clash in answered["clashes"].as_array_mut().unwrap() {
+        clash["answer"] = json!("keep_both");
+    }
+    cut_off_copy(&core, &albums, &[answered]);
+    let journal = core.dir.join("state/mars/fileops/5.copy.jsonl");
+    let settled = json!({"settled_clash": {
+        "source": albums.from.join("1"),
+        "landed": {"path": beside, "print": print_of(&beside)},
+    }});
+    let lines = fs::read_to_string(&journal).unwrap();
+    fs::write(&journal, format!("{lines}{settled}\n")).unwrap();
+    core.restart();
+    let mut watcher = Watcher::new(&core, Role::Ctl);
+    watcher.follow(JOBS);
+
+    continued(&mut watcher, "5");
+
+    assert_eq!(
+        names_in(&albums.merged),
+        ["1", "1 2", "2", "2 2", "3", "3 2"]
+    );
 }

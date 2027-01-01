@@ -30,7 +30,7 @@ the summary read `ShownPhase`; cancel asks it whether a helper child is stalled.
 
 `retry` and `continue` rerun `Job::rerun`: sources not settled clean (`Work::settled` →
 `Note::Settled`, troubled on any code but `kept_both`, `metadata`, `replaced_for_good`), clashes
-`skip`, missing sources ignored. A troubled root a copy, duplicate or wrapping extract landed
+answered as before (`answered.rs`), missing sources ignored. A troubled root a copy, duplicate or wrapping extract landed
 goes as `partly_landed`: the rerun merges into it (`landed_folder`, `same_item` else `changed`),
 never a fresh name; Undo then finds that folder `changed`. A wrapping folder that landed before
 a halt is still settled troubled (`landed_then_halted`). A rewritten archive is settled: no

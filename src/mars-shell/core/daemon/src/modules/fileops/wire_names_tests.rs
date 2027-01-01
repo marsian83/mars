@@ -162,6 +162,7 @@ fn every_problem_code_and_end_crosses_the_job_child_wire_as_it_is() {
         End::Halted(Halt::Canceled),
         End::Halted(Halt::NoSpace),
         End::Halted(Halt::ReadOnly),
+        End::Halted(Halt::Told),
     ] {
         let back = across_the_child_wire(Note::Ended(end));
         assert!(
@@ -179,6 +180,8 @@ fn every_field_set(kind: JobKind) -> Request {
         into: Some(PathBuf::from("/into")),
         window: Some("w1".into()),
         on_clash: Some(ClashAnswer::KeepBoth),
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: true,
         trashed: vec![TrashedItem {
             trash: PathBuf::from("/home/u/.local/share/Trash"),

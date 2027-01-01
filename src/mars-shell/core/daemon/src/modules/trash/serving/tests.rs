@@ -157,3 +157,13 @@ fn rows_wait_on_a_stalled_home_only_until_it_is_unavailable() {
 
     assert!(following.rows_ready());
 }
+
+#[test]
+fn a_home_trash_that_never_answered_holds_up_the_rest_only_until_it_is_unavailable() {
+    let mut following = following(Depth::Count, [(Root::Home, reading(1))]);
+    assert!(!following.home_read_or_unavailable());
+
+    following.shelves.get_mut(&Root::Home).unwrap().unavailable = true;
+
+    assert!(following.home_read_or_unavailable());
+}

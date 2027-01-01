@@ -1,4 +1,5 @@
 mod admission;
+mod answered;
 mod archive_calls;
 mod archive_editing;
 mod archive_edits;
@@ -108,17 +109,19 @@ use super::files::archive::unlocked::Unlocked;
 use super::files::renaming::ShownPlans;
 use crate::module::{BoxFuture, Ctx, Module};
 use crate::util::arrivals::ArrivalBoard;
-use crate::util::trash_news::TrashNews;
+use crate::util::news::News;
 pub use clip::CLIPBOARD_TYPES;
 use serving::Serving;
 
 const TOPIC: &str = "fileops.jobs";
 const SUMMARY: &str = "fileops.summary";
 
+#[derive(Clone)]
 pub struct FileOps {
     pub arrivals: ArrivalBoard,
     pub unlocked: Unlocked,
-    pub trash_news: TrashNews,
+    pub trash_news: News,
+    pub job_news: News,
     pub shown_plans: ShownPlans,
 }
 
@@ -136,12 +139,7 @@ impl Module for FileOps {
     }
 
     fn run(&self, ctx: Ctx) -> BoxFuture {
-        let (arrivals, unlocked) = (self.arrivals.clone(), self.unlocked.clone());
-        let (trash_news, shown_plans) = (self.trash_news.clone(), self.shown_plans.clone());
-        Box::pin(async move {
-            Serving::new(ctx, arrivals, unlocked, trash_news, shown_plans)
-                .run()
-                .await
-        })
+        let shared = self.clone();
+        Box::pin(async move { Serving::new(ctx, shared).run().await })
     }
 }

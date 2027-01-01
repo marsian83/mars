@@ -33,6 +33,8 @@ pub(super) fn request(args: &Value, plans: &ShownPlans) -> Result<Request, CmdEr
         into: None,
         window: commands::window(args)?,
         on_clash: None,
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed: Vec::new(),
         permissions: None,

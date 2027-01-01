@@ -86,7 +86,7 @@ dropped by their epoch.
 - A leftover trash gets no watch at all, like every folder on a FUSE or network mount
   (files/CONTEXT.md "Nothing blocks the module task": adding one walks the path on the task).
   It is read again instead: on each new follower (`topic.open` while following) and when a
-  `fileops` restore, purge, empty or undo job ends (`util::trash_news::TrashNews`, poked by
+  `fileops` restore, purge, empty or undo job ends (`trash_news`, a `util::news::News` told by
   fileops, a `watch` channel that wakes this task only then).
   Waiting means a watch on the top itself, which wakes the core for every file made there:
   `/run/user/$uid` gets one per caret move while typing (mars-caret), `/dev/shm` one per

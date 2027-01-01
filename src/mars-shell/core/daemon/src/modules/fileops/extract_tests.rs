@@ -49,6 +49,8 @@ pub(super) fn extract(sources: &[PathBuf], into: &Path) -> Request {
         into: Some(into.to_path_buf()),
         window: None,
         on_clash: None,
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed: Vec::new(),
         permissions: None,

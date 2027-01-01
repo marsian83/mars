@@ -8,7 +8,7 @@ use super::super::files::trash::Trashed;
 use super::super::props::permissions::Before;
 use super::job::{JobId, JobKind};
 use super::manifest::{Contents, Manifest};
-use crate::util::fingerprint::Fingerprint;
+use crate::util::fingerprint::{Fingerprint, ItemId};
 use crate::util::{random_hex, wire_path};
 
 pub(super) const UNDO_LASTS: Duration = Duration::from_mins(10);
@@ -23,6 +23,7 @@ pub(super) enum Undoable {
         came_from: PathBuf,
         print: Fingerprint,
         contents: Contents,
+        copied_from: Option<ItemId>,
     },
     Trashed(Trashed),
     Mode {
@@ -37,11 +38,19 @@ pub(super) enum Undoable {
         print: Fingerprint,
         folder: bool,
     },
+    Emptied(MergedFolder),
     Forever {
         #[serde(with = "wire_path::one")]
         path: PathBuf,
         removal: Removal,
     },
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(super) struct MergedFolder {
+    #[serde(with = "wire_path::one")]
+    pub path: PathBuf,
+    pub before: Before,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -61,6 +70,7 @@ impl Undoable {
         match self {
             Undoable::Placed { now_at, .. } => now_at,
             Undoable::Trashed(trashed) => &trashed.original,
+            Undoable::Emptied(folder) => &folder.path,
             Undoable::Mode { path, .. }
             | Undoable::Made { path, .. }
             | Undoable::Forever { path, .. } => path,
@@ -72,6 +82,7 @@ impl Undoable {
         match self {
             Undoable::Placed { came_from, .. } => came_from,
             Undoable::Trashed(trashed) => &trashed.original,
+            Undoable::Emptied(folder) => &folder.path,
             Undoable::Mode { path, .. }
             | Undoable::Made { path, .. }
             | Undoable::Forever { path, .. } => path,
@@ -223,6 +234,7 @@ mod tests {
             came_from: PathBuf::from("/a/a"),
             print: Fingerprint::read(Path::new("/")).unwrap(),
             contents: Contents::Unlisted,
+            copied_from: None,
         };
         UndoPlan {
             undoes: Some(JobKind::Move),

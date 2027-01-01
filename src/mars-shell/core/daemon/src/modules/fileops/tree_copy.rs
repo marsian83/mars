@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
@@ -6,12 +7,13 @@ use std::path::{Path, PathBuf};
 use rustix::fs::{FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 
+use super::super::props::permissions::Before;
 use super::clash_list::Answers;
 use super::copied::Copied;
 use super::durable::Durable;
 use super::fat::{self, Fat};
 use super::file_data::{self, DataPath};
-use super::job::{ClashAnswer, Halt, ItemError, LandedAs, ProblemCode};
+use super::job::{ClashAnswer, Halt, ItemError, LandedAs, ProblemCode, SettledClash};
 use super::manifest::{Contents, Room};
 use super::metadata;
 use super::mounts::MountKind;
@@ -19,10 +21,10 @@ use super::placing::{Placed, Placer, Way};
 use super::progress::Totals;
 use super::removing;
 use super::tree_move::LateWalk;
-use super::undo::Undoable;
+use super::undo::{MergedFolder, Undoable};
 use super::walking::{self, Folder};
 use super::work::Work;
-use crate::util::fingerprint::Fingerprint;
+use crate::util::fingerprint::{Fingerprint, ItemId};
 
 const SOURCE_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::NOFOLLOW)
@@ -49,6 +51,7 @@ pub(super) struct Landing<'folder> {
     pub building: Building,
     pub answer: Option<ClashAnswer>,
     pub as_name: Option<&'folder OsStr>,
+    copied_from: Option<ItemId>,
 }
 
 impl<'folder> Landing<'folder> {
@@ -63,6 +66,7 @@ impl<'folder> Landing<'folder> {
             building,
             answer,
             as_name: None,
+            copied_from: None,
         }
     }
 
@@ -95,11 +99,18 @@ pub(super) struct Landed {
     pub now_at: PathBuf,
     pub print: Fingerprint,
     pub contents: Contents,
+    pub copied_from: Option<ItemId>,
 }
 
 pub(super) struct Listing {
     contents: Contents,
+    copied_from: Option<ItemId>,
     room_before: Option<Room>,
+}
+
+struct Renamed {
+    source: PathBuf,
+    made: PathBuf,
 }
 
 pub(super) struct Copier<'work> {
@@ -116,6 +127,8 @@ pub(super) struct Copier<'work> {
     pub late_walk: LateWalk,
     pub scanned_entries: usize,
     pub walked_late: Totals,
+    settled_before: HashMap<&'work Path, &'work LandedAs>,
+    renamed_inside: Vec<Renamed>,
     unfinished_left: usize,
     data: DataPath,
 }
@@ -137,6 +150,10 @@ impl<'work> Copier<'work> {
             late_walk: LateWalk::Off,
             scanned_entries: 0,
             walked_late: Totals::default(),
+            settled_before: (work.request.settled_clashes.iter())
+                .map(|clash| (clash.source.as_path(), &clash.landed))
+                .collect(),
+            renamed_inside: Vec::new(),
             unfinished_left: 0,
             data: DataPath {
                 keeps_holes: target.keeps_holes(),
@@ -176,10 +193,7 @@ impl<'work> Copier<'work> {
         let finished = from
             .child(name)
             .map_err(ItemError::from)
-            .and_then(|source| {
-                let skipping = Landing::new(&target, Building::Shared, Some(ClashAnswer::Skip));
-                self.copy_children(&source, skipping)
-            });
+            .and_then(|source| self.fill_in(&source, &target));
         self.work.noted(&from.path_of(name), finished)
     }
 
@@ -213,6 +227,60 @@ impl<'work> Copier<'work> {
             }
             Some(proposed) => landing.renamed(proposed),
         };
+        if let Some(earlier) = self.landed_earlier(&from.path_of(name)) {
+            return self.finished_earlier(from, name, earlier);
+        }
+        let landed_before = self.landed.len();
+        let copied = self.copied_by_kind(from, name, stat, landing)?;
+        if landing.building == Building::Fresh && landing.as_name.is_some() {
+            self.renamed_inside.push(Renamed {
+                source: from.path_of(name),
+                made: landing.into.path_of(landing.named(name)),
+            });
+        }
+        if let Some(landed) = self.landed.get(landed_before..).and_then(<[Landed]>::last)
+            && self.settled_a_clash(landing, name, landed)
+        {
+            self.note_clash_settled(from.path_of(name), &landed.now_at);
+        }
+        Ok(copied)
+    }
+
+    pub(super) fn finished_earlier(
+        &mut self,
+        from: &Folder,
+        name: &OsStr,
+        earlier: &LandedAs,
+    ) -> Result<bool, ItemError> {
+        if !earlier.print.is_folder() {
+            self.skips += 1;
+            return Ok(false);
+        }
+        self.work.progress.add_item();
+        let source = from.child(name)?;
+        self.note_merged(&source)?;
+        self.fill_in(&source, &Folder::open(&earlier.path)?)?;
+        self.note_clash_settled(from.path_of(name), &earlier.path);
+        Ok(true)
+    }
+
+    fn note_merged(&mut self, source: &Folder) -> Result<(), Errno> {
+        if let Some(copied) = &mut self.copied {
+            copied.note_merged(MergedFolder {
+                path: source.path.clone(),
+                before: Before::of(&source.stat()?),
+            });
+        }
+        Ok(())
+    }
+
+    fn copied_by_kind(
+        &mut self,
+        from: &Folder,
+        name: &OsStr,
+        stat: &Stat,
+        landing: Landing<'_>,
+    ) -> Result<bool, ItemError> {
         match walking::file_type(stat) {
             FileType::Directory => self.copy_folder(from, name, landing),
             FileType::RegularFile => self.copy_file(from, name, landing),
@@ -229,6 +297,48 @@ impl<'work> Copier<'work> {
                 error: Errno::OPNOTSUPP,
             }),
         }
+    }
+
+    #[must_use]
+    pub(super) fn landed_earlier(&self, source: &Path) -> Option<&'work LandedAs> {
+        self.settled_before.get(source).copied().filter(|landed| {
+            Fingerprint::read(&landed.path)
+                .is_ok_and(|now| now.same_item(&landed.print) || now.looks_like(&landed.print))
+        })
+    }
+
+    pub(super) fn note_clash_settled(&self, source: PathBuf, now_at: &Path) {
+        if let Ok(print) = Fingerprint::read(now_at) {
+            self.work.settled_clash(SettledClash {
+                source,
+                landed: LandedAs {
+                    path: now_at.to_path_buf(),
+                    print,
+                },
+            });
+        }
+    }
+
+    fn note_renamed_inside(&mut self, made: &Path, now_at: &Path) {
+        for renamed in std::mem::take(&mut self.renamed_inside) {
+            if let Ok(inside) = renamed.made.strip_prefix(made) {
+                self.note_clash_settled(renamed.source, &now_at.join(inside));
+            }
+        }
+    }
+
+    fn settled_a_clash(&self, landing: Landing<'_>, name: &OsStr, landed: &Landed) -> bool {
+        let wanted = landing.into.path_of(landing.named(name));
+        landing.building == Building::Shared
+            && landed.folder.join(&landed.name) == wanted
+            && (landing.as_name.is_some()
+                || landed.now_at != wanted
+                || self.answers.for_existing(&wanted).is_some())
+    }
+
+    fn fill_in(&mut self, source: &Folder, target: &Folder) -> Result<(), ItemError> {
+        let skipping = Landing::new(target, Building::Shared, Some(ClashAnswer::Skip));
+        self.copy_children(source, skipping)
     }
 
     pub(super) fn link_item(&mut self, source: &Path, into: &Folder) -> Result<(), Halt> {
@@ -276,10 +386,15 @@ impl<'work> Copier<'work> {
                 .is_ok_and(|existing| walking::is_folder(&existing));
         if merges {
             let target = into.child(name)?;
+            self.note_merged(&source)?;
             self.work.progress.add_item();
             self.copy_children(&source, landing.within(&target, Building::Shared))?;
             return Ok(true);
         }
+        let landing = Landing {
+            copied_from: identity_to_land(&source, building),
+            ..landing
+        };
         let made = self.made_name(into, landing.named(name), building);
         rustix::fs::mkdirat(into, &made, Mode::from_raw_mode(PRIVATE_FOLDER))?;
         let filled = self.filled_folder(&source, &made, name, landing);
@@ -464,7 +579,10 @@ impl<'work> Copier<'work> {
             Building::Shared => answer,
             Building::Beside => Some(ClashAnswer::KeepBoth),
         };
-        let listing = self.listed_before_landing(into, made);
+        let listing = Listing {
+            copied_from: landing.copied_from,
+            ..self.listed_before_landing(into, made)
+        };
         let final_name =
             match self
                 .placer
@@ -493,6 +611,7 @@ impl<'work> Copier<'work> {
                 }
             };
         self.note_landed(into, name, &final_name, listing);
+        self.note_renamed_inside(&into.path_of(made), &into.path_of(&final_name));
         if let Some(durable) = &mut self.durable {
             durable.folder_changed(into)?;
         }
@@ -514,6 +633,7 @@ impl<'work> Copier<'work> {
                 now_at,
                 print,
                 contents: listing.contents,
+                copied_from: listing.copied_from,
             });
         }
     }
@@ -523,6 +643,7 @@ impl<'work> Copier<'work> {
         let contents = self.contents_of(folder, made);
         Listing {
             contents,
+            copied_from: None,
             room_before,
         }
     }
@@ -563,6 +684,13 @@ impl<'work> Copier<'work> {
     }
 }
 
+fn identity_to_land(source: &Folder, building: Building) -> Option<ItemId> {
+    if building == Building::Fresh {
+        return None;
+    }
+    Fingerprint::of_open(source).ok().map(|print| print.item())
+}
+
 pub(super) fn landed_folder(work: &Work, landed: &LandedAs) -> Option<Folder> {
     if !landed.print.is_folder() {
         return None;
@@ -588,6 +716,6 @@ fn removed_entirely(into: &Folder, made: &OsStr) -> Result<(), Errno> {
         ItemError::Problem { error, .. } => error,
         ItemError::Halt(Halt::NoSpace) => Errno::NOSPC,
         ItemError::Halt(Halt::ReadOnly) => Errno::ROFS,
-        ItemError::Halt(Halt::Canceled) => Errno::CANCELED,
+        ItemError::Halt(Halt::Canceled | Halt::Told) => Errno::CANCELED,
     })
 }

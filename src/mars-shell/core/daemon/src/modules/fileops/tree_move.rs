@@ -1,16 +1,19 @@
 use std::ffi::OsStr;
+use std::path::Path;
 
 use rustix::fs::{AtFlags, RenameFlags};
 use rustix::io::Errno;
 
+use super::super::props::permissions::Before;
 use super::copied::{Copied, Leftover, Source};
 use super::durable::Durable;
-use super::job::{ClashAnswer, Halt, ItemError, ProblemCode};
+use super::job::{ClashAnswer, Halt, ItemError, JobKind, ProblemCode};
 use super::placing::{Swapped, Way};
 use super::plan::{self, Measure};
 use super::tree_copy::{Building, Copier, Landing};
-use super::undo::Undoable;
+use super::undo::{MergedFolder, Undoable};
 use super::walking::{self, Folder, Identity};
+use crate::util::fingerprint::Fingerprint;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LateWalk {
@@ -46,6 +49,11 @@ fn moved_entry(
     into: &Folder,
 ) -> Result<(), ItemError> {
     copier.work.checkpoint()?;
+    if let Some(earlier) = copier.landed_earlier(&from.path_of(name))
+        && (!earlier.print.is_folder() || source_comes_back_on_a_retry(copier))
+    {
+        return copier.finished_earlier(from, name, earlier).map(drop);
+    }
     let listing = copier.listed_before_landing(from, name);
     let Err(error) = renamed_without_replacing(copier, from, name, into) else {
         copier.note_landed(into, name, name, listing);
@@ -87,6 +95,9 @@ fn moved_onto_existing(
     let ours = from.stat_of(name)?;
     let theirs = into.stat_of(name)?;
     if Identity::of(&ours) == Identity::of(&theirs) {
+        if !same_folder(from, into)? {
+            copier.work.left_in_both(&from.path_of(name));
+        }
         return Ok(());
     }
     let ours_is_folder = walking::is_folder(&ours);
@@ -106,6 +117,10 @@ fn moved_onto_existing(
     }
 }
 
+fn same_folder(from: &Folder, into: &Folder) -> Result<bool, Errno> {
+    Ok(Identity::of(&from.stat()?) == Identity::of(&into.stat()?))
+}
+
 fn merged(
     copier: &mut Copier<'_>,
     from: &Folder,
@@ -114,6 +129,10 @@ fn merged(
 ) -> Result<(), ItemError> {
     let source = from.child(name)?;
     let target = into.child(name)?;
+    let emptied = MergedFolder {
+        path: source.path.clone(),
+        before: Before::of(&source.stat()?),
+    };
     if copier.late_walk == LateWalk::InPlaceOfTop {
         copier.late_walk = LateWalk::Inside;
     }
@@ -121,8 +140,18 @@ fn merged(
         move_item(copier, &source, &child, &target)?;
     }
     match rustix::fs::unlinkat(from, name, AtFlags::REMOVEDIR) {
-        Ok(()) | Err(Errno::NOTEMPTY) => Ok(()),
+        Ok(()) => {
+            note_emptied(copier, emptied);
+            Ok(())
+        }
+        Err(Errno::NOTEMPTY) => Ok(()),
         Err(error) => Err(error.into()),
+    }
+}
+
+fn note_emptied(copier: &Copier<'_>, folder: MergedFolder) {
+    if copier.work.request.kind == JobKind::Move {
+        copier.work.undoable(Undoable::Emptied(folder));
     }
 }
 
@@ -149,7 +178,18 @@ fn replaced(
         }
     }
     copier.note_landed(into, name, name, listing);
+    clash_settled(copier, from, name, &into.path_of(name));
     Ok(())
+}
+
+fn clash_settled(copier: &Copier<'_>, from: &Folder, name: &OsStr, now_at: &Path) {
+    if source_comes_back_on_a_retry(copier) {
+        copier.note_clash_settled(from.path_of(name), now_at);
+    }
+}
+
+fn source_comes_back_on_a_retry(copier: &Copier<'_>) -> bool {
+    copier.work.request.kind == JobKind::Extract
 }
 
 fn kept_both(
@@ -162,6 +202,7 @@ fn kept_both(
     let listing = copier.listed_before_landing(from, name);
     let kept = copier.placer.kept_both(from, name, into, name)?;
     copier.note_landed(into, name, &kept, listing);
+    clash_settled(copier, from, name, &into.path_of(&kept));
     if answer.is_none() {
         copier.work.problem(
             &into.path_of(name),
@@ -194,7 +235,7 @@ fn moved_across(
     copier.copied = Some(Copied::new(matched, &source, scanned_entries));
     let copying = copier.copy_entry(from, name, Landing::new(into, Building::Shared, None));
     let durable = copier.durable.take().unwrap_or_default();
-    let copied = copier
+    let mut copied = copier
         .copied
         .take()
         .expect("the record set above lasts through the copy");
@@ -203,9 +244,14 @@ fn moved_across(
         copier.work.left_in_both(&source);
         return Err(error.into());
     }
-    let leftover = copied
-        .remove_from(from, name, copier.work)
-        .inspect_err(|_| copier.work.left_in_both(&source))?;
+    let merged = copied.merged_taken();
+    let removed = copied.remove_from(from, name, copier.work);
+    for folder in merged {
+        if Fingerprint::read(&folder.path).is_err() {
+            note_emptied(copier, folder);
+        }
+    }
+    let leftover = removed.inspect_err(|_| copier.work.left_in_both(&source))?;
     let placed_but_kept = leftover == Leftover::Untouched && copier.landed.len() != placed_before;
     if leftover == Leftover::Stayed || placed_but_kept {
         copier.work.left_in_both(&source);

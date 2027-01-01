@@ -17,7 +17,7 @@ use super::super::files::archive::unpack::bomb_limit;
 use super::super::files::mime::MimeDb;
 use super::super::files::naming;
 use super::archive_calls::{EXITS_WITH_THE_CALL, answer_of, called};
-use super::clash_list::{Answers, Clash};
+use super::clash_list::Clash;
 use super::job::{Halt, ItemError, LandedAs, Phase, ProblemCode, Request};
 use super::lane::Lane;
 use super::mounts::{self, MountKind};
@@ -36,6 +36,16 @@ use crate::util::wire_path::wire_path;
 
 const SPLIT_LIMIT: Duration = Duration::from_secs(2);
 const USUAL_UMASK: u32 = 0o022;
+const LEFT_OUT: [(&str, &str); 2] = [
+    (
+        "refused",
+        "entries would have landed outside their folder and were left out",
+    ),
+    (
+        "lost_links",
+        "links were left out: the file they link to couldn't be found in the archive",
+    ),
+];
 
 struct Picked {
     archive: PathBuf,
@@ -333,19 +343,20 @@ fn followed(
     }
     match answer {
         Err(failure) if failure.code == "encrypted" => Ok(Followed::Locked),
+        Err(failure) if failure.code == "no_space" => Err(Halt::NoSpace),
         Err(failure) => {
             work.problem(&picked.archive, problem_code(&failure.code), failure.msg);
             Ok(Followed::Failed)
         }
         Ok(done) => {
-            if let Some(refused) = done["refused"].as_u64().filter(|refused| *refused > 0) {
-                work.problem(
-                    &picked.archive,
-                    ProblemCode::Refused,
-                    format!(
-                        "{refused} entries would have landed outside their folder and were left out"
-                    ),
-                );
+            for (left_out, why) in LEFT_OUT {
+                if let Some(count) = done[left_out].as_u64().filter(|count| *count > 0) {
+                    work.problem(
+                        &picked.archive,
+                        ProblemCode::Refused,
+                        format!("{count} {why}"),
+                    );
+                }
             }
             Ok(Followed::Unpacked)
         }
@@ -408,12 +419,10 @@ fn moved_out(
     for name in names {
         clashes.extend(plan::clashes_on_return(work, staging, name, target, name)?);
     }
-    copier.answers = Cow::Owned(match work.request.on_clash {
-        None if !clashes.is_empty() => {
-            work.answer_shown(&clashes, &in_the_archive(&clashes, staging, picked))?
-        }
-        answer => Answers::all(&clashes, answer),
-    });
+    let answers = work.answers_to(&picked.archive, &clashes, |clash| {
+        in_the_archive(clash, staging, picked)
+    })?;
+    copier.answers = Cow::Owned(answers);
     for name in names {
         work.checkpoint()?;
         tree_move::move_item(copier, staging, name, target)?;
@@ -425,18 +434,12 @@ fn moved_out(
     Ok(())
 }
 
-fn in_the_archive(clashes: &[Clash], staging: &Folder, picked: &Picked) -> Vec<Clash> {
-    let inner = picked.archive.join(&picked.strip);
-    clashes
-        .iter()
-        .map(|clash| {
-            let mut shown = clash.clone();
-            if let Ok(rest) = clash.source.path.strip_prefix(staging.path()) {
-                shown.source.path = inner.join(rest);
-            }
-            shown
-        })
-        .collect()
+fn in_the_archive(clash: &Clash, staging: &Folder, picked: &Picked) -> Clash {
+    let mut shown = clash.clone();
+    if let Ok(rest) = clash.source.path.strip_prefix(staging.path()) {
+        shown.source.path = picked.archive.join(&picked.strip).join(rest);
+    }
+    shown
 }
 
 fn usual_folder_mode() -> Mode {

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::super::files::renaming::PlannedRename;
 use super::super::props::request::Request as PermissionsRequest;
+use super::answered::AnsweredScan;
 use super::archive_edits::Edit;
 use super::trashed::TrashedItem;
 use super::walking::Folder;
@@ -193,6 +194,8 @@ pub(super) struct Request {
     pub into: Option<PathBuf>,
     pub window: Option<String>,
     pub on_clash: Option<ClashAnswer>,
+    pub answered: Vec<AnsweredScan>,
+    pub settled_clashes: Vec<SettledClash>,
     pub retrying: bool,
     pub trashed: Vec<TrashedItem>,
     pub permissions: Option<PermissionsRequest>,
@@ -255,6 +258,13 @@ pub(super) struct LandedAs {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct SettledClash {
+    #[serde(with = "wire_path::one")]
+    pub source: PathBuf,
+    pub landed: LandedAs,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Problem {
     #[serde(with = "wire_path::one")]
     pub path: PathBuf,
@@ -309,6 +319,7 @@ pub(super) enum Halt {
     Canceled,
     NoSpace,
     ReadOnly,
+    Told,
 }
 
 #[derive(Clone, Copy, Debug)]

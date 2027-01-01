@@ -300,6 +300,25 @@ fn a_skipped_hard_link_keeps_every_name_of_its_file_in_the_source() {
     assert_eq!(left_in_both(&notes), [source]);
 }
 
+#[test]
+fn a_move_onto_another_name_of_the_same_file_says_both_stay() {
+    let scratch = Scratch::new("leftover-same-file");
+    let (from, into) = (scratch.dir("from"), scratch.dir("to"));
+    let source = from.join("x.txt");
+    fs::write(&source, "x").unwrap();
+    fs::hard_link(&source, into.join("x.txt")).unwrap();
+
+    let notes = run(request(JobKind::Move, &[&source], Some(&into)), None);
+
+    assert_eq!(ended(&notes), End::Done, "{notes:?}");
+    assert_eq!(left_in_both(&notes), std::slice::from_ref(&source));
+    assert!(source.exists() && into.join("x.txt").exists());
+
+    let onto_itself = run(request(JobKind::Move, &[&source], Some(&from)), None);
+    assert!(left_in_both(&onto_itself).is_empty(), "{onto_itself:?}");
+    assert!(source.exists());
+}
+
 fn limits_file_size(scratch: &Scratch) -> bool {
     let probe = fs::File::create(scratch.0.join("probe")).unwrap();
     let refused = probe.write_at(b"x", PAST_THE_LARGEST_EXT4_FILE).is_err();

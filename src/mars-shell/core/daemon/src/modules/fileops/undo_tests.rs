@@ -14,7 +14,7 @@ use super::commands;
 use super::job::{ClashAnswer, JobId, JobKind, ProblemCode, Request};
 use super::manifest::{Contents, Manifest, Room};
 use super::removing;
-use super::replace_tests::elsewhere;
+use super::replace_tests::{Elsewhere, elsewhere, names_in};
 use super::tests::{self, Scratch};
 use super::trash_tests::temp_folders_journaled;
 use super::undo::{Removal, UndoBook, UndoPlan, Undoable};
@@ -89,6 +89,8 @@ pub(super) fn request(kind: JobKind, sources: Vec<PathBuf>, into: Option<&Path>)
         into: into.map(Path::to_path_buf),
         window: None,
         on_clash: None,
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed: Vec::new(),
         permissions: None,
@@ -1034,4 +1036,194 @@ fn undoing_a_move_across_drives_journals_the_folder_its_pieces_go_in() {
 
     assert_eq!(fs::read_to_string(from.join("Trip/a.jpg")).unwrap(), "a");
     assert_eq!(temp_folders_journaled(&journals).first(), Some(&from));
+}
+
+#[test]
+fn undoing_a_move_across_drives_never_merges_into_a_folder_that_took_the_old_name() {
+    let Some(place) = elsewhere("undo-across-taken") else {
+        return;
+    };
+    let trip = place.scratch.dir("from/Trip");
+    fs::write(trip.join("a.jpg"), "a").unwrap();
+    let moved = request(JobKind::Move, vec![trip.clone()], Some(&place.folder));
+    let items = undoable(run(moved, None));
+    fs::create_dir(&trip).unwrap();
+    fs::write(trip.join("b.jpg"), "b").unwrap();
+
+    let notes = undo_of(Some(JobKind::Move), items);
+
+    assert_eq!(problems(&notes), [(ProblemCode::Exists, trip.clone())]);
+    assert_eq!(names_in(&trip), ["b.jpg"]);
+    assert_eq!(names_in(&place.folder.join("Trip")), ["a.jpg"]);
+}
+
+fn moved_except_an_unreadable_file(place: &Elsewhere) -> (PathBuf, Vec<Undoable>) {
+    let trip = place.scratch.dir("from/Trip");
+    let unreadable = trip.join("b.jpg");
+    fs::write(trip.join("a.jpg"), "a").unwrap();
+    fs::write(&unreadable, "b").unwrap();
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+    let moved = request(JobKind::Move, vec![trip.clone()], Some(&place.folder));
+    let items = undoable(run(moved, None));
+    assert_eq!(names_in(&trip), ["b.jpg"]);
+    (trip, items)
+}
+
+#[test]
+fn undoing_a_partly_failed_move_across_drives_merges_back_into_the_folder_it_left() {
+    let Some(place) = elsewhere("undo-across-left") else {
+        return;
+    };
+    let (trip, items) = moved_except_an_unreadable_file(&place);
+
+    let notes = undo_of(Some(JobKind::Move), items);
+
+    assert!(problems(&notes).is_empty(), "{notes:?}");
+    assert_eq!(names_in(&trip), ["a.jpg", "b.jpg"]);
+    assert!(names_in(&place.folder).is_empty());
+}
+
+#[test]
+fn undoing_a_retried_move_across_drives_brings_back_what_both_tries_moved() {
+    let Some(place) = elsewhere("undo-across-retried") else {
+        return;
+    };
+    let (trip, mut items) = moved_except_an_unreadable_file(&place);
+    fs::set_permissions(trip.join("b.jpg"), fs::Permissions::from_mode(0o644)).unwrap();
+    let retry = Request {
+        retrying: true,
+        on_clash: Some(ClashAnswer::Skip),
+        ..request(JobKind::Move, vec![trip.clone()], Some(&place.folder))
+    };
+    items.extend(undoable(run(retry, None)));
+    assert!(!trip.exists());
+
+    let notes = undo_of(Some(JobKind::Move), items);
+
+    assert!(problems(&notes).is_empty(), "{notes:?}");
+    assert_eq!(names_in(&trip), ["a.jpg", "b.jpg"]);
+    assert!(names_in(&place.folder).is_empty());
+}
+
+fn two_trips(from: &Path, into: &Path) -> (PathBuf, PathBuf) {
+    let (ours, theirs) = (from.join("Trip"), into.join("Trip"));
+    fs::create_dir_all(ours.join("day/empty")).unwrap();
+    fs::create_dir_all(ours.join("new/deep")).unwrap();
+    fs::create_dir_all(theirs.join("day/empty")).unwrap();
+    for (name, text) in [
+        ("a", "a"),
+        ("day/b", "b"),
+        ("day/c", "c"),
+        ("new/deep/d", "d"),
+    ] {
+        fs::write(ours.join(name), text).unwrap();
+    }
+    fs::write(theirs.join("day/b"), "old b").unwrap();
+    fs::set_permissions(ours.join("day"), fs::Permissions::from_mode(0o710)).unwrap();
+    (ours, theirs)
+}
+
+fn came_back_as_it_was(ours: &Path, theirs: &Path) {
+    assert_eq!(names_in(ours), ["a", "day", "new"]);
+    assert_eq!(names_in(&ours.join("day")), ["b", "c", "empty"]);
+    assert_eq!(names_in(&ours.join("new/deep")), ["d"]);
+    assert_eq!(fs::read_to_string(ours.join("day/b")).unwrap(), "b");
+    assert_eq!(mode_of(&ours.join("day")), 0o710);
+    assert_eq!(names_in(theirs), ["day"]);
+    assert_eq!(names_in(&theirs.join("day")), ["b", "empty"]);
+    assert_eq!(fs::read_to_string(theirs.join("day/b")).unwrap(), "old b");
+}
+
+#[test]
+fn undoing_a_move_into_a_folder_of_the_same_name_makes_the_emptied_folders_again() {
+    let scratch = scratch("emptied");
+    let near = scratch.0.join("into");
+    let mut targets = vec![near.clone()];
+    let elsewhere = elsewhere("undo-emptied-across");
+    targets.extend(elsewhere.iter().map(|place| place.folder.clone()));
+    for into in targets {
+        let (ours, theirs) = two_trips(&scratch.dir("from"), &into);
+        let numbered_goes_back = into == near;
+        if !numbered_goes_back {
+            fs::remove_file(theirs.join("day/b")).unwrap();
+        }
+        let moved = Request {
+            on_clash: Some(ClashAnswer::KeepBoth),
+            ..request(JobKind::Move, vec![ours.clone()], Some(&into))
+        };
+        let items = undoable(run(moved, None));
+        assert!(!ours.exists());
+
+        let notes = undo_of(Some(JobKind::Move), items);
+
+        assert!(problems(&notes).is_empty(), "{notes:?}");
+        if !numbered_goes_back {
+            fs::write(theirs.join("day/b"), "old b").unwrap();
+        }
+        came_back_as_it_was(&ours, &theirs);
+    }
+}
+
+#[test]
+fn undoing_a_retried_merge_across_drives_makes_the_emptied_folders_again() {
+    let Some(place) = elsewhere("undo-emptied-retried") else {
+        return;
+    };
+    let (ours, theirs) = two_trips(&place.scratch.dir("from"), &place.folder);
+    fs::remove_file(theirs.join("day/b")).unwrap();
+    for name in ["day/c", "new/deep/d"] {
+        fs::set_permissions(ours.join(name), fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let moved = request(JobKind::Move, vec![ours.clone()], Some(&place.folder));
+    let mut items = undoable(run(moved, None));
+    for name in ["day/c", "new/deep/d"] {
+        fs::set_permissions(ours.join(name), fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let retry = Request {
+        retrying: true,
+        ..request(JobKind::Move, vec![ours.clone()], Some(&place.folder))
+    };
+    items.extend(undoable(run(retry, None)));
+    assert!(!ours.exists());
+
+    let notes = undo_of(Some(JobKind::Move), items);
+
+    assert!(problems(&notes).is_empty(), "{notes:?}");
+    fs::write(theirs.join("day/b"), "old b").unwrap();
+    came_back_as_it_was(&ours, &theirs);
+}
+
+#[test]
+fn undoing_a_move_across_drives_makes_no_second_copy_of_what_is_still_in_both() {
+    let Some(place) = elsewhere("undo-across-both") else {
+        return;
+    };
+    let from = place.scratch.dir("from");
+    let (file, trip) = (from.join("a.jpg"), place.scratch.dir("from/Trip"));
+    fs::write(&file, "a").unwrap();
+    fs::write(trip.join("b.jpg"), "b").unwrap();
+    fs::write(trip.join("c.jpg"), "c").unwrap();
+    fs::set_permissions(trip.join("c.jpg"), fs::Permissions::from_mode(0o000)).unwrap();
+    let sources = vec![file.clone(), trip.clone()];
+    let moved = request(JobKind::Move, sources, Some(&place.folder));
+    let items = undoable(run(moved, None));
+    fs::write(&file, "edited a").unwrap();
+    fs::write(trip.join("b.jpg"), "edited b").unwrap();
+
+    let notes = undo_of(Some(JobKind::Move), items);
+
+    assert_eq!(
+        problems(&notes),
+        [
+            (ProblemCode::Exists, file.clone()),
+            (ProblemCode::Exists, trip.clone())
+        ]
+    );
+    assert_eq!(names_in(&from), ["Trip", "a.jpg"]);
+    assert_eq!(names_in(&trip), ["b.jpg", "c.jpg"]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "edited a");
+    assert_eq!(
+        fs::read_to_string(place.folder.join("Trip/b.jpg")).unwrap(),
+        "b"
+    );
 }

@@ -155,6 +155,7 @@ impl Job {
         self.phase = match end {
             End::Done => Phase::Done,
             End::Halted(Halt::Canceled) => Phase::Canceled,
+            End::Halted(Halt::Told) => Phase::Failed,
             End::Halted(halt) => {
                 let (code, msg) = match halt {
                     Halt::NoSpace => (ProblemCode::NoSpace, "The drive is full"),

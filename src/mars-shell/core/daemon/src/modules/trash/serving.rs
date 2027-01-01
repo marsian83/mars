@@ -221,6 +221,12 @@ impl Following {
             .collect()
     }
 
+    fn home_read_or_unavailable(&self) -> bool {
+        self.shelves
+            .get(&Root::Home)
+            .is_some_and(|shelf| shelf.unavailable || shelf.held.is_some())
+    }
+
     fn rows_ready(&self) -> bool {
         self.shelves
             .values()
@@ -633,11 +639,7 @@ impl Serving {
         let Some(following) = &self.following else {
             return;
         };
-        let first_read_done = following
-            .shelves
-            .get(&Root::Home)
-            .is_some_and(|shelf| shelf.held.is_some());
-        if !first_read_done {
+        if !following.home_read_or_unavailable() {
             return;
         }
         if following.rows_ready() {

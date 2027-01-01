@@ -14,6 +14,7 @@ use crate::mailbox::CmdError;
 use crate::util::wire_path::wire_path;
 
 pub(super) const TOPIC_FAMILY: &str = "fileops.clashes/";
+const COARSEST_CLOCK_SECONDS: u64 = 2;
 
 #[derive(Clone, Debug)]
 pub(super) struct Side {
@@ -42,6 +43,13 @@ impl Side {
             },
             modified: stat.st_mtime,
         }
+    }
+
+    #[must_use]
+    pub(super) fn looks_like(&self, other: &Side) -> bool {
+        self.kind == other.kind
+            && self.size == other.size
+            && self.modified.abs_diff(other.modified) <= COARSEST_CLOCK_SECONDS
     }
 
     fn to_json(&self, mime: &MimeDb) -> Value {
@@ -80,6 +88,22 @@ pub(super) struct Clash {
 }
 
 impl Clash {
+    #[must_use]
+    pub(super) fn asked_about(&self) -> &Side {
+        match &self.reason {
+            Reason::Exists(target) => target,
+            Reason::BadName(_) => &self.source,
+        }
+    }
+
+    #[must_use]
+    pub(super) fn landed_already(&self) -> bool {
+        match &self.reason {
+            Reason::Exists(target) => target.looks_like(&self.source),
+            Reason::BadName(_) => false,
+        }
+    }
+
     #[must_use]
     pub(super) fn replaceable(&self) -> bool {
         match &self.reason {
@@ -165,24 +189,31 @@ pub(super) fn replaced_targets(clashes: &[Clash], answers: &Answers) -> Vec<Path
 pub(super) struct Answers {
     existing: HashMap<PathBuf, ClashAnswer>,
     renamed: HashMap<PathBuf, ClashAnswer>,
+    otherwise: Option<ClashAnswer>,
 }
 
 impl Answers {
     #[must_use]
-    pub(super) fn all(clashes: &[Clash], answer: Option<ClashAnswer>) -> Answers {
-        match answer {
-            Some(answer) => Answers::each(clashes, &vec![answer; clashes.len()]),
-            None => Answers::default(),
+    pub(super) fn always(answer: ClashAnswer) -> Answers {
+        Answers {
+            otherwise: Some(answer),
+            ..Answers::default()
         }
     }
 
     #[must_use]
-    pub(super) fn each(clashes: &[Clash], ticks: &[ClashAnswer]) -> Answers {
+    pub(super) fn each(
+        clashes: &[Clash],
+        ticks: impl IntoIterator<Item = Option<ClashAnswer>>,
+    ) -> Answers {
         let mut answers = Answers::default();
         for (clash, tick) in clashes.iter().zip(ticks) {
+            let Some(tick) = tick else {
+                continue;
+            };
             match &clash.reason {
-                Reason::Exists(target) => answers.existing.insert(target.path.clone(), *tick),
-                Reason::BadName(_) => answers.renamed.insert(clash.source.path.clone(), *tick),
+                Reason::Exists(target) => answers.existing.insert(target.path.clone(), tick),
+                Reason::BadName(_) => answers.renamed.insert(clash.source.path.clone(), tick),
             };
         }
         answers
@@ -190,7 +221,7 @@ impl Answers {
 
     #[must_use]
     pub(super) fn for_existing(&self, target: &Path) -> Option<ClashAnswer> {
-        self.existing.get(target).copied()
+        self.existing.get(target).copied().or(self.otherwise)
     }
 
     #[must_use]
@@ -253,7 +284,7 @@ mod tests {
     fn an_answer_for_all_covers_only_the_clashes_the_scan_listed() {
         let clashes = [existing("/into/a.txt")];
 
-        let answers = Answers::all(&clashes, Some(ClashAnswer::Replace));
+        let answers = Answers::each(&clashes, [Some(ClashAnswer::Replace)]);
 
         assert_eq!(
             answers.for_existing(Path::new("/into/a.txt")),

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fs;
 use std::io::{self, Write as _};
 use std::os::unix::fs::FileExt as _;
@@ -6,7 +7,8 @@ use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
-use super::super::job::{JobId, JobKind, Settled, SourcePrint};
+use super::super::answered::AnsweredScan;
+use super::super::job::{ClashAnswer, JobId, JobKind, Settled, SettledClash, SourcePrint};
 use crate::util::wire_path::StoredPath;
 
 pub(super) const EXTENSION: &str = "jsonl";
@@ -20,6 +22,9 @@ pub(super) struct Record {
     pub(super) into: Option<StoredPath>,
     pub(super) window: Option<String>,
     pub(super) started: f64,
+    pub(super) on_clash: Option<ClashAnswer>,
+    pub(super) answered: Vec<AnsweredScan>,
+    pub(super) settled_clashes: Vec<SettledClash>,
     pub(super) partly_landed: Vec<Settled>,
     pub(super) prints: Vec<SourcePrint>,
     #[serde(skip_serializing)]
@@ -34,7 +39,9 @@ pub(super) struct Record {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Line {
+pub(super) enum Line<'told> {
+    Answered(Cow<'told, AnsweredScan>),
+    SettledClash(Cow<'told, SettledClash>),
     Finished(StoredPath),
     TempFolder(StoredPath),
     Replacing(StoredPath),
@@ -93,6 +100,8 @@ pub(super) fn recorded(file: &Path, kind_in_name: &str) -> Record {
         });
     for line in lines.filter_map(|line| serde_json::from_slice(line).ok()) {
         match line {
+            Line::Answered(scan) => record.answered.push(scan.into_owned()),
+            Line::SettledClash(clash) => record.settled_clashes.push(clash.into_owned()),
             Line::Finished(source) => record.finished.push(source),
             Line::TempFolder(folder) => record.temp_folders.push(folder),
             Line::Replacing(target) => record.replacing = Some(target),

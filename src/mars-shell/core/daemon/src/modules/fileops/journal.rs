@@ -1,10 +1,12 @@
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::job::{JobId, Request};
+use super::answered::AnsweredScan;
+use super::job::{JobId, Request, SettledClash};
 use crate::util::wire_path::StoredPath;
 use crate::util::xdg;
 
@@ -52,6 +54,9 @@ impl Journal {
             into: request.into.as_deref().map(StoredPath::from),
             window: request.window.clone(),
             started,
+            on_clash: request.on_clash,
+            answered: request.answered.clone(),
+            settled_clashes: request.settled_clashes.clone(),
             partly_landed: request.partly_landed.clone(),
             prints: request.prints.clone(),
             ..Record::default()
@@ -74,6 +79,14 @@ impl Journal {
 
     pub(super) fn finished(&mut self, source: &Path) -> io::Result<()> {
         self.written(&Line::Finished(source.into()))
+    }
+
+    pub(super) fn answered(&mut self, scan: &AnsweredScan) -> io::Result<()> {
+        self.written(&Line::Answered(Cow::Borrowed(scan)))
+    }
+
+    pub(super) fn settled_clash(&mut self, clash: &SettledClash) -> io::Result<()> {
+        self.written(&Line::SettledClash(Cow::Borrowed(clash)))
     }
 
     pub(super) fn temp_folder(&mut self, folder: &Path) -> io::Result<()> {

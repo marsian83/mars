@@ -18,7 +18,7 @@ use super::super::files::archive::unpack::bomb_limit;
 use super::super::files::trash::{self, MountTable, Untrashable};
 use super::archive_calls::{answer_of, called};
 use super::archive_edits::Edit;
-use super::clash_list::{Answers, Clash, Reason, Side};
+use super::clash_list::{Clash, Reason, Side};
 use super::job::{ClashAnswer, Halt, ItemError, LandedAs, Phase, ProblemCode};
 use super::manifest::Contents;
 use super::metadata;
@@ -130,7 +130,7 @@ impl Editing<'_> {
         let expected = self.print.size() + adding;
         let rewriting = rewritten_bytes(tool, self.print.size(), adding);
         if !self.has_room(adding + rewriting) {
-            return Err(Halt::NoSpace);
+            return Err(Halt::Told);
         }
         self.work.progress.set_totals(Totals {
             items: self.work.request.edits.len() as u64,
@@ -354,10 +354,7 @@ impl Editing<'_> {
             }
         }
         let shown: Vec<Clash> = clashes.iter().map(|(clash, _)| clash.clone()).collect();
-        let answers = match self.work.request.on_clash {
-            None if !shown.is_empty() => self.work.answer_to(&shown)?,
-            answer => Answers::all(&shown, answer),
-        };
+        let answers = self.work.answers_to(&self.archive, &shown, Clash::clone)?;
         let mut tops = staged;
         for (clash, inner) in clashes {
             let Reason::Exists(target) = &clash.reason else {
@@ -630,6 +627,7 @@ impl Editing<'_> {
                     return Ok(true);
                 }
                 Err(failure) if failure.code == "encrypted" => self.password = None,
+                Err(failure) if failure.code == "no_space" => return Err(Halt::NoSpace),
                 Err(failure) => {
                     self.refuse(ProblemCode::Unreadable, &failure.msg);
                     return Ok(false);
@@ -745,6 +743,7 @@ impl Editing<'_> {
             came_from: self.archive.clone(),
             print: read?,
             contents: Contents::Unlisted,
+            copied_from: None,
         });
         Ok(())
     }

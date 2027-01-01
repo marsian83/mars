@@ -168,6 +168,8 @@ pub(super) fn request(kind: JobKind, args: &Value) -> Result<Request, CmdError> 
         into: None,
         window: commands::window(args)?,
         on_clash: commands::on_clash(args)?,
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed,
         permissions: None,

@@ -4,7 +4,10 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use super::super::super::files::trash::MountTable;
-use super::super::job::{JobId, JobKind, Problem, ProblemCode, Settled, SourcePrint};
+use super::super::answered::AnsweredScan;
+use super::super::job::{
+    ClashAnswer, JobId, JobKind, Problem, ProblemCode, Settled, SettledClash, SourcePrint,
+};
 use super::super::mounts;
 use super::record::{Line, Record, appended_to, job_of, line_of, path_of, recorded};
 use super::sweeping::parts_removed;
@@ -49,6 +52,9 @@ pub(in super::super) struct CutOff {
     pub window: Option<String>,
     pub started: f64,
     pub finished: HashSet<PathBuf>,
+    pub on_clash: Option<ClashAnswer>,
+    pub answered: Vec<AnsweredScan>,
+    pub settled_clashes: Vec<SettledClash>,
     pub partly_landed: Vec<Settled>,
     pub prints: Vec<SourcePrint>,
     pub problems: Vec<Problem>,
@@ -120,6 +126,9 @@ fn cleaned_up(id: JobId, record: Record, table: &MountTable, journal: PathBuf) -
         window: record.window,
         started: record.started,
         finished,
+        on_clash: record.on_clash,
+        answered: record.answered,
+        settled_clashes: record.settled_clashes,
         partly_landed: record.partly_landed,
         prints: record.prints,
         problems,

@@ -115,10 +115,8 @@ pub(super) fn restore_all(
         items: ready.len() as u64,
         bytes: 0,
     });
-    let answers = match work.request.on_clash {
-        None if !clashes.is_empty() => work.answer_to(&clashes)?,
-        answer => Answers::all(&clashes, answer),
-    };
+    let about = work.request.into.as_deref().unwrap_or(Path::new("/"));
+    let answers = work.answers_to(about, &clashes, Clash::clone)?;
     work.enter(Phase::Running);
     for (done, found) in ready.iter().enumerate() {
         work.checkpoint()?;

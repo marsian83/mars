@@ -9,13 +9,13 @@ use serde_json::{Value, json};
 
 use super::super::files::listing::{self, Entry, Readers};
 use super::super::files::mime::MimeDb;
-use super::super::files::recent;
 use super::super::files::thumbs::ThumbnailCache;
 use super::super::files::trash;
 use super::info::{self, TrashInfo};
 use super::roots::Root;
 use crate::util::fingerprint::{Fingerprint, ItemId};
 use crate::util::wire_path::wire_path;
+use crate::util::xdg;
 
 #[derive(Clone, Debug)]
 pub(super) struct Item {
@@ -213,7 +213,7 @@ impl Item {
         row["id"] = json!(wire_path(&path));
         row["path"] = json!(wire_path(&path));
         row["original"] = json!(original.map(wire_path));
-        row["original_folder"] = json!(original.and_then(Path::parent).map(recent::where_text));
+        row["original_folder"] = json!(original.and_then(Path::parent).map(xdg::tilde));
         row["deleted"] = json!(deleted);
         row["drive"] = json!(root.drive_label());
         row["orphan"] = json!(self.info.is_none());

@@ -11,10 +11,10 @@ mod serving;
 use mars_core_proto::Kind;
 
 use crate::module::{BoxFuture, Ctx, Module};
-use crate::util::trash_news::TrashNews;
+use crate::util::news::News;
 use serving::Serving;
 
-pub struct Trash(pub TrashNews);
+pub struct Trash(pub News);
 
 const FAMILIES: &[(&str, Kind)] = &[
     ("trash.items/*", Kind::List),

@@ -9,17 +9,18 @@ use serde_json::Value;
 
 use super::super::files::trash::TrashPlace;
 use super::archive_edits::{self, Edit};
-use super::job::{Answer, ClashAnswer, JobId, JobKind, Phase, ProblemCode, Request};
+use super::job::{Answer, ClashAnswer, Halt, JobId, JobKind, Phase, ProblemCode, Request};
 use super::plan;
 use super::replace_tests::unplugged;
-use super::tests::{Scratch, problems};
+use super::tests::{Scratch, ended, problems};
 use super::undo::{UndoPlan, Undoable};
 use super::undo_tests::forget_trashed_from;
-use super::work::{Controls, Note, Work};
+use super::work::{Controls, End, Note, Work};
 use super::worker;
 use crate::util::jobs::{PauseGate, StopFlag, StopOnDrop};
 
 const PASSWORD: &str = "pw";
+const MORE_THAN_ANY_DISK_HAS_FREE: u64 = 15 << 40;
 
 fn tree(scratch: &Scratch, name: &str, files: &[(&str, &str)]) -> PathBuf {
     let tree = scratch.dir(name);
@@ -144,6 +145,8 @@ fn edit(archive: &Path, sources: &[PathBuf], edits: Vec<Edit>) -> Request {
         into: Some(archive.to_path_buf()),
         window: None,
         on_clash: None,
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed: Vec::new(),
         permissions: None,
@@ -381,6 +384,80 @@ fn trashing_entries_and_renaming_one_are_routed_into_edits() {
     let request = archive_edits::rename_request(&args).unwrap();
     assert!(problems(&ran(request, Run::plain())).is_empty());
     assert_eq!(names(&archive), ["dir/b.txt", "z&~ [1]*.txt"]);
+    forget_trashed_from(&scratch.0);
+}
+
+#[test]
+fn an_update_the_disk_has_no_room_for_says_what_it_needs_and_nothing_else() {
+    let scratch = Scratch::new("archive-edit-no-room");
+    let archive = packed(&scratch, "r.zip", &START);
+    let huge = scratch.0.join("huge.img");
+    let file = fs::File::create(&huge).unwrap();
+    file.set_len(MORE_THAN_ANY_DISK_HAS_FREE).unwrap();
+    let edits = vec![Edit::Add {
+        sources: vec![huge.clone()],
+        into: String::new(),
+        moving: false,
+    }];
+
+    let notes = ran(edit(&archive, &[huge], edits), Run::plain());
+
+    assert_eq!(problems(&notes), [ProblemCode::NoSpace], "{notes:?}");
+    assert_eq!(ended(&notes), End::Halted(Halt::Told));
+    assert_eq!(names(&archive), ["a.txt", "dir/b.txt", "dir/sub/c.txt"]);
+}
+
+#[test]
+fn an_archive_itself_is_trashed_and_deleted_like_any_file() {
+    let scratch = Scratch::new("archive-edit-whole");
+    let disk = tree(&scratch, "disk", &[("notes.txt", "n")]);
+    let sources = [packed(&scratch, "w.zip", &START), disk.join("notes.txt")];
+    for kind in [JobKind::Trash, JobKind::Delete] {
+        let request = routed(kind, &sources, None);
+        assert_eq!(request.kind, kind);
+        assert_eq!(request.sources, sources);
+        assert!(request.edits.is_empty());
+    }
+
+    let mut mixed = Request {
+        kind: JobKind::Trash,
+        into: None,
+        ..edit(
+            Path::new("/"),
+            &[sources[0].clone(), sources[0].join("a.txt")],
+            Vec::new(),
+        )
+    };
+    assert_eq!(
+        archive_edits::routed(&mut mixed).unwrap_err().code,
+        "read_only"
+    );
+}
+
+#[test]
+fn an_archive_file_goes_into_another_archive_but_an_entry_of_one_doesnt() {
+    let scratch = Scratch::new("archive-edit-nested");
+    let photos = packed(&scratch, "photos.zip", &START);
+    let backup = packed(&scratch, "backup.tar", &START);
+    let request = routed(
+        JobKind::Copy,
+        std::slice::from_ref(&photos),
+        Some(&backup.join("dir")),
+    );
+
+    let notes = ran(request, Run::plain());
+
+    assert!(problems(&notes).is_empty(), "{notes:?}");
+    assert!(names(&backup).contains(&"dir/photos.zip".to_string()));
+
+    let mut entry = Request {
+        kind: JobKind::Copy,
+        ..edit(&backup, &[photos.join("a.txt")], Vec::new())
+    };
+    assert_eq!(
+        archive_edits::routed(&mut entry).unwrap_err().code,
+        "read_only"
+    );
     forget_trashed_from(&scratch.0);
 }
 
@@ -908,11 +985,20 @@ fn an_edit_joins_a_queued_one_only_with_the_same_archive_answer_and_window() {
         window: Some("w2".into()),
         ..edit(Path::new("/a.zip"), &[], vec![rename("b.txt")])
     };
+    let retried = Request {
+        retrying: true,
+        ..edit(Path::new("/a.zip"), &[], vec![rename("b.txt")])
+    };
+    assert!(
+        !archive_edits::joins(&retried, &joining),
+        "a retry has answers"
+    );
     let same_entry = edit(Path::new("/a.zip"), &[], vec![rename("a.txt")]);
     for (why, apart) in [
         ("archive", other_archive),
         ("answer", other_answer),
         ("window", other_window),
+        ("retry", retried),
         ("entry", same_entry),
     ] {
         assert!(!archive_edits::joins(&queued, &apart), "{why}");

@@ -3,10 +3,11 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::end_note::{self, ANSWERED};
-use super::job::{JobId, JobKind, Phase, Problem, ProblemCode};
+use super::job::{Halt, JobId, JobKind, Phase, Problem, ProblemCode};
 use super::job_row::Job;
 use super::summary;
 use super::tests::request;
+use super::work::End;
 
 fn job(kind: JobKind, phase: Phase, codes: &[ProblemCode]) -> Job {
     let source = Path::new("/home/me/a.jpg");
@@ -88,6 +89,15 @@ fn a_move_that_only_left_items_in_both_places_still_tells() {
 }
 
 #[test]
+fn a_row_lists_the_first_items_left_in_both_places_and_counts_them_all() {
+    let mut ended = job(JobKind::Move, Phase::Done, &[]);
+    ended.left_in_both = vec![PathBuf::from("/home/me/b"); 60];
+    let row = ended.row(std::time::Instant::now(), None, None);
+    assert_eq!(row["left_in_both"].as_array().map(Vec::len), Some(50));
+    assert_eq!(row["outcome"], json!(["60 items left in both places"]));
+}
+
+#[test]
 fn a_failed_job_says_why_it_stopped() {
     let mut failed = job(JobKind::Trash, Phase::Failed, &[ProblemCode::Denied]);
     failed.problems.push(Problem {
@@ -97,6 +107,25 @@ fn a_failed_job_says_why_it_stopped() {
     });
     let note = end_note::note_of(&failed).expect("a note");
     assert_eq!(text(&note, "summary"), "Move to Trash failed");
+    assert_eq!(text(&note, "body"), "The drive is full");
+}
+
+#[test]
+fn a_job_that_told_what_room_it_needs_isnt_also_told_the_drive_is_full() {
+    let mut told = job(
+        JobKind::ArchiveEdit,
+        Phase::Scanning,
+        &[ProblemCode::NoSpace],
+    );
+    told.end(End::Halted(Halt::Told));
+    assert_eq!(told.phase, Phase::Failed);
+    let note = end_note::note_of(&told).expect("a note");
+    assert_eq!(text(&note, "body"), "no_space happened");
+    assert_eq!(told.problems.len(), 1);
+
+    let mut silent = job(JobKind::Copy, Phase::Running, &[ProblemCode::Denied]);
+    silent.end(End::Halted(Halt::NoSpace));
+    let note = end_note::note_of(&silent).expect("a note");
     assert_eq!(text(&note, "body"), "The drive is full");
 }
 

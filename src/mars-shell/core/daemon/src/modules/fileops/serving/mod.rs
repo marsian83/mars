@@ -30,12 +30,12 @@ use super::lane::{self, Waiting};
 use super::summary;
 use super::undo::{UndoBook, Undoable};
 use super::work::{End, Note};
-use super::{SUMMARY, TOPIC};
+use super::{FileOps, SUMMARY, TOPIC};
 use crate::mailbox::{CmdError, Reply};
 use crate::module::Ctx;
 use crate::util::arrivals::ArrivalBoard;
+use crate::util::news::News;
 use crate::util::sleep_until;
-use crate::util::trash_news::TrashNews;
 use crate::util::wire_path::wire_path;
 use making::Making;
 
@@ -60,7 +60,7 @@ enum Finished {
     },
     Made {
         reply: Reply,
-        made: Result<commands::Made, CmdError>,
+        made: Result<Box<commands::Made>, CmdError>,
         hung: Option<Box<Hung<Making>>>,
     },
 }
@@ -74,7 +74,8 @@ pub(super) struct Serving {
     pending: JoinSet<Finished>,
     tick_at: Option<Instant>,
     arrivals: ArrivalBoard,
-    trash_news: TrashNews,
+    trash_news: News,
+    job_news: News,
     shown_plans: ShownPlans,
     unlocked: Unlocked,
     info_files: InfoFileRoom,
@@ -87,13 +88,14 @@ pub(super) struct Serving {
 
 impl Serving {
     #[must_use]
-    pub(super) fn new(
-        ctx: Ctx,
-        arrivals: ArrivalBoard,
-        unlocked: Unlocked,
-        trash_news: TrashNews,
-        shown_plans: ShownPlans,
-    ) -> Serving {
+    pub(super) fn new(ctx: Ctx, shared: FileOps) -> Serving {
+        let FileOps {
+            arrivals,
+            unlocked,
+            trash_news,
+            job_news,
+            shown_plans,
+        } = shared;
         let (notes, noted) = tokio::sync::mpsc::unbounded_channel();
         Serving {
             ctx,
@@ -107,6 +109,7 @@ impl Serving {
             unlocked,
             info_files: InfoFileRoom::default(),
             trash_news,
+            job_news,
             shown_plans,
             undo: UndoBook::default(),
             stuck: StuckTops::default(),
@@ -192,7 +195,7 @@ impl Serving {
                 if let Some(hung) = hung {
                     self.held_until_answered(*hung);
                 }
-                self.answer_made(reply, made);
+                self.answer_made(reply, made.map(|made| *made));
             }
         }
     }
@@ -207,7 +210,11 @@ impl Serving {
         }
         let shown_on_the_tick = matches!(
             note,
-            Note::Problem(_) | Note::LeftInBoth(_) | Note::Undoable(_)
+            Note::Problem(_)
+                | Note::LeftInBoth(_)
+                | Note::Undoable(_)
+                | Note::Answered(_)
+                | Note::SettledClash(_)
         );
         let lists_change = matches!(note, Note::Asking { .. } | Note::Ended(_));
         match note {
@@ -216,6 +223,8 @@ impl Serving {
             Note::Problem(problem) => job.problems.push(problem),
             Note::LeftInBoth(path) => job.left_in_both.push(path),
             Note::Undoable(item) => job.undoable.push(item),
+            Note::Answered(scan) => job.request.answered.push(scan),
+            Note::SettledClash(clash) => job.request.settled_clashes.push(clash),
             Note::Settled(settled) => {
                 job.settled.insert(settled.source.clone(), settled);
             }
@@ -237,8 +246,9 @@ impl Serving {
         };
         prompts::close_prompt(job, &prompts::prompter(&self.ctx));
         if job.request.kind.reaches_into_trashes() {
-            self.trash_news.touched();
+            self.trash_news.tell();
         }
+        self.job_news.tell();
         let placed = placed_by(job);
         job.end(end);
         let revealed = job.request.reveal && job.phase == Phase::Done && !placed.is_empty();

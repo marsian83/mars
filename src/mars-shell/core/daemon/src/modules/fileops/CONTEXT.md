@@ -134,6 +134,16 @@ verbs, job states and rows: `serving/CONTEXT.md`.
   `on_clash`) is the same table with every listed row ticked, so a name that appears after the
   scan (or is taken by an earlier item on a case-folding stick) is never overwritten: it keeps
   both with a `kept_both` problem, even under "Replace all".
+- The answers go in the journal and stay in `Request.answered`, one `AnsweredScan` per folder or
+  archive asked about: each listed item's path, size and time with its answer. A rerun asks
+  nothing it was told: an item still as it was gets its answer again; one of the source's kind and
+  size is taken for ours and skipped; anything else keeps both. Without an `AnsweredScan` (cut off
+  before the answer, a whole-archive extract) it asks, leaving out what looks like our own copy.
+- What an answer or a FAT name did is kept too, never guessed: `Request.settled_clashes` (and a
+  journal line) says where each source landed when it replaced, was numbered or renamed (inside a new folder:
+  noted when that lands). A rerun skips such a file while it is there and finishes such a folder in
+  place (`fill_in`). Not listed: plain landings, moves on one device but Extract's (staged again).
+
 ## FAT targets
 
 - `Fat::of` reads `fstatfs` of `into` (vfat 0x4d44, exfat 0x2011bab0). exfat-fuse shows as plain
@@ -143,7 +153,8 @@ verbs, job states and rows: `serving/CONTEXT.md`.
   name with keep-both (a renamed folder never merges), or skips them.
 - FAT32 files over 4 GiB - 1: `too_big` problem before the temp file is created; the rest of the
   item goes on, and a cross-device move keeps that file in the source (`left_in_both`).
-- A source that is the target (same dev+inode) is a duplicate; a move onto itself is a no-op.
+- A source that is the target (same dev+inode) is a duplicate; a move onto itself is a no-op, and
+  one onto another name of the same file in another folder leaves both (`left_in_both`).
 - Duplicate names: "NAME 2.ext", 3, ...; `.tar.gz/.xz/.zst/.bz2` stay whole; a leading dot is
   not an extension.  Names stay within 255 bytes, cut at a UTF-8 character
   (`trash::cut_to_fit`); an extension too long goes into the stem.
@@ -257,8 +268,8 @@ copy too) or its top entry was placed but not whole; a skipped, too-big or held-
 ## Errors
 
 Per-item failures (`denied`, `gone`, `special`, `too_big`, `failed`, `metadata`) go to
-`problems` and the job goes on. ENOSPC/EDQUOT stops the job (`failed`, problem `no_space`),
-EROFS too (`read_only`). Reruns: `serving/CONTEXT.md`.
+`problems` and the job goes on. ENOSPC/EDQUOT stops the job (`failed`, problem `no_space`), EROFS too
+(`read_only`); `Halt::Told` ends it `failed` after a problem of its own. Reruns: `serving/CONTEXT.md`.
 
 ## Mode changes (changing_modes.rs)
 
@@ -274,8 +285,7 @@ EROFS too (`read_only`). Reruns: `serving/CONTEXT.md`.
 
 - Every entry a job puts in place under a name of its own is recorded with its
   `util::fingerprint::Fingerprint` as it landed (statx after the final rename): a fresh top item
-  once, and inside a merged folder each new entry. Moves record each rename; trash records the
-  `files::trash::Trashed` item.
+  once, and inside a merged folder each new entry. Moves record each rename, trash `Trashed`.
 - When a job ends its records become one token (`UndoBook`, memory only, 20 newest, 10 min).
   Using it starts an `undo` job with no lane. Move, mode, new-folder and trash undo need
   `same_item` (dev, inode, birth time; a moved file may be edited); copy and new-file undo need
@@ -287,9 +297,14 @@ EROFS too (`read_only`). Reruns: `serving/CONTEXT.md`.
   `unchanged` once before and again right before its rename. Every other kind of undo item waits
   for the made ones before it, so order is kept; pause and cancel still act between two items.
 - Move back is `renameat2(NOREPLACE)` to the recorded path; `EXDEV` goes back through
-  `tree_move` (only when it kept its name on arrival). Copies that can't go to the Trash stay;
-  only the delete-for-good token removes them. Undo asks for the Trash through
-  `Work::usable_trash_in` (mount table read once per undo job: it only offers a delete).
+  `tree_move` (only when it kept its name on arrival). The kernel answers `EXDEV` before it looks at the
+  target name, so a taken old name is checked first (`exists`). Only the very folder the move copied
+  from (`copied_from`, its `ItemId`, `is_surely`: without a birth time the name counts as taken) takes
+  the rest back; names taken in it stay (`exists`). What a retry added to a moved folder goes back with
+  that folder, so finding it gone is no problem. A source folder that merged and was removed is
+  recorded (`Emptied`, with mode and group) and made again before anything goes back, unless it
+  comes back inside one. Copies that can't go to the Trash stay; only the delete-for-good token
+  removes them. Undo asks for the Trash through `Work::usable_trash_in` (read once per undo job).
 - A Replace answer sends the old file to the Trash (`Swapped::Trashed`); copy and move jobs
   record that as a `Trashed` item. An undo does every other item first and the `Trashed` ones
   last, so the new file is out of the way before the old one is restored; if the new file was

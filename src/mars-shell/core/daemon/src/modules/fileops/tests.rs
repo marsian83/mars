@@ -83,6 +83,8 @@ pub(super) fn request(kind: JobKind, sources: &[&Path], into: Option<&Path>) -> 
         into: into.map(Path::to_path_buf),
         window: None,
         on_clash: None,
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed: Vec::new(),
         permissions: None,
@@ -665,7 +667,10 @@ fn names_fat_cant_hold_are_listed_and_land_under_the_proposed_name() {
     ticks[skip_me] = ClashAnswer::Skip;
     let mut copier = Copier::new(&work, MountKind::Local);
     copier.fat = plan.fat;
-    copier.answers = std::borrow::Cow::Owned(clash_list::Answers::each(&plan.clashes, &ticks));
+    copier.answers = std::borrow::Cow::Owned(clash_list::Answers::each(
+        &plan.clashes,
+        ticks.into_iter().map(Some),
+    ));
     let from = Folder::open(&scratch.0.join("from")).unwrap();
     copier
         .copy_item(
@@ -681,6 +686,45 @@ fn names_fat_cant_hold_are_listed_and_land_under_the_proposed_name() {
     assert!(!landed.join("skip_me").exists());
     assert_eq!(fs::read_dir(&into).unwrap().count(), 1);
     assert!(part_files(&scratch.0).is_empty());
+}
+
+#[test]
+fn a_rerun_on_fat_makes_no_second_copy_of_what_was_renamed_inside_a_folder() {
+    let scratch = Scratch::new("fat-rerun");
+    let trip = scratch.dir("from/Trip");
+    fs::write(trip.join("why?.txt"), "why").unwrap();
+    fs::create_dir(trip.join("Day: 1")).unwrap();
+    fs::write(trip.join("Day: 1/how?.txt"), "how").unwrap();
+    let into = scratch.dir("to");
+    let target = Folder::open(&into).unwrap();
+    let from = Folder::open(&scratch.0.join("from")).unwrap();
+    let mut asked = request(JobKind::Copy, &[&trip], Some(&into));
+    for try_ in 1..=3 {
+        let (work, mut noted, _owner) = work(asked.clone(), None);
+        let plan = plan::scanned_for(&work, Some(&target), Some(Fat::Fat32)).unwrap();
+        let mut copier = Copier::new(&work, MountKind::Local);
+        copier.fat = plan.fat;
+        let ticks = plan.clashes.iter().map(|_| Some(ClashAnswer::KeepBoth));
+        copier.answers = std::borrow::Cow::Owned(clash_list::Answers::each(&plan.clashes, ticks));
+        let landing = Landing::new(&target, Building::Shared, None);
+        copier
+            .copy_item(&from, OsStr::new("Trip"), landing)
+            .unwrap();
+        while let Ok((_, note)) = noted.try_recv() {
+            if let Note::SettledClash(settled) = note {
+                asked.settled_clashes.push(settled);
+            }
+        }
+        let names = |folder: &str| {
+            let mut names: Vec<_> = (fs::read_dir(into.join(folder)).unwrap().flatten())
+                .map(|entry| entry.file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names("Trip"), ["Day_ 1", "why_.txt"], "try {try_}");
+        assert_eq!(names("Trip/Day_ 1"), ["how_.txt"], "try {try_}");
+    }
 }
 
 #[test]

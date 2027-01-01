@@ -33,7 +33,7 @@ impl Serving {
                         request: Box::new(request),
                     };
                 }
-                Ok(Ok(Making::Made(made))) => (made, None),
+                Ok(Ok(Making::Made(made))) => (made.map(Box::new), None),
                 Ok(Err(_)) => (
                     Err(CmdError::new(
                         "failed",

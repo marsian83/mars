@@ -57,6 +57,8 @@ pub(super) fn joins(queued: &Request, request: &Request) -> bool {
         && queued.into == request.into
         && queued.on_clash == request.on_clash
         && queued.window == request.window
+        && !queued.retrying
+        && !request.retrying
         && !conflict(&queued.edits, &request.edits)
 }
 
@@ -87,6 +89,10 @@ fn inside(path: &Path, mime: &MimeDb) -> Option<Inside> {
     split(path, mime)
 }
 
+fn entry_in_archive(path: &Path, mime: &MimeDb) -> Option<Inside> {
+    inside(path, mime).filter(|entry| !entry.inner.is_empty())
+}
+
 fn edit_request(archive: PathBuf, sources: Vec<PathBuf>, edit: Edit, args: &Value) -> Request {
     Request {
         kind: JobKind::ArchiveEdit,
@@ -94,6 +100,8 @@ fn edit_request(archive: PathBuf, sources: Vec<PathBuf>, edit: Edit, args: &Valu
         into: Some(archive),
         window: commands::window(args).ok().flatten(),
         on_clash: commands::on_clash(args).ok().flatten(),
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed: Vec::new(),
         permissions: None,
@@ -115,7 +123,7 @@ pub(super) fn routed(request: &mut Request) -> Result<(), CmdError> {
             if let Some(packed) = request
                 .sources
                 .iter()
-                .find(|source| inside(source, &mime).is_some())
+                .find(|source| entry_in_archive(source, &mime).is_some())
             {
                 return Err(CmdError::new(
                     "read_only",
@@ -137,7 +145,7 @@ pub(super) fn routed(request: &mut Request) -> Result<(), CmdError> {
         JobKind::Trash | JobKind::Delete => {
             let mut found: Option<(PathBuf, Vec<String>)> = None;
             for source in &request.sources {
-                let Some(entry) = inside(source, &mime) else {
+                let Some(entry) = entry_in_archive(source, &mime) else {
                     continue;
                 };
                 match &mut found {
@@ -149,7 +157,7 @@ pub(super) fn routed(request: &mut Request) -> Result<(), CmdError> {
             let Some((archive, names)) = found else {
                 return Ok(());
             };
-            if names.len() != request.sources.len() || names.iter().any(String::is_empty) {
+            if names.len() != request.sources.len() {
                 return Err(read_only(&archive));
             }
             request.kind = JobKind::ArchiveEdit;
@@ -168,9 +176,7 @@ pub(super) fn rename_request(args: &Value) -> Result<Request, CmdError> {
     if let Some(problem) = naming::problem(OsStr::new(name)) {
         return Err(CmdError::bad_request(format!("name: {}", problem.as_str())));
     }
-    let entry = inside(&path, &MimeDb::installed())
-        .filter(|entry| !entry.inner.is_empty())
-        .ok_or_else(|| read_only(&path))?;
+    let entry = entry_in_archive(&path, &MimeDb::installed()).ok_or_else(|| read_only(&path))?;
     let to = joined(parent_of(&entry.inner), name);
     let edit = Edit::Rename {
         from: entry.inner,

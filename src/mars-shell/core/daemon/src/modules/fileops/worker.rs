@@ -5,7 +5,7 @@ use super::super::files::trash::MountTable;
 use super::super::trash::lookup;
 use super::archive_editing;
 use super::changing_modes;
-use super::clash_list::{self, Answers};
+use super::clash_list::{self, Clash};
 use super::compressing;
 use super::extracting;
 use super::job::{Halt, ItemError, JobKind, LandedAs, Phase, ProblemCode};
@@ -99,10 +99,8 @@ fn placed_all(work: &Work) -> Result<(), Halt> {
     };
     let plan = plan::scanned(work, into.as_ref())?;
     work.progress.set_totals(plan.totals());
-    let answers = match work.request.on_clash {
-        None if !plan.clashes.is_empty() => work.answer_to(&plan.clashes)?,
-        answer => Answers::all(&plan.clashes, answer),
-    };
+    let about = work.request.into.as_deref().unwrap_or(Path::new("/"));
+    let answers = work.answers_to(about, &plan.clashes, Clash::clone)?;
     let replaced = clash_list::replaced_targets(&plan.clashes, &answers);
     work.enter(Phase::Running);
     let target_place = work
@@ -193,6 +191,7 @@ fn keep_undoable(
         now_at,
         print,
         contents,
+        copied_from,
     } in landed
     {
         let Ok(inside) = folder.strip_prefix(top) else {
@@ -209,6 +208,7 @@ fn keep_undoable(
             came_from: from.join(inside).join(name),
             print,
             contents,
+            copied_from,
         });
     }
     top_landed

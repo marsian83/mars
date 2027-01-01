@@ -25,6 +25,8 @@ fn compress(sources: &[PathBuf]) -> Request {
         into: None,
         window: None,
         on_clash: None,
+        answered: Vec::new(),
+        settled_clashes: Vec::new(),
         retrying: false,
         trashed: Vec::new(),
         permissions: None,

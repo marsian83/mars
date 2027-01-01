@@ -67,6 +67,7 @@ pub(super) fn keep_undoable(copier: &mut Copier<'_>, came_from: &Path) {
             came_from: came_from.to_path_buf(),
             print,
             contents,
+            copied_from: None,
         });
     }
 }
